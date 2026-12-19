@@ -1,0 +1,120 @@
+# Milestones and roadmap
+
+The end goal is 32-bit iOS 9.3.5 (iPhone 4S `iPhone4,1`, `13G36` XNU
+kernelcache and HFS+ rootfs) on the SM-J320FN: XNU → launchd →
+backboardd → SpringBoard/Lock Screen.
+
+Each milestone has a concrete, observable result on the device, because
+there is no UART cable. "Done" means seen on the device (photo/screenshot
+or dumped RAM log), not "compiled".
+
+## M0 — Hardware analysis and build tooling (done)
+
+* `docs/HARDWARE.md` with sourced SC9830 addresses/IRQs/clocks/boot layout.
+* `tools/mkbootimg.py` builds a stock-compatible J320FN `boot.img` +
+  Odin tar, verified against the stock header fields.
+* `tools/check_image.py`, `tools/j3log.py`, unit tests.
+* Arm GNU arm-none-eabi cross build of a freestanding ARMv7 payload.
+
+## M1 — On-panel diagnostic payload (**validated on SM-J320FN, Run 2**)
+
+`j3boot m1-diag` occupies the kernel slot of `boot.img` and:
+
+* prints on the AMOLED via the bootloader's scanout at 0x9eb74000, before
+  doing any risky hardware setup;
+* sets up an identity MMU map, caches, GICv2, GPTIMER0 100 Hz IRQ,
+  the chip/AP/CA7 watchdogs, and the DISPC0 OSD layer;
+* mirrors every line into a persistent RAM ring at 0x9ff00000;
+* reports an exception/abort on screen and keeps the watchdog fed so the
+  dump stays readable;
+* draws a 7-colour calibration strip and a moving heartbeat bar driven by
+  the timer interrupt.
+
+**Validation checklist on the device (Run 2, 2026-12-19):**
+
+1. Screen showed `J3BOOT m1-diag - SM-J320FN` and all diagnostic lines — PASS.
+2. `timer: 20ms wait -> 20019 us` — PASS.
+3. `irq=` grew to 5495 by t=55 s (~100 Hz), heartbeat bar moved — PASS.
+4. Colour strip initially had R/B exchanged (OSD bit 15); fixed to
+   `OSD_CTRL=0x35`, to be confirmed in Run 3.
+5. `post osd=00008035 base=9eb74000` appeared and screen survived the
+   takeover — PASS.
+
+See `docs/BRINGUP-LOG.md` for the full Run 1/Run 2 logs.
+
+Known dependencies/open risks to resolve during first hardware run:
+bootloader kernel load address (stock offset vs 0x80008000 packaging),
+panel left enabled at hand-off, DISPC OSD format/clock mux writes, GIC
+group/security state, ADI chip-watchdog feed. See `docs/DEBUG-WITHOUT-UART.md`
+for the failure/troubleshooting table.
+
+## M1b — Cold display init and full display driver
+
+Only needed if the bootloader does not leave the panel lit (or for
+suspend/resume):
+
+* port SPRD DSI 1.21a host + D-PHY init and the S6E8AA5X01 init sequence
+  from `drivers/video/sprdfb` (4 lanes, 500 MHz PHY, video mode);
+* panel reset GPIO 50 and `vddkpled` rail sequencing;
+* validate DISPC DPI timing register encodings against live reads;
+* double buffering + VSYNC interrupt (GIC 78) for tearing-free updates.
+
+## M2 — Storage and filesystem bring-up (**read path validated, Run 3**)
+
+Done on device: SPRD `sdhost-3.0` host init (clk_emmc/AHB gate, reset,
+delays, 400 kHz ID clock → 24 MHz SDR12), CMD0/1/2/3/9/7/16/8(EXT_CSD)/13,
+CID/CSD, 15,269,888-sector eMMC, EXT_CSD rev 7, MBR + full 27-entry GPT
+printed (real LBAs in `docs/HARDWARE.md` §6). CMD17 single-block and
+CMD18+CMD12 multi-block reads verified; `KERNEL` header (ANDROID! ksize
+20488) and `SYSTEM` ext4 superblock (magic ef53, 524288×4096 = 2 GiB)
+read back correctly at 24 MHz.
+
+Next in M2:
+* Block write support (CMD24/CMD25) verified without touching bootloader
+  or EFS partitions; then a minimal block device + HFS+ reader for the iOS
+  rootfs; 4/8-bit bus or HS timing if throughput is too slow for XNU.
+* Rootfs storage layout (internal eMMC only, no microSD): HFS+ rootfs in
+  `SYSTEM` (2 GiB, LBA 671744, 4,194,304 sectors) and `/private/var` in
+  `userdata` (~4.91 GiB, LBA 4947968), with `CACHE` (200 MiB) as scratch and
+  `KERNEL` (20 MiB, LBA 159744) for the boot image. Install iOS 9.3.5
+  userland via TWRP `/tmp`+`adb` or Odin; never touch SBOOT/SBOOT2/efs/
+  prodnv/PARAM.
+* The microSD controller `sdio_sd` is never used (damaged slot).
+
+## M3 — XNU boots on SC9830
+
+* Obtain the user's own iPhone4S 9.3.5 kernelcache/DeviceTree/rootfs
+  (nothing proprietary is in this repo).
+* Port the m0xnu pattern: patch the `iPhone4,1` kernelcache at build time
+  and inject a SC9830 shim (timer via GPTIMER0/GIC-60, GICv2, CPU A7
+  fixes, platform expert, mmap/io, buffer cache backed by SPRD sdhost or
+  ramdisk for the first boot).
+* Fit compressed kernelcache + shim within the boot partition limit;
+  early shim output goes through the M1 framebuffer console (replace
+  UART/FIQ logging), crash/state survives in RAM log or on-screen HUD.
+* Done: XNU banner and IOKit boot log visible on the panel, AppleKeyStore
+  passed (where xnu-j3 stalled), root mount reaches launchd.
+
+## M4 — Platform drivers and userspace hand-off
+
+* `IOMobileFramebuffer`/`AppleMobileCLCD` equivalent backed by DISPC0 OSD
+  (swap = update base/trigger), so backboardd can present frames.
+* Storage block device for HFS+ root + /private/var; IOKit HID bridge for
+  IST3038C touch, Coreriver touch keys, keypad volume/power keys.
+* Code-sign/trust-cache the small userspace helpers (m0xnu `HorizonSetup`
+  style) that initialise iOS 9 on non-Apple hardware.
+* Done: launchd, backboardd, Lock Screen visible; touch works.
+
+## M5 — SpringBoard and daily usability
+
+* Mali-400 MP2 GPU driver + Mesa Lima GLES bundle (adapt m0xnu's Mali-400
+  MP4 work: PP count 2 vs 4, same job/MMU architecture).
+* Wi-Fi (SDIO Marlin), audio (SPRD codec/ADI), battery/charger (SM5701),
+  RTC, sensors.
+* Done: Home Screen, apps, stable boot from eMMC without a host.
+
+## Explicitly out of scope for now
+
+Other J3 (2016) variants (Exynos 3475, Snapdragon 410, dual-SIM variants
+beyond what works automatically), baseband/cellular, camera, and anything
+that needs Samsung-signed bootloader components.

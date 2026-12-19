@@ -1,0 +1,112 @@
+# Hardware bring-up log (SM-J320FN)
+
+## 2026-12-19 — Run 1: first boot of `j3boot m1-diag`
+
+* Flashing: TWRP `dd` to `/dev/block/platform/sdio_emmc/by-name/KERNEL`
+  (the boot partition; `by-name/boot` is not a partition). Readback
+  verified `ANDROID!`, kernel_size 16392.
+* Result (photo IMG_1086): screen showed the framebuffer console up to:
+
+  ```
+  J3BOOT m1-diag - SM-J320FN
+  SC9830 ARMv7 bring-up payload
+  bootloader entered us at 0x80008000
+  [MARK] fbcon + ramlog up
+  build Dec 19 2026 14:51:54
+  CPU MIDR=410fc075 MPIDR=80000000
+  boot SCTLR=00c50870 (MMU/caches off?)
+  [MARK] MMU + caches enabled
+  SCTLR=00c5387d TTBR0=80010000
+  ```
+
+  Colour calibration strip visible (correct order). No lines beyond this.
+* Diagnosis:
+  1. The peripheral (device) 1 MiB section descriptor was `0x00c14`,
+     missing the section type bit (`bits[1:0] = 0b10`). All addresses
+     below `0x80000000` were therefore fault descriptors after the MMU
+     was enabled; the first peripheral read (`AON_APB_EB0` in
+     `clocks_init()`) took a data abort.
+  2. The high-vector alias was offset by 1 MiB: section `0xFFF00000`
+     mapped to physical `0x80000000`, so virtual `0xFFFF0000` resolved to
+     physical `0x800F0000`, while the vector block had been copied to
+     `0x80000000`. The abort therefore vectored to zeroed memory instead
+     of the exception reporter, explaining the silent freeze.
+* Fix: device descriptor changed to `0x00c16`; high-vector copy moved to
+  physical `0x800F0000` so it aliases correctly at `0xFFFF0000`.
+* Status: rebuilt, awaiting Run 2.
+
+## 2026-12-19 — Run 2: M1 fully validated on SM-J320FN
+
+Photo IMG_1088 shows the complete diagnostic screen and a running monitor:
+
+* `CPU MIDR=410fc075 MPIDR=80000000` (Cortex-A7), boot `SCTLR=00c50870`,
+  after `cpu_mmu_init()` `SCTLR=00c5387d TTBR0=80010000`.
+* GIC: `TYPER=0000fc64 DCTLR=00000003 CCTLR=00000003 irq60 grp=0`.
+* Timer: `20ms wait -> 20019 us`; IRQ counter climbs at 100 Hz
+  (`t=5s irq=500`, `t=10s irq=1000`, … `t=55s irq=5495`), raw 32-bit
+  timebase advances as expected (`t=5s raw=0x282b1`).
+* Watchdogs: armed 15/12/10 s and fed continuously for 55 s+ without a
+  reset.
+* DISPC before: `ctrl=00000051 osd=00000035 base=9eb74000 sz=050002d0
+  pitch=000002d0 dpi=00000080 htim=08205a28 vtim=00e00604`; clocks
+  `dispc0=00000002 dbi=00000003 dpi=00000403 aon_eb1=04a00f31`.
+* DISPC after takeover: `ctrl=000000d1 osd=00008035 base=9eb74000 ...`;
+  screen stays live and `dsts` changes between snapshots.
+* Heartbeat bar moves rapidly (updated from the 100 Hz timer IRQ).
+* One cosmetic bug found by the photo: colour bars are red/blue swapped
+  and the "yellow" heartbeat bar is actually cyan (`0xff00ffff`). With
+  OSD_CTRL bit 15 (R/B swap) set, the panel renders 0xffRRGGBB with R/B
+  exchanged. Fixed by using `OSD_CTRL=0x35` (the bootloader's original
+  value) instead of `0x8035`; rebuilt for Run 3.
+
+## 2026-12-19 — Run 2b: colour fix confirmed, M2 driver built
+
+* Photo IMG_1089 (user report): heartbeat bar now cyan after changing
+  `DISPC_OSD_CTRL_32BIT` from `0x8035` to `0x0035`.
+* Implemented `src/drivers/emmc.c` (polled SPRD sdhost-3.0): clock gate/mux
+  (`clk_emmc` parent `clk_384m`, AHB_EB bit 11, 0x21500048), reset, 400 kHz
+  ID clock, SDMA single-block reads, CMD0/1/2/3/9/7/16/8(EXT_CSD)/13,
+  MBR + GPT partition table printing. Scratch DMA buffer at `0x9fe00000`
+  (mapped uncached; above the stock ION carveout).
+* `out/boot.img` rebuilt (24592 bytes, kernel 20488). Awaiting Run 3.
+
+## 2026-12-19 — Run 3: M2 internal eMMC first run — PASS (photo IMG_1092)
+
+* `eMMC clk=df47 ctrl=00` (400 kHz ID clock, div 479), `OCR=c0ff8080 ready`.
+* CID: `15010051 4e313634 420001b8 cea58400`, product name `QN16BB`;
+  RCA=0000, status 0x500; CSD version 3, C_SIZE=4095.
+* Selected status 0x700; EXT_CSD rev=7; **15,269,888 sectors (7456 MB)**.
+* Card status 0x900, state=4 (Transfer).
+* LBA0: MBR `sig=55aa`, protective entry type `ee` LBA1 count 15253503.
+* GPT: 128 entries × 128 B at LBA2; printed all 27 partitions
+  (SBOOT, SBOOT2, ..., KERNEL 159744..200703, RECOVERY 200704..241663,
+  CACHE 262144..671743, SYSTEM 671744..4866047, HIDDEN, userdata
+  4947968..15245311). Full table recorded in `docs/HARDWARE.md` §6.
+* Colour strip verified: red/green/blue/white/yellow/cyan/magenta with
+  cyan heartbeat bar. M2 read path works on the first try.
+* Next build (Run 4): 24 MHz SDR12 clock (with 400 kHz fallback),
+  CMD18+CMD12 8-sector multi-block read, and content checks: KERNEL
+  header must read `ANDROID! ksize=20488`, SYSTEM superblock magic
+  `0xef53`.
+
+M1 is done; M2 basic read path is validated. Next: M2b speed/multi-block,
+then M3 XNU bring-up (needs a user-supplied iOS 9.3.5 iPhone4,1 image).
+
+## 2026-12-19 — Run 4: M2b 24 MHz + CMD18 multi-block reads — PASS (photo IMG_1093)
+
+* `eMMC fast clk=0707` — 24 MHz SDR12 (div=7) works; EXT_CSD and GPT
+  reads completed at the fast clock without falling back.
+* CMD18 + CMD12 8-sector multi-block reads work: `KERNEL hdr ANDROID!
+  ksize=20488` read back from the KERNEL partition at LBA 159744.
+* `SYSTEM ext magic=ef53`, `ext4 blocks=524288 bs=4096`
+  (524288 × 4096 = exactly 2 GiB, matching the GPT partition size).
+* Monitor loop kept running after the demo (`t=18s irq=1871`), heartbeat
+  cyan, colour strip correct. M2 combined read path is solid.
+* Also checked the XDA thread linked by the user: it is the same archived
+  xnu-j3 experiment already referenced in `docs/HARDWARE.md` (boots a
+  patched ARMv7 XNU kernelcache on SC9830i up to AppleKeyStore); its
+  storage address (`0x12550000` DW MSHC) is wrong for this device and is
+  superseded by our validated SPRD sdhost driver.
+
+Next: M3 XNU bring-up (needs a user-supplied legal iOS 9.3.5 / iPhone4,1
+kernelcache + DeviceTree + rootfs).
