@@ -398,6 +398,7 @@ uintptr_t exy_timer_init(uintptr_t aic_unused)
        rd(gicd + GICD_IGROUPR + 4u * (TIMER_IRQ_ID / 32u)) &
        ~(1u << (TIMER_IRQ_ID % 32u)));
     wr8(gicd + GICD_IPRIORITYR + TIMER_IRQ_ID, 0x00);
+    wr8(gicd + GICD_ITARGETSR + TIMER_IRQ_ID, 0x01u); /* target CPU0 */
     wr(gicd + GICD_CTLR, 3u);
     wr(gicc + GICC_PMR, 0xf0u);
     wr(gicc + GICC_CTLR, 0x0fu);   /* EnableGrp0|Grp1|AckCtl|FIQEn */
@@ -421,6 +422,29 @@ uintptr_t exy_timer_init(uintptr_t aic_unused)
 }
 
 /* ---- timer callbacks ---- */
+static uint32_t hb_count;
+static uint32_t hb_x = 60u;
+static void hb_tick(void)
+{
+    /* Moving 4x4 green block on row 1268..1271: if it keeps moving while
+     * logs are stopped, XNU timer/FIQ ticks are alive. */
+    hb_count++;
+    if (hb_count & 1u)
+        return;
+    uint32_t old = hb_x;
+    hb_x += 6u;
+    if (hb_x > 650u)
+        hb_x = 60u;
+    volatile uint32_t *fb = (volatile uint32_t *)(uintptr_t)FB_PA;
+    for (uint32_t yy = 1268u; yy < 1272u; yy++) {
+        volatile uint32_t *row = fb + yy * 720u;
+        for (uint32_t dx = 0; dx < 4u; dx++) {
+            row[old + dx] = 0xff000000u;
+            row[hb_x + dx] = 0xff00ff00u;
+        }
+    }
+}
+
 void exy_set_decrementer(uint32_t v, uint32_t b, uint32_t c, uint8_t *cpu)
 {
     (void)b; (void)c;
@@ -450,6 +474,7 @@ void exy_set_decrementer(uint32_t v, uint32_t b, uint32_t c, uint8_t *cpu)
         last_feed = now;
         wdt_feed();
     }
+    hb_tick();
 }
 
 /* ---- CPU hooks (single core bring-up) ---- */

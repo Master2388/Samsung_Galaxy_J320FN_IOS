@@ -298,6 +298,16 @@ vector override was intercepting and halting it. Run 23 removes the
 high-vector page override (0x803e6000 stays 0x800c5000) while keeping
 the shim console and RAM log.
 
+### Run 24: clean console, SPI target, timer heartbeat
+
+Run 23 reached AppleInterruptController::start and AppleS5L8940XIO
+start (corecrypto POST passed, AppleKeyStore starting) then stopped
+with the screen static. Suspect timer SPI/FIQ routing:
+- zero Boot_Video in boot_args so only the shim fbcon draws;
+- set GICD_ITARGETSR[60]=1 (CPU0) for the GPTIMER0 SPI;
+- draw a moving 4x4 green heartbeat block at FB row 1268 from
+  exy_set_decrementer to verify XNU timer ticks are firing.
+
 ### Run 10 loader progress
 
 The loader now draws a gray/green progress bar at the bottom of the

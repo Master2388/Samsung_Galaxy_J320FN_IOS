@@ -233,10 +233,9 @@ def dt_fixup(dt):
 def boot_args(top, dt_phys, dt_len, cmdline):
     cmd_b = cmdline.encode()
     assert len(cmd_b) < 256
-    # Let XNU's native early video console draw to the bootloader-lit panel
-    # (same approach as m0xnu --fb; display=0 = verbose kPETextMode).
-    vdisp = 0 if "-v" in cmdline.split() else 1
-    video = (FB_PA, vdisp, FB_W * FB_BPP // 8, FB_W, FB_H, FB_BPP)
+    # The shim owns the framebuffer console directly; leaving Boot_Video
+    # zeroed prevents XNU's native vc console from drawing over it.
+    video = (0, 0, 0, 0, 0, 0)
     # struct boot_args, pexpert/pexpert/arm/boot.h (32-bit)
     ba = struct.pack("<HHIIII6IIII256sII", 1, 2, VIRT, PHYS, MEMSIZE, top,
                      *video, 0, dt_phys, dt_len, cmd_b, 0, MEMSIZE)

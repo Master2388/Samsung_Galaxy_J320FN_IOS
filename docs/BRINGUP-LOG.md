@@ -580,6 +580,30 @@ Notes recorded in `docs/XNU-PORTING-PLAN.md`:
 * Run 23 image `out/xnu-boot.img`: 8,534,032 bytes, sha256
   `2331f69713ee69a025e0dae66ad13023b7ac056a5c628811da0c81249e0fe15a`
   (flat adler 0x862c9011).
+* Run 23 result (IMG_1113.mov): XNU boots deep into IOKit! Logs seen:
+  corecrypto FIPS POST tests (AES/SHA/HMAC/ECDSA/DRBG/RSA) all passed,
+  AppleCredentialManager::start, AMFI signature/cs enforcement disabled
+  by boot-arg, AppleS5L8940XIO chip-revision A0, AppleARMBacklight
+  calibration/start, AppleKeyStore starting (BUILT Aug 19 2016),
+  AppleInterruptController::start (_aicVersion=0, _aicNumExtInts=0xc0,
+  _aicNumIPIs=4), AppleS5L8940XIO PIO and AXI Errors Enabled — then it
+  stops there (screen static, no panic). Early lines were garbled due to
+  two consoles drawing over each other (shim fbcon + XNU native vc from
+  Boot_Video).
+
+## 2026-12-19 — Run 24: clean console, GIC SPI target, timer heartbeat
+
+* Zeroed boot_args Boot_Video fields so only the shim framebuffer console
+  draws (no more overlapping/garbled text).
+* GICv2: write `GICD_ITARGETSR[TIMER_IRQ_ID] = 1` (SPI 28 -> CPU0);
+  reset target is 0 so the timer SPI/FIQ may never have been delivered!
+* Added a moving 4x4 green heartbeat block on FB row 1268..1271 updated
+  from exy_set_decrementer every 2 calls: if it keeps moving while logs
+  stop, XNU timer/FIQ ticks are alive; if frozen/absent, timer delivery
+  is the problem.
+* Run 24 image `out/xnu-boot.img`: 8,534,032 bytes, sha256
+  `0f8b271ef103bd866321bcdd462b16f1dadadec013141602e6aae6cd8d33a5b0`
+  (flat adler 0xe835b353).
 
 ## 2026-12-19 — M3 target decision update: iPhone 4S (iPhone4,1 / n94ap)
 
