@@ -13,7 +13,9 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 
 import check_image  # noqa: E402
+import j3flash  # noqa: E402
 import j3log  # noqa: E402
+import j3ptable  # noqa: E402
 import mkbootimg  # noqa: E402
 
 
@@ -72,6 +74,40 @@ class BootImageTests(unittest.TestCase):
                 f.write(img)
             with self.assertRaises(SystemExit):
                 check_image.check_boot(path)
+
+
+class PartitionMapTests(unittest.TestCase):
+    def test_sizes_match_board_config(self):
+        self.assertEqual(j3ptable.part_size("KERNEL"), 20971520)
+        self.assertEqual(j3ptable.part_size("RECOVERY"), 20971520)
+        self.assertEqual(j3ptable.part_size("CACHE"), 209715200)
+        self.assertEqual(j3ptable.part_size("SYSTEM"), 2147483648)
+        self.assertEqual(j3ptable.part_size("userdata"), 5272240128)
+        self.assertEqual(j3ptable.part_size("HIDDEN"), 41943040)
+
+    def test_partitions_contiguous_and_non_overlapping(self):
+        order = sorted(j3ptable.PARTITIONS, key=lambda p: p[1])
+        for (n1, a1, b1), (n2, a2, b2) in zip(order, order[1:]):
+            self.assertEqual(b1 + 1, a2)
+            self.assertLess(a1, b1)
+            self.assertLess(b2, 15245312)
+
+    def test_flash_refuses_protected_and_oversized(self):
+        with tempfile.TemporaryDirectory() as td:
+            small = os.path.join(td, "small.img")
+            with open(small, "wb") as f:
+                f.write(b"A" * 1024)
+            with self.assertRaises(SystemExit):
+                j3flash.flash("efs", small, skip_verify=True)
+            with self.assertRaises(SystemExit):
+                j3flash.flash("SBOOT", small, skip_verify=True)
+            with self.assertRaises(SystemExit):
+                j3flash.flash("../KERNEL", small, skip_verify=True)
+            big = os.path.join(td, "big.img")
+            with open(big, "wb") as f:
+                f.truncate(j3ptable.part_size("KERNEL") + 1)
+            with self.assertRaises(SystemExit):
+                j3flash.flash("KERNEL", big, skip_verify=True)
 
 
 class RamlogTests(unittest.TestCase):

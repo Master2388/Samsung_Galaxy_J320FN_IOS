@@ -17,7 +17,7 @@ analysis and differences from those Qualcomm/Exynos ports.
 | M0 hardware analysis, boot-image/ODIN tooling, cross-build | done |
 | **M1 on-panel diagnostic payload (`j3boot m1-diag`)** | **validated on SM-J320FN** (Run 2): MMU/caches, GICv2 timer IRQ at 100 Hz, GPTIMER timebase (20 ms → 20019 µs), watchdogs fed >55 s, DISPC takeover and moving heartbeat; colour-order fix built for Run 3 (see `docs/BRINGUP-LOG.md`) |
 | M1b cold DSI panel init (if bootloader hand-off is not enough) | planned |
-| M2 SPRD sdhost eMMC driver, partition/rootfs layout | **validated on SM-J320FN** (Runs 3–4): CID/CSD/EXT_CSD, 7456 MB eMMC, full 27-partition GPT map, 24 MHz SDR12, CMD18 multi-block reads, KERNEL header + ext4 SYSTEM superblock verified |
+| M2 SPRD sdhost eMMC driver, partition/rootfs layout | **validated on SM-J320FN** (Runs 3–4): CID/CSD/EXT_CSD, 7456 MB eMMC, full 27-partition GPT map, 24 MHz SDR12, CMD18 multi-block reads, KERNEL header + ext4 SYSTEM superblock verified; CMD24 write + safe CACHE save/restore test built for Run 5 |
 | M3 patched iOS 9.3.5 iPhone4,1 kernelcache + SC9830 shim boots | planned |
 | M4 framebuffer/HID/storage IOKit + launchd/backboardd/Lock Screen | planned |
 | M5 SpringBoard/Home Screen, Mali-400 MP2 GPU (Mesa Lima), daily drivers | planned |
@@ -136,7 +136,11 @@ src/                       bare-metal payload (Makefile, linker script, C/asm)
 tools/mkbootimg.py         J320FN boot.img + Odin tar builder
 tools/check_image.py       ELF/boot.img sanity checker
 tools/j3log.py             RAM-log decoder
+tools/j3ptable.py          real 27-partition GPT map/LBAs read from the device
+tools/j3flash.py           USB streaming partition flasher (protected partitions refused)
 tools/setup_toolchain.sh   Arm GNU toolchain downloader
+docs/ROOTFS-LAYOUT.md      SYSTEM/userdata rootfs + /private/var layout (no microSD)
+docs/XNU-PORTING-PLAN.md   M3 XNU 9.3.5 kernelcache/shim plan for SC9830
 tests/test_tools.py        host unit tests
 ```
 

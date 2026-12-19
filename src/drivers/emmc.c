@@ -356,6 +356,87 @@ static int sdhost_read_data(uint8_t index, uint32_t arg, uint8_t *dst,
     return sdhost_read_blocks_raw(index, arg, 1, dst, err_status);
 }
 
+/* Single-block write (CMD24, SDMA, R1 response). */
+static int sdhost_write_data(uint8_t index, uint32_t arg, const uint8_t *src,
+                             uint32_t *err_status)
+{
+    memcpy((void *)(uintptr_t)EMMC_DMA_BUF, src, 512);
+    dmb();
+    dsb();
+
+    sdhost_disable_all_int();
+    sh_wr8(SH_TIMEOUT, data_timeout_val);
+    sh_wr16(SH_BLK_SIZE, (uint16_t)(512u | 0x7000u));
+    sh_wr16(SH_BLK_CNT16, 1);
+    sh_wr32(SH_SYS_ADDR, EMMC_DMA_BUF);
+
+    uint32_t filter = INT_CMD_END | INT_TRAN_END | INT_DMA_END | INT_ERR_ANY;
+    sh_wr32(SH_INT_ST, 0xffffffffu);
+    sh_wr32(SH_INT_ST_EN, filter);
+    sh_wr32(SH_INT_SIG_EN, filter);
+
+    sh_wr32(SH_ARG, arg);
+    uint32_t cmd_field = ((uint32_t)index << 8) | (1u << 5) | RSP_48;
+    /* trans: single block, write (read bit 0), DMA = 1 */
+    sh_wr32(SH_TR_AND_CMD, (cmd_field << 16) | 1u);
+
+    uint32_t got = 0, rsp = 0;
+    uint64_t t0 = timer_us();
+    for (;;) {
+        uint32_t st = sh_rd32(SH_INT_ST);
+        if (st) {
+            sh_wr32(SH_INT_ST, st);
+            if (st & INT_ERR_ANY) {
+                if (err_status)
+                    *err_status = st;
+                sdhost_reset(0x02u | 0x04u);
+                sdhost_disable_all_int();
+                return -1;
+            }
+            if (st & INT_CMD_END) {
+                sdhost_read_response(RSP_48, &rsp);
+                got |= INT_CMD_END;
+            }
+            if (st & INT_DMA_END) {
+                sh_wr32(SH_SYS_ADDR, sh_rd32(SH_SYS_ADDR));
+                got |= INT_DMA_END;
+            }
+            if (st & INT_TRAN_END)
+                got |= INT_TRAN_END;
+            if ((got & (INT_CMD_END | INT_TRAN_END)) ==
+                (INT_CMD_END | INT_TRAN_END))
+                break;
+        }
+        if (timer_us() - t0 > 2000000ull) {
+            if (err_status)
+                *err_status = 0xfffffffeu;
+            sdhost_reset(0x02u | 0x04u);
+            sdhost_disable_all_int();
+            return -2;
+        }
+    }
+    sdhost_disable_all_int();
+    if (rsp & R1_ERR_MASK) {
+        if (err_status)
+            *err_status = rsp;
+        return -3;
+    }
+
+    /* Wait for the card to finish programming (R1 ready-for-data, transfer state). */
+    for (int i = 0; i < 200; i++) {
+        uint32_t st_rsp = 0;
+        if (sdhost_cmd(13, card_rca << 16, RSP_48, INT_CMD_END,
+                       &st_rsp, 0) == 0) {
+            if ((st_rsp & 0x00000100u) && ((st_rsp & 0x00001e00u) == 0x800u))
+                return 0;
+        }
+        timer_delay_ms(1);
+    }
+    if (err_status)
+        *err_status = 0xfffffffc;
+    return -6;
+}
+
 static uint32_t unstuff_bits(const uint32_t *resp, int start, int size)
 {
     int off = 3 - (start / 32);
@@ -513,6 +594,17 @@ int emmc_read_block(uint32_t lba, void *dst512)
     int rc = sdhost_read_data(17, lba, (uint8_t *)dst512, &err);
     if (rc != 0)
         log_printf("eMMC read LBA %u fail rc=%d err=%08x\n", lba, rc, err);
+    return rc;
+}
+
+int emmc_write_block(uint32_t lba, const void *src512)
+{
+    if (!card_ready)
+        return -1;
+    uint32_t err = 0;
+    int rc = sdhost_write_data(24, lba, (const uint8_t *)src512, &err);
+    if (rc != 0)
+        log_printf("eMMC write LBA %u fail rc=%d err=%08x\n", lba, rc, err);
     return rc;
 }
 
@@ -704,6 +796,33 @@ void emmc_demo(void)
         }
     } else {
         log_printf("SYSTEM partition not found\n");
+    }
+
+    /* Non-destructive write/read-back test on the last sector of CACHE:
+     * save original, write pattern, verify, restore, verify. */
+    const struct gpt_part *cp = find_part("CACHE");
+    if (cp) {
+        static uint8_t orig[512], pat[512], back[512];
+        uint32_t test_lba = cp->last;
+        if (emmc_read_block(test_lba, orig) == 0) {
+            for (int i = 0; i < 512; i++)
+                pat[i] = (uint8_t)(i * 37 + 0x5a);
+            memcpy(pat, "J3BOOT-WR-TEST!!", 16);
+            int wok = emmc_write_block(test_lba, pat);
+            int rok = emmc_read_block(test_lba, back);
+            int match = (rok == 0) && (memcmp(back, pat, 512) == 0);
+            log_printf("CACHE wr=%d rd=%d %s lba=%u\n",
+                       wok == 0, rok == 0, match ? "PASS" : "FAIL", test_lba);
+            int w2 = emmc_write_block(test_lba, orig);
+            int r2 = emmc_read_block(test_lba, back);
+            int restored = (r2 == 0) && (memcmp(back, orig, 512) == 0);
+            log_printf("CACHE restore %s\n",
+                       (w2 == 0 && restored) ? "PASS" : "FAIL");
+        } else {
+            log_printf("CACHE test read failed\n");
+        }
+    } else {
+        log_printf("CACHE partition not found\n");
     }
     log_mark("M2 eMMC demo done");
 }

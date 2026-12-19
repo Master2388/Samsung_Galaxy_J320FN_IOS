@@ -11,6 +11,7 @@
 int emmc_init(void);
 int emmc_read_block(uint32_t lba, void *dst512);
 int emmc_read_blocks(uint32_t lba, uint32_t count, void *dst);
+int emmc_write_block(uint32_t lba, const void *src512);
 uint32_t emmc_sector_count(void);
 void emmc_demo(void);
 

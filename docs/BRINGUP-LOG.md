@@ -110,3 +110,17 @@ then M3 XNU bring-up (needs a user-supplied iOS 9.3.5 iPhone4,1 image).
 
 Next: M3 XNU bring-up (needs a user-supplied legal iOS 9.3.5 / iPhone4,1
 kernelcache + DeviceTree + rootfs).
+
+## 2026-12-19 — M2c build: eMMC write support + host rootfs/XNU prep
+
+* `emmc.c`: CMD24 single-block write with SDMA, R1 response check and card
+  ready/transfer-state polling via CMD13. Non-destructive `CACHE` last
+  sector write/read-back/restore test added to the demo (expected
+  `CACHE wr=1 rd=1 PASS lba=671743` + `CACHE restore PASS`).
+* Host tooling: `tools/j3ptable.py` (single source of truth for the 27 GPT
+  partitions read from the device), `tools/j3flash.py` (USB streaming
+  flasher with protected-partition refusal, capacity check and head/tail
+  readback verification; no /sdcard, no microSD). Docs:
+  `docs/ROOTFS-LAYOUT.md`, `docs/XNU-PORTING-PLAN.md`.
+* `out/boot.img` rebuilt; awaiting Run 5 for the write test. No Apple
+  binaries included; M3 next needs the user's own iPhone4S 9.3.5 files.
