@@ -463,12 +463,19 @@ static int sdhost_xfer(int write, uint8_t index, uint32_t lba, uint32_t blocks,
 
     if (write) {
         /* Wait for card programming to finish (R1 ready-for-data + transfer). */
-        for (int i = 0; i < 200; i++) {
+        int fails = 0;
+        for (int i = 0; i < 100; i++) {
             uint32_t sr = 0;
-            if (sdhost_cmd(13, card_rca << 16, RSP_48, INT_CMD_END,
-                           &sr, 0) == 0) {
+            int rc = sdhost_cmd(13, card_rca << 16, RSP_48, INT_CMD_END,
+                                &sr, 0);
+            if (rc == 0) {
+                fails = 0;
                 if ((sr & 0x00000100u) && ((sr & 0x00001e00u) == 0x800u))
                     return 0;
+            } else if (++fails >= 3) {
+                if (err_status)
+                    *err_status = 0xffff0000u | (uint32_t)(-rc);
+                return -6;
             }
             delay_ms(1);
         }
@@ -667,6 +674,8 @@ static void md1_add(void)
                                       5 /* operator */, 0600, md_node_fmt, 1);
     __asm__ volatile("dmb ish" ::: "memory");
     md[3] |= 1;  /* mdInited */
+    if (emmc_putc)
+        puts_("\n[j3xnu] md1 node added\n");
 }
 
 /* ---- serialization with an XNU mutex (IRQ/FIQ stay enabled) ---- */
@@ -744,6 +753,18 @@ void exy_md_strategy(buf_t bp)
         err = 22;  /* EINVAL: never touch sectors outside the partition */
     else if (count && (map_err = buf_map(bp, &va)) == 0) {
         uint32_t lba = base + (uint32_t)(off >> 9);
+        static uint32_t io_seq;
+        uint32_t iseq = io_seq++;
+        int dbg = (minor == 1 && iseq < 40u) || (minor == 0 && iseq < 6u);
+        if (dbg) {
+            puts_("\n[j3xnu] md");
+            putdec_(minor);
+            puts_(write ? " W " : " R ");
+            putdec_(lba);
+            puts_("+");
+            putdec_(count);
+            puts_(" ");
+        }
         if (!card_ready) {
             int rc = emmc_init_card();
             if (rc != 0) {
@@ -762,13 +783,17 @@ void exy_md_strategy(buf_t bp)
         }
 
         if (!err) {
+            if (dbg) emmc_putc('L');
             void *mtx = get_mtx();
+            if (dbg) emmc_putc(mtx ? 'M' : 'm');
             if (mtx)
                 shim_lck_mtx_lock(mtx);
+            if (dbg) emmc_putc('K');
             if (write)
                 err = emmc_write_blocks(lba, count >> 9, va) ? 5 : 0;
             else
                 err = emmc_read_blocks(lba, count >> 9, va) ? 5 : 0;
+            if (dbg) { emmc_putc('T'); emmc_putc(err ? 'E' : 'O'); }
             if (mtx)
                 shim_lck_mtx_unlock(mtx);
         }
@@ -783,19 +808,8 @@ void exy_md_strategy(buf_t bp)
             puts_(" err=");
             puthex_((uint32_t)err);
             emmc_putc('\n');
-        } else if (count) {
-            /* Brief breadcrumb for the first few root/var transfers. */
-            static uint32_t io_prints;
-            if (io_prints < 6u) {
-                io_prints++;
-                puts_("\n[j3xnu] md");
-                putdec_(minor);
-                puts_(write ? " wr lba=" : " rd lba=");
-                putdec_(lba);
-                puts_(" n=");
-                putdec_(count);
-                emmc_putc('\n');
-            }
+        } else if (dbg) {
+            emmc_putc('\n');
         }
     } else if (count) {
         err = 5;

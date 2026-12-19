@@ -688,3 +688,17 @@ display/UI shim. Expected local file:
   `out/rootfs-j3.hfsx` sha256
   `662011a85c13ddfc9f2fbd9427eaf367f6ffc5f896b540a4cf2df2e151f350d6`.
   Awaiting SYSTEM/KERNEL flash + Run 27 boot.
+
+* Run 27 result (IMG_0014.mov): HorizonSetup **ran** (`[J3] HorizonSetup
+  starting`) and `mount -vat nonfs` printed `/dev/md0 on / ...` then
+  `mount_hfs: Could not create property for re-key environment check:
+  No such file or directory` (non-fatal IOKit check warning). Then the
+  console stopped before `[J3] HorizonSetup mount status=...`, meaning
+  mount_hfs is blocked inside the `mount()` syscall for `/dev/md1`.
+  Green heartbeat still moving (timer/FIQ alive), so a kernel thread is
+  blocked rather than CPU hung. Run 28 adds panel breadcrumbs around md1
+  node creation and each start/lock/transfer of the first I/Os, and
+  bounds the CMD13 write-ready polling loop.
+* Run 28 image `out/xnu-boot.img`: sha256
+  `b7c5c78b84dd9fae8aa63ec2dca56e33be22ab94941dc5ae2a6a9924c1b64fdc`
+  (flat adler 0x07af768a).
