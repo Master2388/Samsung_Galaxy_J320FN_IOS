@@ -1,0 +1,367 @@
+#!/usr/bin/env python3
+"""Build the SC9830 (SM-J320FN) XNU iOS 9.3.5 kernel flat image.
+
+Patches the user's decrypted iPhone4,1 9.3.5 kernelcache (fw/kernelcache.n94.macho)
+using the proven m0xnu hook/patch layout and injects the j3 SC9830 shim
+(tools/xnushim_j3).  Output is a flat physical-memory image + metadata used
+by tools/mkxnu_j3_loader.py to build boot.img.
+
+No Apple binaries are stored in git; fw/ is gitignored.
+"""
+import argparse
+import hashlib
+import os
+import struct
+import subprocess
+import sys
+import tempfile
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+KERNEL = os.path.join(ROOT, "fw/kernelcache.n94.macho")
+DTREE = os.path.join(ROOT, "fw/DeviceTree.n94ap.bin")
+SHIM_DIR = os.path.join(ROOT, "tools/xnushim_j3")
+CROSS = os.environ.get("CROSS", "arm-none-eabi-")
+CC = CROSS + "gcc"
+OBJCOPY = CROSS + "objcopy"
+READELF = CROSS + "readelf"
+
+# SC9830: DRAM at 0x80000000 and XNU virtual base is also 0x80000000.
+PHYS = 0x80000000
+VIRT = 0x80000000
+MEMSIZE = 0x07800000        # 120 MiB (up to SMEM at 0x87800000)
+PRAM_PA = 0x94000000        # persistent RAM (unused by XNU MEMSIZE)
+FB_PA = 0x9eb74000
+FB_W, FB_H, FB_BPP = 720, 1280, 32
+PAGE = 0x1000
+
+# Zero areas in the exact n94 kernelcache (same as m0xnu)
+STUB_AREA = (0x800c5110, 0x800c6000)  # core shim .text must fit here
+HDR_AREA = (0x80001a20, 0x80002000)   # unused for now (no stub/traces/vectors)
+DRV_AREA = (0x81100a48, 0x81124ef8)   # .drv code/data region (VXE __text)
+DRV_KEXT_MATCH = (b"vxe,s5l8940x", b"vxe,s5l8945x")
+PRELINK_INFO_VA, PRELINK_INFO_SIZE = 0x811ac000, 0xac000
+
+TIMER_INIT_SITE = 0x80388958
+TIMER_INIT_ORIG = bytes.fromhex("42f214016ff00042425042f210010122425042f21801002c4250")
+AMFI_BOOTARG_GATE = 0x80764fec
+AMFI_BOOTARG_ORIG = bytes.fromhex("71d0")
+AMFI_TC_INIT_SITE = 0x807650da
+AMFI_TC_INIT_ORIG = bytes.fromhex("c0f80080")
+TBD_OPS = 0x803f5790
+TBD_OPS_ORIG = struct.pack("<4I", 0x800c8bcc, 0x800c8be0, 0x800c8c0c, 0x800c8c20)
+
+# Kernel fixes for SC9830 (phys == virt like A5: do NOT apply m0xnu's first
+# vector-page patch; the original n94 code is correct for identity mapping).
+KPATCH = {
+    # bsd_init (IOKitInitializeTime): wait for IORTC 1 ms instead of 30 s
+    0x8027bb8a: (bytes.fromhex("4af600410546cff623410622"),
+                 bytes.fromhex("44f240210546c0f20f010022")),
+    # AppleARMCPU::start: pmgr is disabled so function-enable_core is NULL
+    0x8054c5c2: (bytes.fromhex("59d0"), bytes.fromhex("00bf")),
+}
+
+HOOKS = {
+    0x803891bc: (bytes.fromhex("b0b502af04464df2"), "exy_putc"),
+    0x80366e40: (bytes.fromhex("b0b502af05460c46"), "exy_cpu_signal"),
+    0x800287bc: (bytes.fromhex("b0b502af4df69e65"), "exy_tap_conslog"),
+    0x80364c94: (bytes.fromhex("80b56f4682b043f6"), "exy_gmt_time"),
+    0x80364cc4: (bytes.fromhex("014643f61e30c0f2"), "exy_set_gmt_time"),
+    0x80363c08: (bytes.fromhex("b0b502af0d460168"), "exy_get_utc_time"),
+    0x80363c20: (bytes.fromhex("0268d2f888231047"), "exy_set_utc_time"),
+    0x8055189c: (bytes.fromhex("f0b503af4df8048d"), "exy_get_utc_time"),
+    0x80551938: (bytes.fromhex("b0b502af87b01748"), "exy_set_utc_time"),
+    0x800ce390: (bytes.fromhex("b0b502af48f24e10"), "exy_cons_putc"),
+    0x80364390: (bytes.fromhex("f0b503af2de9000d"), "exy_halt_restart"),
+}
+
+VTABLE_HOOKS = {
+    0x80f0c420: (0x80f0b5a9, "exy_aic_read"),
+    0x80f0c424: (0x80f0b5c1, "exy_aic_write"),
+    0x80579038: (0x8054cb9d, "exy_cpu_quiesce"),
+    0x8057903c: (0x8054cbcd, "exy_cpu_start"),
+}
+
+DT_SET = {
+    ("cpu0", "timebase-frequency"): 32768,
+    ("cpu0", "fixed-frequency"): 32768,
+    ("cpu0", "clock-frequency"): 1500000000,
+    ("cpu0", "bus-frequency"): 200000000,
+    ("cpu0", "memory-frequency"): 400000000,
+    ("cpu0", "peripheral-frequency"): 100000000,
+    # arm-io child offsets are relative to this window:
+    ("arm-io", "ranges"): (0, 0x70000000, 0x10000000),
+    ("uart0", "reg"): (0x00100000, 0x1000),     # physical 0x70100000 (UART1)
+    ("aic", "reg"): (0x00200000, 0x10000),       # physical 0x70200000 (unused: hooked)
+    ("pram", "reg"): (PRAM_PA, 0x10000),
+    # deterministic non-zero seed (reproducible builds; all-zero panics XNU)
+    ("chosen", "random-seed"): lambda n: bytes((0x41 + (i * 17)) & 0xff for i in range(n)),
+    ("chosen", "nvram-proxy-data"): lambda n: nvram_image(n),
+    ("chosen", "display-scale"): 2,
+    ("chosen", "board-id"): 8,
+    ("chosen", "chip-id"): 0x8940,
+    ("chosen", "unique-chip-id"): (0x4558594E, 0x34343132),
+}
+
+DT_RENAME = {
+    ("device-tree", "secure-root-prefix"): "x-secure-root-prefix",
+    ("arm-io", "bus-timeout"): "x-bus-timeout",
+}
+for _c in range(4):
+    for _p in ("function-cpu_idle", "function-platform_cache",
+               "function-enable_core"):
+        DT_RENAME[(f"cpu{_c}", _p)] = "x-" + _p
+
+ARM_IO_KEEP = {"aic", "uart0"}
+TOP_OFF = {"buttons", "dock", "charger", "baseband", "backlight", "sacm"}
+
+
+def align(x, a):
+    return (x + a - 1) & ~(a - 1)
+
+
+def nvram_image(n):
+    def part(sig, size, name, body=b""):
+        h = bytearray(struct.pack("<BBH12s", sig, 0, size // 16, name))
+        c = h[0]
+        for b in h[2:]:
+            c += b
+            c = (c & 0xFF) + (c >> 8)
+        h[1] = c
+        return bytes(h) + body + bytes(size - 16 - len(body))
+    half = n // 2 & ~15
+    common_vars = b"platform-uuid=S3IOS935EXY4412!\x00"
+    img = part(0x70, half, b"common", common_vars) + part(0x7F, n - half, b"wwwwwwwwwwww")
+    assert len(img) == n and n % 16 == 0
+    return img
+
+
+def macho_segments(m):
+    assert struct.unpack_from("<II", m) == (0xFEEDFACE, 12), "need 32-bit ARM Mach-O"
+    segs, entry, off = [], None, 28
+    for _ in range(struct.unpack_from("<I", m, 16)[0]):
+        cmd, size = struct.unpack_from("<II", m, off)
+        if cmd == 1:  # LC_SEGMENT
+            va, vs, fo, fs = struct.unpack_from("<IIII", m, off + 24)
+            if vs:
+                segs.append((va, vs, fo, fs))
+        elif cmd == 5:  # LC_UNIXTHREAD r15
+            entry = struct.unpack_from("<I", m, off + 16 + 15 * 4)[0]
+        off += size
+    return sorted(segs, key=lambda s: s[0]), entry
+
+
+def arm_bl(site, target):
+    off = target - (site + 8)
+    assert off % 4 == 0 and -(1 << 25) <= off < (1 << 25)
+    return 0xEB000000 | ((off >> 2) & 0xFFFFFF)
+
+
+def thumb_bl(site, target):
+    assert target & 1
+    off = (target & ~1) - (site + 4)
+    assert -(1 << 24) <= off < (1 << 24), f"thumb_bl out of range: {site:#x}->{target:#x} ({off:#x})"
+    s = (off >> 24) & 1
+    i1, i2 = (off >> 23) & 1, (off >> 22) & 1
+    j1, j2 = (~i1 ^ s) & 1, (~i2 ^ s) & 1
+    return 0xF000 | (s << 10) | ((off >> 12) & 0x3FF), 0xD000 | (j1 << 13) | (j2 << 11) | ((off >> 1) & 0x7FF)
+
+
+def dt_fixup(dt):
+    dt = bytearray(dt)
+
+    def walk(off, parent=None):
+        nprops, nchildren = struct.unpack_from("<II", dt, off)
+        off += 8
+        name, props = None, {}
+        for _ in range(nprops):
+            ln = struct.unpack_from("<I", dt, off + 32)[0]
+            struct.pack_into("<I", dt, off + 32, ln & 0x7FFFFFFF)
+            pname = dt[off:off + 32].split(b"\0")[0].decode()
+            props[pname] = (off + 36, ln & 0x7FFFFFFF)
+            if pname == "name":
+                name = dt[off + 36:off + 36 + (ln & 0x7FFFFFFF)].split(b"\0")[0].decode()
+            off += 36 + align(ln & 0x7FFFFFFF, 4)
+        for (node, pname), val in DT_SET.items():
+            if node == name and pname in props:
+                if callable(val):
+                    val = val(props[pname][1])
+                if not isinstance(val, bytes):
+                    val = (struct.pack(f"<{len(val)}I", *val)
+                           if isinstance(val, tuple) else struct.pack("<I", val))
+                assert props[pname][1] == len(val), (node, pname, props[pname][1], len(val))
+                dt[props[pname][0]:props[pname][0] + len(val)] = val
+        for (node, pname), new in DT_RENAME.items():
+            if node == name and pname in props:
+                o = props[pname][0] - 36
+                dt[o:o + 32] = new.encode().ljust(32, b"\0")
+        if (parent == "arm-io" and name not in ARM_IO_KEEP) or \
+           (parent == "device-tree" and name in TOP_OFF):
+            for k in (["compatible"] if "compatible" in props else ["device_type", "name"]):
+                if k in props:
+                    o, ln = props[k]
+                    dt[o:o + ln] = b"disabled".ljust(ln, b"\0")[:ln - 1].ljust(ln, b"\0")
+        for _ in range(nchildren):
+            off = walk(off, name)
+        return off
+
+    assert walk(0) <= len(dt)
+    return bytes(dt)
+
+
+def boot_args(top, dt_phys, dt_len, cmdline):
+    cmd_b = cmdline.encode()
+    assert len(cmd_b) < 256
+    video = (0, 0, 0, 0, 0, 0)
+    # struct boot_args, pexpert/pexpert/arm/boot.h (32-bit)
+    ba = struct.pack("<HHIIII6IIII256sII", 1, 2, VIRT, PHYS, MEMSIZE, top,
+                     *video, 0, dt_phys, dt_len, cmd_b, 0, MEMSIZE)
+    assert len(ba) == 0x140, len(ba)
+    return ba
+
+
+def build_shim(text_va, data_va):
+    cflags = ["-mthumb", "-march=armv7-a", "-mfloat-abi=soft", "-fcall-used-r9",
+              "-Os", "-ffreestanding", "-fno-builtin", "-nostdlib",
+              "-fno-asynchronous-unwind-tables", "-fno-unwind-tables",
+              "-Wall", "-Werror", f"-I{SHIM_DIR}"]
+    with tempfile.TemporaryDirectory() as d:
+        elf = os.path.join(d, "shim.elf")
+        drv_objs = []
+        for src in ("fb.c", "font8x8.c", "shim_hw.c"):
+            obj = os.path.join(d, src[:-2] + ".o")
+            subprocess.run([CC, *cflags, "-c", "-o", obj, f"{SHIM_DIR}/{src}"], check=True)
+            subprocess.run([OBJCOPY, "--prefix-alloc-sections=.drv", obj], check=True)
+            drv_objs.append(obj)
+        # core: shim.c + fiq.S + taps.S; drivers linked .drv
+        subprocess.run([CC, *cflags,
+                        f"-Wl,--defsym=TEXT_BASE={text_va:#x}",
+                        f"-Wl,--defsym=DATA_BASE={data_va:#x}",
+                        f"-Wl,--defsym=DRV_BASE={DRV_AREA[0]:#x}",
+                        f"-Wl,-T,{SHIM_DIR}/shim.ld", "-Wl,-e,0", "-o", elf,
+                        f"{SHIM_DIR}/fiq.S", f"{SHIM_DIR}/taps.S", f"{SHIM_DIR}/shim.c",
+                        *drv_objs, "-lgcc"], check=True)
+        st = subprocess.run([READELF, "-sW", elf], capture_output=True, text=True, check=True).stdout
+        syms = {}
+        for line in st.splitlines():
+            f = line.split()
+            if len(f) == 8 and f[0].endswith(":") and f[0][:-1].isdigit() and f[6] != "UND":
+                syms[f[7]] = int(f[1], 16)
+        out = []
+        for sec in (".text", ".data", ".drv"):
+            b = os.path.join(d, sec[1:] + ".bin")
+            subprocess.run([OBJCOPY, "-O", "binary", "-j", sec, elf, b], check=True)
+            out.append(open(b, "rb").read())
+        return out[0], out[1], out[2], syms
+
+
+def build(cmdline):
+    m = open(KERNEL, "rb").read()
+    dt_raw = open(DTREE, "rb").read()
+    segs, entry = macho_segments(m)
+    start = segs[0][0] & ~0  # identity PHYS==VIRT
+    assert start == 0x80001000, hex(start)
+    kend = max(va + vs for va, vs, _, _ in segs)
+
+    dt = dt_fixup(dt_raw)
+    dt_phys = align(kend, PAGE)
+    ba_phys = align(dt_phys + len(dt), PAGE)
+    data_phys = ba_phys + PAGE
+    data_va = data_phys  # identity
+
+    shim, shim_data, drv, syms = build_shim(STUB_AREA[0], data_va)
+    assert STUB_AREA[0] + len(shim) <= STUB_AREA[1], \
+        f"core shim overflow: {len(shim)} > {STUB_AREA[1]-STUB_AREA[0]}"
+    assert DRV_AREA[0] + len(drv) <= DRV_AREA[1], \
+        f"drv shim overflow: {DRV_AREA[0]+len(drv):#x} > {DRV_AREA[1]:#x}"
+    top = align(data_phys + len(shim_data), 0x4000)
+    assert top <= 0x84000000, hex(top)
+
+    img = bytearray(top - start)
+
+    def put(va, data):
+        o = va - start
+        assert 0 <= o and o + len(data) <= len(img), f"put {va:#x}+{len(data):#x} out of image"
+        img[o:o + len(data)] = data
+
+    for va, vs, fo, fs in segs:
+        put(va, m[fo:fo + min(fs, vs)])
+    for va, (old, new) in KPATCH.items():
+        o = va - start
+        assert img[o:o + len(old)] == old, f"KPATCH {va:#x} mismatch"
+        img[o:o + len(new)] = new
+    put(STUB_AREA[0], shim)
+    put(data_phys, shim_data)
+    put(DRV_AREA[0], drv)
+
+    # disable VXE personalities so the overwritten kext never loads
+    info_lo = PRELINK_INFO_VA - start
+    for name in DRV_KEXT_MATCH:
+        n = img.count(name, info_lo, info_lo + PRELINK_INFO_SIZE)
+        assert n == 1, f"{name}: {n} matches in PRELINK_INFO"
+        o = img.index(name, info_lo, info_lo + PRELINK_INFO_SIZE)
+        img[o:o + len(name)] = b"vxe,disabled"
+
+    o = AMFI_BOOTARG_GATE - start
+    assert img[o:o + len(AMFI_BOOTARG_ORIG)] == AMFI_BOOTARG_ORIG
+    img[o:o + 2] = bytes.fromhex("00bf")
+    o = AMFI_TC_INIT_SITE - start
+    assert img[o:o + len(AMFI_TC_INIT_ORIG)] == AMFI_TC_INIT_ORIG
+    img[o:o + 4] = struct.pack("<HH", *thumb_bl(AMFI_TC_INIT_SITE, syms["exy_amfi_init_tc"]))
+    o = TIMER_INIT_SITE - start
+    assert img[o:o + len(TIMER_INIT_ORIG)] == TIMER_INIT_ORIG
+    call = struct.pack("<HH", *thumb_bl(TIMER_INIT_SITE, syms["exy_timer_init"]))
+    img[o:o + 26] = call + bytes.fromhex("00bf") * 9 + bytes.fromhex("002c00bf")
+    o = TBD_OPS - start
+    assert img[o:o + 16] == TBD_OPS_ORIG
+    img[o:o + 16] = struct.pack("<4I", *(syms[s] for s in (
+        "exy_fiq", "exy_get_timebase", "exy_get_decrementer", "exy_set_decrementer")))
+    for va, (orig, sym) in HOOKS.items():
+        o = va - start
+        assert img[o:o + len(orig)] == orig, f"HOOK {va:#x} ({sym}) mismatch: {img[o:o+8].hex()}"
+        img[o:o + 8] = bytes.fromhex("dff800f0") + struct.pack("<I", syms[sym])
+    for va, (orig, sym) in VTABLE_HOOKS.items():
+        o = va - start
+        assert struct.unpack_from("<I", img, o)[0] == orig, f"VT {va:#x} ({sym}) mismatch"
+        struct.pack_into("<I", img, o, syms[sym])
+    put(dt_phys, dt)
+    put(ba_phys, boot_args(top, dt_phys, len(dt), cmdline))
+
+    info = dict(start=start, top=top, size=len(img), entry=entry,
+                dt=dt_phys, dt_len=len(dt), boot_args=ba_phys,
+                shim_core=STUB_AREA[0], shim_core_len=len(shim),
+                shim_drv=DRV_AREA[0], shim_drv_len=len(drv),
+                shim_data=data_phys, shim_data_len=len(shim_data),
+                mailbox=0, syms=syms)
+    return bytes(img), info
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("-o", default=os.path.join(ROOT, "out/xnu_flat.bin"))
+    ap.add_argument("--meta", default=os.path.join(ROOT, "out/xnu_meta.json"))
+    ap.add_argument("--args", default="-v cpus=1 debug=0x8 serial=3 "
+                                        "cs_enforcement_disable=1 amfi_get_out_of_my_way=1")
+    a = ap.parse_args()
+    img, info = build(a.args)
+    os.makedirs(os.path.dirname(a.o), exist_ok=True)
+    with open(a.o, "wb") as f:
+        f.write(img)
+    import json
+    meta = {k: v for k, v in info.items() if k != "syms"}
+    meta["syms"] = {k: info["syms"][k] for k in (
+        "exy_putc", "exy_timer_init", "exy_aic_read", "exy_aic_write",
+        "exy_set_decrementer", "exy_get_timebase", "exy_get_decrementer",
+        "exy_fiq", "exy_halt_restart")}
+    with open(a.meta, "w") as f:
+        json.dump(meta, f, indent=1, default=str)
+    print(f"flat image {len(img)} bytes start={info['start']:#x} top={info['top']:#x} "
+          f"entry={info['entry']:#x} dt={info['dt']:#x} ba={info['boot_args']:#x}")
+    print(f"shim core={info['shim_core']:#x}+{info['shim_core_len']} "
+          f"drv={info['shim_drv']:#x}+{info['shim_drv_len']} "
+          f"data={info['shim_data']:#x}+{info['shim_data_len']}")
+    print(f"sha256={hashlib.sha256(img).hexdigest()[:16]}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,28 @@
+/*
+ * Stage1: the bootloader jumps to 0x80008000 (our boot.img kernel blob).
+ * Copy the main loader from offset 0x1000 to LOADER_ADDR, invalidate
+ * caches, then jump there with r0 = compressed XNU source, r1 = size.
+ * Template placeholders (__X__) are filled by tools/mkxnu_j3_loader.py.
+ */
+        .syntax unified
+        .arm
+
+        .global _start
+_start:
+        cpsid   aif
+        ldr     r0, =0x80009000         @ loader binary at blob+0x1000
+        ldr     r1, =__LOADER_ADDR__
+        ldr     r2, =__LOADER_SIZE__
+1:      ldr     r3, [r0], #4
+        str     r3, [r1], #4
+        subs    r2, r2, #4
+        bne     1b
+        mov     r0, #0
+        mcr     p15, 0, r0, c7, c5, 0   @ ICIALLU
+        mcr     p15, 0, r0, c7, c5, 6   @ BPIALL
+        dsb
+        isb
+        ldr     r0, =__COMP_SRC__
+        ldr     r1, =__COMP_SIZE__
+        ldr     pc, =__LOADER_ADDR__
+        .ltorg

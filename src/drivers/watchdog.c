@@ -12,14 +12,30 @@
 #include "watchdog.h"
 #include "../soc.h"
 
-#define CHIP_MARGIN_S   15u
-#define AP_MARGIN_S     12u
-#define CA7_MARGIN_S    10u
-#define CA7_IRQ_MARGIN_S 1u
+static uint32_t chip_margin_s = 15u;
+static uint32_t ap_margin_s = 12u;
+static uint32_t ca7_margin_s = 10u;
+static uint32_t ca7_irq_margin_s = 1u;
+
+void watchdog_set_margins(uint32_t chip_s, uint32_t ap_s,
+                          uint32_t ca7_s, uint32_t ca7_irq_s)
+{
+    chip_margin_s = chip_s;
+    ap_margin_s = ap_s;
+    ca7_margin_s = ca7_s;
+    ca7_irq_margin_s = ca7_irq_s;
+}
 
 static uint32_t ticks_for(uint32_t seconds)
 {
     return seconds * WDT_CLK_HZ;
+}
+
+static uint32_t ca7_early_ticks(void)
+{
+    if (ca7_irq_margin_s == 0u || ca7_irq_margin_s >= ca7_margin_s)
+        return ticks_for(ca7_margin_s);
+    return ticks_for(ca7_margin_s - ca7_irq_margin_s);
 }
 
 /* ---- ADI bus access (drivers/platform/sprd/adi.c, SCX35 block) ---- */
@@ -64,7 +80,7 @@ static void wdt_load_ca7(uint32_t base, uint32_t ticks, uint32_t irq_ticks)
 
 static void chip_wdt_reload(void)
 {
-    uint32_t ticks = ticks_for(CHIP_MARGIN_S);
+    uint32_t ticks = ticks_for(chip_margin_s);
     adi_write16(ANA_WDG_BASE + WDT_LOCK, WDT_UNLOCK_KEY);
     adi_write16(ANA_WDG_BASE + WDT_LOAD_HIGH, (ticks >> 16) & 0xffffu);
     adi_write16(ANA_WDG_BASE + WDT_LOAD_LOW, ticks & 0xffffu);
@@ -84,14 +100,13 @@ void watchdog_init(void)
     /* AP watchdog (0x40290000) */
     mmio_write32(AP_WDT_BASE + WDT_LOCK, WDT_UNLOCK_KEY);
     reg_set(AP_WDT_BASE + WDT_CTRL, WDT_CTRL_NEW_VER);
-    wdt_load_ap(AP_WDT_BASE, ticks_for(AP_MARGIN_S));
+    wdt_load_ap(AP_WDT_BASE, ticks_for(ap_margin_s));
     reg_set(AP_WDT_BASE + WDT_CTRL, WDT_CTRL_CNT_EN | WDT_CTRL_RST_EN);
 
     /* Cortex-A7 watchdog (0x40310000), with early interrupt warning. */
     mmio_write32(CA7_WDT_BASE + WDT_LOCK, WDT_UNLOCK_KEY);
     reg_set(CA7_WDT_BASE + WDT_CTRL, WDT_CTRL_NEW_VER);
-    wdt_load_ca7(CA7_WDT_BASE, ticks_for(CA7_MARGIN_S),
-                 ticks_for(CA7_IRQ_MARGIN_S));
+    wdt_load_ca7(CA7_WDT_BASE, ticks_for(ca7_margin_s), ca7_early_ticks());
     reg_set(CA7_WDT_BASE + WDT_CTRL,
             WDT_CTRL_CNT_EN | WDT_CTRL_RST_EN | WDT_CTRL_INT_EN);
 }
@@ -99,7 +114,6 @@ void watchdog_init(void)
 void watchdog_feed(void)
 {
     chip_wdt_reload();
-    wdt_load_ap(AP_WDT_BASE, ticks_for(AP_MARGIN_S));
-    wdt_load_ca7(CA7_WDT_BASE, ticks_for(CA7_MARGIN_S),
-                 ticks_for(CA7_IRQ_MARGIN_S));
+    wdt_load_ap(AP_WDT_BASE, ticks_for(ap_margin_s));
+    wdt_load_ca7(CA7_WDT_BASE, ticks_for(ca7_margin_s), ca7_early_ticks());
 }

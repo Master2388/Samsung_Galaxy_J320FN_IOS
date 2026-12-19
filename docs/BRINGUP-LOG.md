@@ -149,8 +149,34 @@ Notes recorded in `docs/XNU-PORTING-PLAN.md`:
   n94 (proven m0xnu base) if armv7s-specific code cannot run on A7.
 * LTE/baseband is not usable on the J3's Spreadtrum SC9830 modem; the
   16:9 userland match is the real advantage.
-* Wait for user's `iPhone5,2_9.3.5_13G36_Restore.ipsw` under local `fw/`
-  (gitignored); no Apple files in the repo.
+## 2026-12-19 — M3b build: first XNU 9.3.5 SC9830 image (awaiting Run 6)
+
+* IPSW provided by user (`iPhone4,1_9.3.5_13G36_Restore.ipsw`, sha256
+  `4526382a…`) was extracted/decrypted locally with new tools
+  `ios_fw.py` / `ios_dmg.py` to `fw/kernelcache.n94.macho`,
+  `fw/DeviceTree.n94ap.bin`, `fw/rootfs.hfsx` (M3a, `docs/M3A-FIRMWARE.md`).
+* Implemented the SC9830 XNU shim (`tools/xnushim_j3/: shim.c, shim_hw.c,
+  fiq.S, taps.S, fb.c, font8x8.c, shim.ld`) and patch/build tools
+  (`tools/mkxnu_j3.py`, `tools/mkxnu_j3_loader.py`), adapted from the
+  proven m0xnu n94 patch layout (GPL-3.0) with all Exynos hardware
+  replaced by validated SC9830 code:
+  - GICv2 0x12001000/0x12002000, timer SPI 28 = ID 60 as Group 0 FIQ;
+  - GPTIMER0 timer1 32.768 kHz timebase, timer0 one-shot decrementer;
+  - ADI/AP/CA7 watchdog feeding with 120 s margins, 1 s idle clamp;
+  - framebuffer console at mapped 0x9eb74000 (loader DISPC takeover);
+  - fixed-epoch time hooks, halt loop keeping panic screen visible;
+  - AIC translation onto GICv2, CPU quiesce/start no-ops (cpus=1).
+* Image layout: flat 19,345,408 B (start 0x80001000, top 0x81274000,
+  entry 0x800c70c8, DT 0x81258000, boot_args 0x8126d000), compressed raw
+  DEFLATE 8,509,437 B, 16 KiB high-RAM loader at 0x93000000, stage1 at
+  0x80008000. `out/xnu-boot.img` = 8,534,032 B (fits 20 MiB KERNEL and
+  <16 MiB limit), sha256
+  `639f026d0d60ebbd68b3db4656a2488e63098c790110fbb2eb32111ea3b4648a`
+  (reproducible: deterministic DT random-seed).
+  Host tinf test decompresses the exact compressed payload and returns
+  Mach-O magic `cefaedfe`.
+* No root device configured in M3b (expected eventual "no root device" /
+  panic; M3c will add eMMC md0/md1). Awaiting Run 6 photo.
 
 ## 2026-12-19 — M3 target decision update: iPhone 4S (iPhone4,1 / n94ap)
 

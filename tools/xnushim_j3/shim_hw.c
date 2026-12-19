@@ -1,0 +1,438 @@
+/*
+ * SC9830 hardware layer for the iPhone4,1 iOS 9.3.5 XNU shim.
+ * Compiled with all sections prefixed .drv and linked at DRV_BASE (the
+ * __text of the disabled AppleVXE380 kext), exactly as m0xnu places its
+ * drivers.  Nothing here calls back into the core .text region with a
+ * direct BL (the two regions are ~17 MiB apart, outside Thumb BL range).
+ */
+#include <stdint.h>
+
+#define GICD_PA      0x12001000u
+#define GICC_PA      0x12002000u
+#define GPTIMER0_PA  0x40050000u
+#define WDT_AP_PA    0x40290000u
+#define WDT_CA7_PA   0x40310000u
+#define ADI_CTL_PA   0x40030000u
+#define ADISLAVE_PA  0x40038000u
+#define FB_PA        0x9eb74000u
+
+/* GPTIMER0 offsets */
+#define TMR_LOAD(n)   (0x20u * (n) + 0x00u)
+#define TMR_CTL(n)    (0x20u * (n) + 0x08u)
+#define TMR_INT(n)    (0x20u * (n) + 0x0cu)
+#define TMR_CNT_RD(n) (0x20u * (n) + 0x10u)
+#define TIMER_IRQ_ID  60u
+
+/* GICv2 distributor/CPU interface offsets */
+#define GICD_CTLR       0x000u
+#define GICD_TYPER      0x004u
+#define GICD_IGROUPR    0x080u
+#define GICD_ISENABLER  0x100u
+#define GICD_ICENABLER  0x180u
+#define GICD_ISPENDR    0x200u
+#define GICD_ICPENDR    0x280u
+#define GICD_IPRIORITYR 0x400u
+#define GICD_ITARGETSR  0x800u
+#define GICD_SGIR       0xf00u
+#define GICC_CTLR       0x000u
+#define GICC_PMR        0x004u
+#define GICC_IAR        0x00cu
+#define GICC_EOIR       0x010u
+
+/* AIC emulation over GICv2 (AppleInterruptController vtable hooks) */
+#define AIC_INFO      0x0004u
+#define AIC_CONFIG    0x0010u
+#define AIC_WHOAMI    0x2000u
+#define AIC_IACK      0x2004u
+#define AIC_IPI_SET   0x2008u
+#define AIC_TARGET    0x3000u
+#define AIC_SW_SET    0x4000u
+#define AIC_SW_CLR    0x4080u
+#define AIC_MASK_SET  0x4100u
+#define AIC_MASK_CLR  0x4180u
+#define AIC_HW_STATE  0x4200u
+#define AIC_EXT_INTS  192u
+#define AIC_IACK_HW   (1u << 16)
+#define AIC_IACK_IPI  (4u << 16)
+#define AIC_IACK_OTHER 1u
+#define GIC_WORDS     5u
+#define IPI_SGI       0u
+
+/* watchdog */
+#define WDT_LOAD_LOW   0x00u
+#define WDT_LOAD_HIGH  0x04u
+#define WDT_CTRL       0x08u
+#define WDT_INT_RAW    0x10u
+#define WDT_LOCK       0x20u
+#define WDT_IRQ_LOW    0x2cu
+#define WDT_IRQ_HIGH   0x30u
+#define WDT_LOAD_BUSY  (1u << 4)
+#define WDT_UNLOCK     0xe551u
+#define WDT_MARGIN_S   120u
+#define WDT_TICKS      (WDT_MARGIN_S * 32768u)
+
+#define CPU_DATA_FROM_THREAD 0x5acu
+#define CPU_IRQ_HANDLER      0xbcu
+#define CPU_DECREMENTER      0x70u
+
+typedef uintptr_t (*ml_io_map_t)(uintptr_t pa, uint32_t size);
+#define ml_io_map ((ml_io_map_t)0x800c0bf5)       /* Thumb */
+#define cpu_signal_handler ((void (*)(void))0x800bd86d)
+
+extern void exy_putc(char c);
+extern volatile char exy_early_buf[];
+extern volatile uint32_t exy_early_len;
+extern void (*volatile exy_fb_putc)(char);
+extern void fbcon_attach(uint32_t *va);
+extern void fbcon_putc(char c);
+
+uintptr_t gicd, gicc, gpt0, wdt_ap, wdt_ca7, adi_ctl, adi_slave, fb_va;
+uint64_t exy_deadline[4] __attribute__((aligned(8)));
+uint32_t exy_dbg[16];
+void *exy_tc_head;
+
+static uint32_t last_feed;
+
+static inline uint32_t rd(uintptr_t a) { return *(volatile uint32_t *)a; }
+static inline void wr(uintptr_t a, uint32_t v) { *(volatile uint32_t *)a = v; }
+static inline void wr8(uintptr_t a, uint8_t v) { *(volatile uint8_t *)a = v; }
+static inline void wr16(uintptr_t a, uint16_t v) { *(volatile uint16_t *)a = v; }
+
+static inline uint32_t cur_cpu_id(void)
+{
+    uint32_t m;
+    __asm__ volatile("mrc p15, 0, %0, c0, c0, 5" : "=r"(m));
+    return m & 3u;
+}
+
+static inline uint32_t timer_now(void)
+{
+    return ~rd(gpt0 + TMR_CNT_RD(1));
+}
+
+static uint8_t *cpu_data_ptr(void)
+{
+    uintptr_t thread;
+    __asm__ volatile("mrc p15, 0, %0, c13, c0, 4" : "=r"(thread));
+    return *(uint8_t **)(thread + CPU_DATA_FROM_THREAD);
+}
+
+/* ---- watchdog feeding (sprd_wdt_sys.c layout, same as j3boot) ---- */
+static void adi_wait(void)
+{
+    for (uint32_t i = 0; i < 2000u; i++) {
+        if (rd(adi_ctl + 0x2cu) & (1u << 10))
+            return;
+    }
+}
+
+static void adi_wr(uint32_t off, uint16_t v)
+{
+    adi_wait();
+    wr(adi_slave + off, (uint32_t)v);
+    adi_wait();
+}
+
+static void wdt_load_ap(uint32_t ticks)
+{
+    wr(wdt_ap + WDT_LOAD_HIGH, (ticks >> 16) & 0xffffu);
+    wr(wdt_ap + WDT_LOAD_LOW, ticks & 0xffffu);
+    for (uint32_t i = 0; i < 10000u; i++)
+        if (!(rd(wdt_ap + WDT_INT_RAW) & WDT_LOAD_BUSY))
+            break;
+}
+
+static void wdt_load_ca7(uint32_t ticks)
+{
+    wr(wdt_ca7 + WDT_LOAD_HIGH, (ticks >> 16) & 0xffffu);
+    wr(wdt_ca7 + WDT_LOAD_LOW, ticks & 0xffffu);
+    wr(wdt_ca7 + WDT_IRQ_HIGH, (ticks >> 16) & 0xffffu);
+    wr(wdt_ca7 + WDT_IRQ_LOW, ticks & 0xffffu);
+    for (uint32_t i = 0; i < 10000u; i++)
+        if (!(rd(wdt_ca7 + WDT_INT_RAW) & WDT_LOAD_BUSY))
+            break;
+}
+
+static void wdt_feed(void)
+{
+    if (!wdt_ap)
+        return;
+    /* chip watchdog on ADI (WDT at ADI slave +0x40) */
+    adi_wr(WDT_LOCK + 0x40u, WDT_UNLOCK);
+    adi_wr(WDT_LOAD_HIGH + 0x40u, (WDT_TICKS >> 16) & 0xffffu);
+    adi_wr(WDT_LOAD_LOW + 0x40u, WDT_TICKS & 0xffffu);
+    wdt_load_ap(WDT_TICKS);
+    wdt_load_ca7(WDT_TICKS);
+}
+
+/* ---- AIC-over-GICv2 translation ---- */
+static uint32_t aic_config;
+
+static uint32_t aic_bits(uint32_t w, uint32_t v)
+{
+    if (w == 0 || w >= GIC_WORDS)
+        return 0;
+    return v;
+}
+
+static uint32_t aic_iack(void)
+{
+    uintptr_t my_gicc = gicc;
+    for (;;) {
+        uint32_t iar = rd(my_gicc + GICC_IAR), id = iar & 0x3ffu;
+        if (id == 1023u)
+            return 0;
+        if (id == TIMER_IRQ_ID) {   /* group 0 timer: leave for FIQ */
+            wr(gicd + GICD_ISPENDR + 4u * (TIMER_IRQ_ID / 32u),
+               1u << (TIMER_IRQ_ID % 32u));
+            wr(my_gicc + GICC_EOIR, iar);
+            return 0;
+        }
+        if (id < 16u) {
+            wr(my_gicc + GICC_EOIR, iar);
+            return AIC_IACK_IPI | AIC_IACK_OTHER;
+        }
+        if (id < 32u) {
+            wr(my_gicc + GICC_EOIR, iar);
+            continue;
+        }
+        wr(gicd + GICD_ICENABLER + 4u * (id / 32u), 1u << (id % 32u));
+        wr(my_gicc + GICC_EOIR, iar);
+        return AIC_IACK_HW | (id - 32u);
+    }
+}
+
+uint32_t exy_aic_read(void *self, uint32_t off)
+{
+    (void)self;
+    uint32_t v = 0, w = (off & 0x7fu) / 4u + 1u;
+    if (off == AIC_INFO)
+        v = AIC_EXT_INTS;
+    else if (off == AIC_CONFIG)
+        v = aic_config;
+    else if (off == AIC_WHOAMI)
+        v = cur_cpu_id();
+    else if (off == AIC_IACK)
+        v = aic_iack();
+    else if (off >= AIC_TARGET && off < AIC_TARGET + 4u * AIC_EXT_INTS) {
+        uint32_t id = (off - AIC_TARGET) / 4u + 32u;
+        v = id < 32u * GIC_WORDS ? *(volatile uint8_t *)(gicd + GICD_ITARGETSR + id) : 0;
+    } else if (off >= AIC_MASK_SET && off < AIC_MASK_CLR + 0x80u)
+        v = w < GIC_WORDS ? ~rd(gicd + GICD_ISENABLER + 4u * w) : ~0u;
+    else if ((off >= AIC_HW_STATE && off < AIC_HW_STATE + 0x80u) ||
+             (off >= AIC_SW_SET && off < AIC_SW_CLR + 0x80u))
+        v = w < GIC_WORDS ? rd(gicd + GICD_ISPENDR + 4u * w) : 0;
+    return v;
+}
+
+void exy_aic_write(void *self, uint32_t off, uint32_t v)
+{
+    (void)self;
+    uint32_t w = (off & 0x7fu) / 4u + 1u;
+    if (off == AIC_CONFIG)
+        aic_config = v;
+    else if (off == AIC_IPI_SET) {
+        uint32_t me = cur_cpu_id();
+        uint32_t mask = (v & 0x0fu) | ((v & 0x80000000u) ? (1u << me) : 0u);
+        if (!mask)
+            mask = 1u << me;
+        __asm__ volatile("dsb" ::: "memory");
+        wr(gicd + GICD_SGIR, (mask << 16) | (1u << 15) | IPI_SGI);
+    } else if (off >= AIC_TARGET && off < AIC_TARGET + 4u * AIC_EXT_INTS) {
+        uint32_t id = (off - AIC_TARGET) / 4u + 32u;
+        if (id < 32u * GIC_WORDS)
+            wr8(gicd + GICD_ITARGETSR + id, v & 0xffu);
+    } else if (off >= AIC_SW_SET && off < AIC_SW_SET + 0x80u) {
+        uint32_t b = aic_bits(w, v);
+        if (w < GIC_WORDS && b)
+            wr(gicd + GICD_ISPENDR + 4u * w, b);
+    } else if (off >= AIC_SW_CLR && off < AIC_SW_CLR + 0x80u) {
+        uint32_t b = aic_bits(w, v);
+        if (w < GIC_WORDS && b)
+            wr(gicd + GICD_ICPENDR + 4u * w, b);
+    } else if (off >= AIC_MASK_SET && off < AIC_MASK_CLR + 0x80u) {
+        uint32_t b = aic_bits(w, v);
+        if (w < GIC_WORDS && b)
+            wr(gicd + GICD_ICENABLER + 4u * w, b);
+    } else if (off >= AIC_MASK_CLR && off < AIC_MASK_CLR + 0x80u) {
+        /* No SPI is allowed through the AIC translator yet (empty allow
+         * list, as in m0xnu's bring-up); IPIs are generated via SGIR. */
+    }
+}
+
+void exy_irq(void *target, void *refcon, void *nub, int source)
+{
+    (void)target; (void)refcon; (void)nub; (void)source;
+    exy_dbg[15]++;
+    for (uint32_t ev; (ev = aic_iack()) != 0; ) {
+        if (ev == (AIC_IACK_IPI | AIC_IACK_OTHER))
+            cpu_signal_handler();
+    }
+}
+
+/* ---- timer / GIC init (replaces pe_arm_init_timer AIC setup) ---- */
+uintptr_t exy_timer_init(uintptr_t aic_unused)
+{
+    (void)aic_unused;
+    gicd = ml_io_map(GICD_PA, 0x1000);
+    gicc = ml_io_map(GICC_PA, 0x1000);
+    gpt0 = ml_io_map(GPTIMER0_PA, 0x1000);
+    wdt_ap = ml_io_map(WDT_AP_PA, 0x1000);
+    wdt_ca7 = ml_io_map(WDT_CA7_PA, 0x1000);
+    adi_ctl = ml_io_map(ADI_CTL_PA, 0x1000);
+    adi_slave = ml_io_map(ADISLAVE_PA, 0x1000);
+
+    /* timer1: free-running 32.768 kHz timebase (loader may have started it) */
+    if (!(rd(gpt0 + TMR_CTL(1)) & 0x80u)) {
+        wr(gpt0 + TMR_CTL(1), 0x140u);
+        wr(gpt0 + TMR_LOAD(1), 0xffffffffu);
+        wr(gpt0 + TMR_CTL(1), 0x140u);
+        wr(gpt0 + TMR_CTL(1), 0x1c0u);
+    }
+    /* timer0: one-shot decrementer, interrupt cleared, disarmed */
+    wr(gpt0 + TMR_CTL(0), 0);
+    wr(gpt0 + TMR_INT(0), 0x8u);
+    wr(gpt0 + TMR_INT(0), 0x1u);
+
+    /* GICv2: all SPIs/IPIs Group 1, timer ID 60 Group 0 priority 0. */
+    wr(gicd + GICD_CTLR, 0);
+    uint32_t regs = (rd(gicd + GICD_TYPER) & 0x1fu) + 1u;
+    if (regs > 8u)
+        regs = 8u;
+    for (uint32_t i = 0; i < regs; i++) {
+        wr(gicd + GICD_ICENABLER + 4u * i, ~0u);
+        wr(gicd + GICD_ICPENDR + 4u * i, ~0u);
+        wr(gicd + GICD_IGROUPR + 4u * i, ~0u);
+    }
+    for (uint32_t i = 0; i < 8u * regs; i++)
+        wr(gicd + GICD_IPRIORITYR + 4u * i, 0x80808080u);
+    wr(gicd + GICD_IGROUPR + 4u * (TIMER_IRQ_ID / 32u),
+       rd(gicd + GICD_IGROUPR + 4u * (TIMER_IRQ_ID / 32u)) &
+       ~(1u << (TIMER_IRQ_ID % 32u)));
+    wr8(gicd + GICD_IPRIORITYR + TIMER_IRQ_ID, 0x00);
+    wr(gicd + GICD_CTLR, 3u);
+    wr(gicc + GICC_PMR, 0xf0u);
+    wr(gicc + GICC_CTLR, 0x0fu);   /* EnableGrp0|Grp1|AckCtl|FIQEn */
+    wr(gicd + GICD_ISENABLER + 4u * (TIMER_IRQ_ID / 32u),
+       1u << (TIMER_IRQ_ID % 32u));
+    wr(gicd + GICD_ISENABLER, 1u << IPI_SGI);
+
+    uint8_t *cpu = cpu_data_ptr();
+    if (cpu && !*(void **)(cpu + CPU_IRQ_HANDLER))
+        *(void **)(cpu + CPU_IRQ_HANDLER) = (void *)exy_irq;
+
+    /* framebuffer console takeover at 0x9eb74000 (DISPC0 already scanning) */
+    fb_va = ml_io_map(FB_PA, 720u * 1280u * 4u);
+    fbcon_attach((uint32_t *)fb_va);
+    exy_fb_putc = fbcon_putc;
+    for (uint32_t i = 0; i < exy_early_len; i++)
+        fbcon_putc(exy_early_buf[i]);
+    exy_early_len = 0;
+    const char *msg = "\n[j3xnu] SC9830 shim: GICv2+GPTIMER0+fb up\n";
+    while (*msg)
+        fbcon_putc(*msg++);
+
+    last_feed = timer_now();
+    wdt_feed();
+    return gpt0;
+}
+
+/* ---- timer callbacks ---- */
+void exy_set_decrementer(uint32_t v, uint32_t b, uint32_t c, uint8_t *cpu)
+{
+    (void)b; (void)c;
+    uint32_t id = *(volatile uint16_t *)cpu & 3u;
+    if (id >= 4u)
+        id = 0;
+    /* Clamp: >= 2 ticks, at most 1 s so idle never starves the watchdog. */
+    if (v < 2u)
+        v = 2u;
+    if (v > 32768u)
+        v = 32768u;
+    *(volatile uint32_t *)(cpu + CPU_DECREMENTER) = v;
+    uint32_t now = timer_now();
+    exy_deadline[id] = (uint64_t)now + v;
+
+    uint32_t cpsr;
+    __asm__ volatile("mrs %0, cpsr\ncpsid if" : "=r"(cpsr) :: "memory");
+    wr(gpt0 + TMR_CTL(0), 0);
+    uint32_t im = rd(gpt0 + TMR_INT(0));
+    wr(gpt0 + TMR_INT(0), im | 0x8u);
+    wr(gpt0 + TMR_LOAD(0), v);
+    wr(gpt0 + TMR_INT(0), 0x1u);
+    wr(gpt0 + TMR_CTL(0), 0x80u);   /* enable, one-shot */
+    __asm__ volatile("msr cpsr_c, %0" :: "r"(cpsr) : "memory");
+
+    if ((uint32_t)(now - last_feed) >= 16384u) {
+        last_feed = now;
+        wdt_feed();
+    }
+}
+
+/* ---- CPU hooks (single core bring-up) ---- */
+void exy_cpu_signal(void *source, void *target)
+{
+    (void)source; (void)target;
+    uint32_t me = cur_cpu_id();
+    __asm__ volatile("dsb" ::: "memory");
+    wr(gicd + GICD_SGIR, ((1u << me) << 16) | (1u << 15) | IPI_SGI);
+}
+
+void exy_cpu_quiesce(void *self)
+{
+    (void)self;
+}
+
+int exy_cpu_start(void *self, uint32_t start_pa, uint32_t arg_pa)
+{
+    (void)self; (void)start_pa; (void)arg_pa;
+    return 0;
+}
+
+/* ---- time hooks: fixed 2016 epoch + uptime (no IORTC / RTC driver) ---- */
+uint32_t exy_gmt_time(void)
+{
+    return 1471600000u + (timer_now() >> 15);
+}
+
+void exy_set_gmt_time(uint32_t sec)
+{
+    (void)sec;
+}
+
+int exy_get_utc_time(void *self, uint32_t *sec, uint32_t *usec)
+{
+    (void)self;
+    if (sec)
+        *sec = exy_gmt_time();
+    if (usec)
+        *usec = 0;
+    return 0;
+}
+
+void exy_set_utc_time(void *self, uint32_t sec, uint32_t usec)
+{
+    (void)self; (void)sec; (void)usec;
+}
+
+/* ---- halt/restart: keep the panic screen visible, feed watchdog ---- */
+int exy_halt_restart(unsigned type)
+{
+    (void)type;
+    if (!gpt0)
+        for (;;)
+            ;
+    uint32_t last = timer_now();
+    for (;;) {
+        uint32_t now = timer_now();
+        if ((uint32_t)(now - last) >= 16384u) {
+            last = now;
+            wdt_feed();
+        }
+    }
+}
+
+void exy_amfi_init_tc(void **head)
+{
+    *head = exy_tc_head;
+}

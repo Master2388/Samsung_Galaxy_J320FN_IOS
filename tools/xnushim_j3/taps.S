@@ -1,0 +1,25 @@
+/*
+ * Taps for the J3 XNU shim: kernel function entries patched to
+ * "ldr.w pc, [pc]" jump here; we capture arguments and continue in the
+ * original (same displaced bytes/return addresses as m0xnu taps.S).
+ */
+        .syntax unified
+        .arm
+
+        .global exy_tap_conslog
+exy_tap_conslog:                        @ conslog_putc(char): every kernel printf char
+        push    {r0-r5, r12, lr}
+        bl      exy_putc
+        pop     {r0-r5, r12, lr}
+        push    {r4, r5, r7, lr}        @ displaced original bytes at 0x800287bc
+        add     r7, sp, #8
+        movw    r5, #0xde9e
+        ldr     pc, =0x800287c5
+        .ltorg
+
+        .global exy_cons_putc
+exy_cons_putc:                          @ replaces pe_serial serial_putc(unit, line, c)
+        push    {r0-r3, r12, lr}        @ all output goes to our framebuffer console
+        mov     r0, r2
+        bl      exy_putc
+        pop     {r0-r3, r12, pc}
