@@ -612,6 +612,17 @@ def build(cmdline):
         f"unexpected c15 power-ctrl bytes {img[o:o+4].hex()}"
     struct.pack_into("<I", img, o, arm_b(0x800c7398, 0x800c73b8))
 
+    # Second Cortex-A9 CP15 c15,c0,1 (Diagnostic Register) access, Thumb-2
+    # at 0x800be318/0x800be320 (mrc r4,c15,c0,1; bic r4,#0x1100000;
+    # mcr r4,c15,c0,1).  This traps as undefined on Cortex-A7 (Run 17
+    # decoded vec=1, LR=0x800be31a).  NOP all three; r4 was set to 0 at
+    # 0x800be30a and is not read again until overwritten at 0x800be40c.
+    o = 0x800be318 - start
+    c15_diag = bytes.fromhex("1fee304f24f088740fee304f")
+    assert img[o:o + len(c15_diag)] == c15_diag, \
+        f"unexpected c15 diag bytes {img[o:o+12].hex()}"
+    img[o:o + 12] = b"\x00\xbf" * 6
+
     # ARM _start stage checkpoints: branch to a stub that replays the
     # replaced 4-byte instruction, paints a bar, and resumes at site+4.
     for name, site, word, nxt, color, row in ENTRY_CHECKPOINTS:

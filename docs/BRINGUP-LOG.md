@@ -447,6 +447,28 @@ Notes recorded in `docs/XNU-PORTING-PLAN.md`:
 * Run 17 image `out/xnu-boot.img`: 8,534,032 bytes, sha256
   `6bcd8a92daf9b78e4bbf34fe78ec07b33824d0d07a896252cc904d66b552a25c`
   (flat adler 0x67e1b4d8).
+* Run 17 result (IMG_1107) decoded via calibration bars:
+  - red vector bar at y~40+12*1 => vec=1 (undefined instruction)
+  - word0 = 0x1EAD0001 = vec1<<28 | (0xdead0001 & 0x0fffffff):
+    the handler's non-abort marker, confirming undef vector.
+  - word1 = 0x800be31a (LR) => faulting Thumb-2 instruction at
+    0x800be318: `mrc p15,0,r4,c15,c0,1` (Cortex-A9 Diagnostic Register),
+    followed by bic r4,#0x1100000 and mcr p15,0,r4,c15,c0,1 at
+    0x800be31c/0x800be320. So MMU enable + entry completed and early
+    Arm platform code hit another Cortex-A9-only CP15 c15 access.
+
+## 2026-12-19 — Run 18: NOP second Cortex-A9 CP15 c15 diag access
+
+* `mkxnu_j3.py` now NOPs the 12-byte Thumb-2 sequence at
+  0x800be318 (`1fee304f 24f08874 0fee304f` -> six 16-bit NOPs). r4 was
+  set to 0 at 0x800be30a and is not read again until overwritten at
+  0x800be40c, so skipping is safe. Scan of the kernel found no other
+  real CP15 c15,c0,{0,1} accesses in main kernel text (only these two
+  sites patched across Runs 12/18; two hits in prelinked kext data were
+  false positives).
+* Run 18 image `out/xnu-boot.img`: 8,534,032 bytes, sha256
+  `4bba19eda178801c58859a8ae38004a1663aae76f356781641af4046daf726f5`
+  (flat adler 0xd1d5b43a).
 
 ## 2026-12-19 — M3 target decision update: iPhone 4S (iPhone4,1 / n94ap)
 

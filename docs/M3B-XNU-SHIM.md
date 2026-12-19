@@ -249,6 +249,13 @@ magenta calibration bars (y=10,610,1240), red vector bar (y=40+vec*12),
 32 green rows for word0 (y=150+i*12) and 32 cyan rows for word1
 (y=640+i*12), height 6 rows each. Decode only needs vertical positions.
 
+### Run 18: second Cortex-A9 CP15 c15 site
+
+Run 17 decoded to vec=1 (undefined instruction), word0=0x1ead0001,
+word1=0x800be31a → Thumb-2 instruction at 0x800be318 reading
+CP15 c15,c0,1 (Cortex-A9 Diagnostic Register). Run 18 NOPs the three
+instructions at 0x800be318..0x800be323.
+
 ### Run 10 loader progress
 
 The loader now draws a gray/green progress bar at the bottom of the
