@@ -199,6 +199,14 @@ I-cache only (`cpu_mmu_init_icache_only`, SCTLR.M|I, D-cache off) so the
 inflation loop is fetched from I-cache and data writes remain direct to
 DRAM (no D-cache cleanup needed before `loader_jump`).
 
+### Run 12: Cortex-A7 CP15 skip
+
+Run 11 reached `_start` checkpoints through ep_cpacr (y=800) and stopped
+at 0x800c7398 (no ep_c15 y=820). That code accesses Cortex-A9
+implementation-defined CP15 c15,c0,{0,1} power-control/diagnostic
+registers, which fault on Cortex-A7. `mkxnu_j3.py` branches from
+0x800c7398 directly to 0x800c73b8 (`mrs fp, CPSR`), skipping the writes.
+
 ### Run 10 loader progress
 
 The loader now draws a gray/green progress bar at the bottom of the

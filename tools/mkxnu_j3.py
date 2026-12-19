@@ -551,6 +551,17 @@ def build(cmdline):
         f"unexpected entry bx lr bytes {img[o:o+4].hex()}"
     struct.pack_into("<I", img, o, arm_b(0x800c7480, ssyms["entry_done"] & ~1))
 
+    # SC9830 (Cortex-A7) does not implement the Cortex-A9 implementation-
+    # defined CP15 c15,c0,{0,1} "power control" and "diagnostic" registers
+    # that Apple A5 XNU touches here (mrc/orr/mcr pairs at 0x800c7398..
+    # 0x800c73b4); accessing them takes an undefined-instruction exception
+    # before the MMU/console are up.  Skip straight to the mrs fp, CPSR at
+    # 0x800c73b8 (fp is immediately overwritten there, so no state is lost).
+    o = 0x800c7398 - start
+    assert img[o:o + 4] == struct.pack("<I", 0xee1fbf10), \
+        f"unexpected c15 power-ctrl bytes {img[o:o+4].hex()}"
+    struct.pack_into("<I", img, o, arm_b(0x800c7398, 0x800c73b8))
+
     # ARM _start stage checkpoints: branch to a stub that replays the
     # replaced 4-byte instruction, paints a bar, and resumes at site+4.
     for name, site, word, nxt, color, row in ENTRY_CHECKPOINTS:

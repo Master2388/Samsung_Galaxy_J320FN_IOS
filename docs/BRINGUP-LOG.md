@@ -312,6 +312,27 @@ Notes recorded in `docs/XNU-PORTING-PLAN.md`:
 * Host tinf test still matches `out/xnu_flat.bin`; boot.img remains the
   same size (8,534,032 bytes). New sha256
   `9f51ebcd5bbe35883d8cc3dc5824e718b70f190e9e65db49b439a93be4f4e0e3`.
+* Run 11 result (IMG_1099): I-cache fixed inflate speed completely
+  (progress bar filled, `inflate ok`, `copying`, `jumping to XNU...`).
+  Then 6 checkpoint bars appeared: y=700 red, y=720 orange, y=740
+  yellow, y=760 green, y=780 cyan, y=800 blue (ep_ptr through ep_cpacr),
+  plus the yellow entry band y=1000. Missing: ep_c15 y=820, ep_mmu y=840,
+  entry_done y=1022. So `_start` ran through CPACR and stopped at the
+  CP15 c15,c0,{0,1} accesses at 0x800c7398..0x800c73b4.
+
+## 2026-12-19 — Run 12: skip Cortex-A9 CP15 c15 power/diagnostic writes
+
+* Those two `mrc/orr/mcr` pairs are Cortex-A9 implementation-defined
+  registers (power control c15,c0,0 = PCR; diagnostic c15,c0,1 = Diag,
+  used by Apple A5 XNU). On Cortex-A7 they take an undefined-instruction
+  exception before the console/shim is attached, hanging right after
+  ep_cpacr.
+* `mkxnu_j3.py` now patches 0x800c7398 (verified original word
+  0xee1fbf10) with an ARM branch straight to 0x800c73b8 (`mrs fp, CPSR`);
+  fp is overwritten there immediately, so skipping the PCR/Diag writes
+  loses no state needed by Cortex-A7.
+* Run 12 image `out/xnu-boot.img`: 8,534,032 bytes, sha256
+  `e4ab19b544642e55a9923438b2e7601805b6a9a9412ed1df320eb162618e09c8`.
 
 ## 2026-12-19 — M3 target decision update: iPhone 4S (iPhone4,1 / n94ap)
 
