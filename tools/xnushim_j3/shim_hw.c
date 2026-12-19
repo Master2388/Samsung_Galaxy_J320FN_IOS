@@ -16,6 +16,53 @@
 #define ADISLAVE_PA  0x40038000u
 #define FB_PA        0x9eb74000u
 
+/* Persistent RAM log at 0x9ff00000 (mapped uncached by the entry stub),
+ * same 64-byte header + ring layout as j3boot (tools/j3log.py). */
+#define RAMLOG_BASE     0x9ff00000u
+#define RAMLOG_MAGIC    0x474c334au
+#define RAMLOG_VERSION  1u
+#define RAMLOG_HDR_SIZE 64u
+#define RAMLOG_TOTAL    0x00040000u
+#define RAMLOG_RING     (RAMLOG_TOTAL - RAMLOG_HDR_SIZE)
+struct j3_ramlog_hdr {
+    uint32_t magic, version, ring_size, write_pos, restarts, last_exc;
+    uint32_t reserved[10];
+};
+static volatile struct j3_ramlog_hdr *const rl_hdr =
+    (volatile struct j3_ramlog_hdr *)(uintptr_t)RAMLOG_BASE;
+static volatile char *const rl_ring =
+    (volatile char *)(uintptr_t)(RAMLOG_BASE + RAMLOG_HDR_SIZE);
+static uint32_t rl_ready;
+
+static inline void rl_dsb(void) { __asm__ volatile("dsb" ::: "memory"); }
+
+void j3_ramlog_putc(char c)
+{
+    if (!rl_ready) {
+        if (rl_hdr->magic == RAMLOG_MAGIC &&
+            rl_hdr->version == RAMLOG_VERSION &&
+            rl_hdr->ring_size == RAMLOG_RING) {
+            rl_hdr->restarts++;
+        } else {
+            rl_hdr->magic = 0;
+            rl_hdr->version = RAMLOG_VERSION;
+            rl_hdr->ring_size = RAMLOG_RING;
+            rl_hdr->write_pos = 0;
+            rl_hdr->restarts = 0;
+            rl_hdr->last_exc = 0;
+            rl_dsb();
+            rl_hdr->magic = RAMLOG_MAGIC;
+            rl_dsb();
+        }
+        rl_ready = 1;
+    }
+    uint32_t pos = rl_hdr->write_pos % RAMLOG_RING;
+    rl_ring[pos] = c;
+    rl_hdr->write_pos++;
+    if ((rl_hdr->write_pos & 255u) == 0u)
+        rl_dsb();
+}
+
 /* GPTIMER0 offsets */
 #define TMR_LOAD(n)   (0x20u * (n) + 0x00u)
 #define TMR_CTL(n)    (0x20u * (n) + 0x08u)
@@ -271,10 +318,16 @@ void exy_irq(void *target, void *refcon, void *nub, int source)
     }
 }
 
+static void fb_putc(char c)
+{
+    fbcon_putc(c);
+    j3_ramlog_putc(c);
+}
+
 static void fb_puts(const char *s)
 {
     while (*s)
-        fbcon_putc(*s++);
+        fb_putc(*s++);
 }
 
 static void fb_puthex(uint32_t v)
@@ -282,7 +335,7 @@ static void fb_puthex(uint32_t v)
     static const char hx[] = "0123456789abcdef";
     fb_puts("0x");
     for (int i = 28; i >= 0; i -= 4)
-        fbcon_putc(hx[(v >> i) & 15u]);
+        fb_putc(hx[(v >> i) & 15u]);
 }
 
 /* ---- timer / GIC init (replaces pe_arm_init_timer AIC setup) ---- */
@@ -446,6 +499,12 @@ void exy_set_utc_time(void *self, uint32_t sec, uint32_t usec)
 int exy_halt_restart(unsigned type)
 {
     (void)type;
+    {
+        const char *m = "\n[j3xnu] halt_restart (panic)\n";
+        while (*m)
+            j3_ramlog_putc(*m++);
+        rl_dsb();
+    }
     if (!gpt0)
         for (;;)
             ;

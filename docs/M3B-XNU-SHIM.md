@@ -207,6 +207,17 @@ implementation-defined CP15 c15,c0,{0,1} power-control/diagnostic
 registers, which fault on Cortex-A7. `mkxnu_j3.py` branches from
 0x800c7398 directly to 0x800c73b8 (`mrs fp, CPSR`), skipping the writes.
 
+### Run 13 diagnostics
+
+Run 12 reached ep_c15 magenta (y=820) but no ep_mmu (y=840). Two changes:
+the framebuffer + persistent RAM log mappings now use C/B=11 (attribute
+index 3, PRRR TR3=0 => uncached), because with XNU's TEX remap the
+original r6=0x10402 descriptor was Normal Write-Back cacheable and
+post-MMU bar/console writes were staying in D-cache; and finer bars
+(y=360..480) cover msr CPSR_x, TLBIALL/ICIALLU, DACR, PRRR, NMRR, SCTLR
+read and pre-SCTLR-write. The shim also mirrors console output into the
+persistent J3LG RAM log at 0x9ff00000 (see `tools/j3log.py`).
+
 ### Run 10 loader progress
 
 The loader now draws a gray/green progress bar at the bottom of the

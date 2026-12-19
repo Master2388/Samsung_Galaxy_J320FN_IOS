@@ -333,6 +333,41 @@ Notes recorded in `docs/XNU-PORTING-PLAN.md`:
   loses no state needed by Cortex-A7.
 * Run 12 image `out/xnu-boot.img`: 8,534,032 bytes, sha256
   `e4ab19b544642e55a9923438b2e7601805b6a9a9412ed1df320eb162618e09c8`.
+* Run 12 result (IMG_1101): ep_c15 magenta (y=820) now appeared; ep_mmu
+  white (y=840) and entry_done (y=1022) did not. The stop is now in
+  0x800c73b8..0x800c7418 (msr CPSR_x, TLBIALL/ICIALLU, DACR, PRRR/NMRR,
+  SCTLR read/modify, or MMU/cache enable). Also realized the FB section
+  descriptor we added used the same attrs as XNU kernel RAM (r6=0x10402),
+  which under XNU's SCTLR.TRE=1 + PRRR/NMRR is attribute index 0 =
+  Normal Write-Back cacheable! So post-MMU checkpoint/console writes went
+  into the D-cache and were invisible on the panel — ep_mmu might have
+  executed without being visible. Need an uncached descriptor and/or cache
+  clean.
+
+## 2026-12-19 — Run 13: uncached FB/ramlog mapping, finer CP15 bars, shim RAM log
+
+* `fb_map` stub now maps both framebuffer 0x9eb00000 and persistent RAM
+  log 0x9ff00000 with descriptor attrs r6|0x0c (TEX0=0, C=1, B=1 =>
+  attribute index 3; XNU's PRRR TR3=0 => Strongly-ordered/non-cacheable),
+  so writes after MMU/caches enable go directly to DRAM/panel.
+* Added finer ARM stage checkpoints between ep_c15 and ep_mmu (each stub
+  replays its displaced instruction):
+  - y=360 green: ep_msr at 0x800c73c4 (after msr CPSR_x)
+  - y=380 cyan: ep_tlbi at 0x800c73d0 (after TLBIALL/ICIALLU)
+  - y=400 orange: ep_dacr at 0x800c73d8 (after DACR write)
+  - y=420 magenta: ep_prrr at 0x800c73e4 (after PRRR write)
+  - y=440 light-green: ep_nmrr at 0x800c73f0 (after NMRR write)
+  - y=460 purple: ep_sctlr_rd at 0x800c73fc (after SCTLR read/bic)
+  - y=480 white: ep_sctlr_wr at 0x800c740c (just before SCTLR write)
+* Shim persistent RAM log: added `j3_ramlog_putc()` in shim_hw.c (.drv)
+  using the existing j3boot format at 0x9ff00000 (magic J3LG, 64-byte
+  header, 0x3ffc0 ring); `exy_putc` mirrors every kernel/shim char via a
+  function pointer (core and .drv are >16 MiB apart). `fb_puts/puthex`
+  also log, and `exy_halt_restart` logs a halt marker + dsb. Read it in
+  TWRP with `dd if=/dev/mem of=/tmp/j3log.bin bs=4096 skip=655360 count=64`
+  then `python3 tools/j3log.py j3log.bin` (if /dev/mem allows DRAM reads).
+* Run 13 image `out/xnu-boot.img`: 8,534,032 bytes, sha256
+  `5a8250cb866db37a5d3ec3872c2acb198575d3f957992da71875350bb8fc57c2`.
 
 ## 2026-12-19 — M3 target decision update: iPhone 4S (iPhone4,1 / n94ap)
 

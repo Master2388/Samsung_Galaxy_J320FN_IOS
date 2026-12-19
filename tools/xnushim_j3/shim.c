@@ -15,14 +15,19 @@ volatile uint32_t exy_early_len;
 void (*volatile exy_fb_putc)(char);
 volatile uint32_t exy_fb_ready;
 
-/* fb.c is linked in the distant .drv region (>16 MiB away). */
+/* fb.c/shim_hw.c are linked in the distant .drv region (>16 MiB away). */
 extern void fbcon_attach(uint32_t *va);
 extern void fbcon_putc(char c);
+extern void j3_ramlog_putc(char c);
+void (*volatile exy_ramlog_putc)(char);
 
 void exy_putc(char c)
 {
     uint32_t cpsr;
     __asm__ volatile("mrs %0, cpsr\ncpsid i" : "=r"(cpsr) :: "memory");
+    if (!exy_ramlog_putc)
+        exy_ramlog_putc = (void (*)(char))((uintptr_t)j3_ramlog_putc | 1u);
+    exy_ramlog_putc(c);
     if (!exy_fb_putc) {
         /* The XNU entry MMU patch maps VA=PA 0x9eb00000 (strongly ordered),
          * so the DISPC framebuffer is directly accessible at 0x9eb74000
