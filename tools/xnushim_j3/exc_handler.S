@@ -1,12 +1,15 @@
 /*
  * Minimal early exception-vector diagnostic page for SC9830 XNU bring-up.
  * Mapped at 0xffff0000 (high vectors) during _start; on any exception it:
- *   1. reads DFSR/DFAR (data abort), IFSR/IFAR (prefetch abort), or LR (undef)
- *   2. disables MMU/caches so physical framebuffer writes are safe
- *   3. clears the panel, draws a red vector-type bar at y=40+vec*12,
- *      word0 = (vec<<28)|status as 32 green bit blocks at y=300,
- *      word1 = FAR/LR as 32 cyan bit blocks at y=340 (bit0 at x=40,
- *      20 px pitch, 16 px blocks)
+ *   1. reads DFSR/DFAR (data abort), IFSR/IFAR (prefetch abort), or LR
+ *      with status 0xdead0000|vec (undef/other)
+ *   2. clears the panel
+ *   3. draws full-width horizontal bars (camera-perspective friendly):
+ *      - magenta calibration bars at y=10..17, 610..617, 1240..1247
+ *      - red vector bar at y=40+vec*12 .. +7
+ *      - word0 = (vec<<28)|status: 32 green rows, bit i at
+ *        y=150+i*12 .. +5 (bit0 topmost)
+ *      - word1 = FAR/LR: 32 cyan rows, bit i at y=640+i*12 .. +5
  *   4. loops forever.
  */
         .syntax unified
@@ -63,13 +66,9 @@ got:
         orr     r8, r8, r2              @ word0 = vec<<28 | status
         mov     r9, r3                  @ word1 = FAR / LR
 
-        @ Keep the MMU/caches as-is: we run at the high-vector alias
-        @ 0xffff0000 and the framebuffer section is mapped uncached at
-        @ VA=PA 0x9eb00000 by the entry MMU patch, so draw via VA without
-        @ disabling translation (disabling MMU here would make PC fetch
-        @ from physical 0xffff0xxx and hang).
+        @ Keep MMU/caches on; draw via uncached FB VA 0x9eb00000 sections.
 
-        @ Clear framebuffer to black
+        @ Clear framebuffer to black (921600 pixels)
         ldr     r0, =0x9eb74000
         ldr     r1, =921600
         ldr     r2, =0xff000000
@@ -78,7 +77,19 @@ clr_loop:
         subs    r1, r1, #1
         bne     clr_loop
 
-        @ Red vector bar at y = 40 + vec*12 (8 rows, full width)
+        @ Magenta calibration bars at y=10, 610, 1240 (height 8)
+        ldr     r10, =0xffff00ff
+        ldr     r0, =0x9eb74000 + 10*2880
+        ldr     r1, =5760
+        bl      fill_rows
+        ldr     r0, =0x9eb74000 + 610*2880
+        ldr     r1, =5760
+        bl      fill_rows
+        ldr     r0, =0x9eb74000 + 1240*2880
+        ldr     r1, =5760
+        bl      fill_rows
+
+        @ Red vector bar at y = 40 + vec*12 (height 8)
         mov     r4, r8, lsr #28
         mov     r5, #12
         mul     r5, r4, r5
@@ -87,52 +98,50 @@ clr_loop:
         mul     r5, r5, r6
         ldr     r0, =0x9eb74000
         add     r0, r0, r5
-        ldr     r1, =0xffff0000
-        ldr     r2, =5760
-vec_bar:
-        str     r1, [r0], #4
-        subs    r2, r2, #1
-        bne     vec_bar
+        ldr     r10, =0xffff0000
+        ldr     r1, =5760
+        bl      fill_rows
 
-        @ word0 bits at y=300, green
+        @ word0 green rows: y=150+i*12, height 6
         mov     r11, r8
-        ldr     r0, =0x9eb74000 + 300*2880 + 40
+        ldr     r0, =0x9eb74000 + 150*2880
         ldr     r10, =0xff00ff00
-        bl      draw_bits
+        bl      draw_rows
 
-        @ word1 bits at y=340, cyan
+        @ word1 cyan rows: y=640+i*12, height 6
         mov     r11, r9
-        ldr     r0, =0x9eb74000 + 340*2880 + 40
+        ldr     r0, =0x9eb74000 + 640*2880
         ldr     r10, =0xff00ffff
-        bl      draw_bits
+        bl      draw_rows
 
 halt:
         b       halt
 
-@ r11 = 32-bit word, r0 = fb top-left of bit0 block, r10 = color
-draw_bits:
-        mov     r1, #32
+@ r0 = fb top-left, r10 = color, r1 = word count
+fill_rows:
+        str     r10, [r0], #4
+        subs    r1, r1, #1
+        bne     fill_rows
+        bx      lr
+
+@ r11 = word, r0 = bit0 bar top pointer, r10 = color
+draw_rows:
         mov     r2, r0
-        ldr     r7, =2880
-db_bit:
+        ldr     r7, =34560              @ 12 rows * 2880 bytes pitch
+        mov     r3, #32
+dr_loop:
         tst     r11, #1
-        beq     db_zero
-        mov     r3, r2
-        mov     r4, #16
-db_row:
-        mov     r5, #16
-        mov     r6, r3
-db_col:
+        beq     dr_next
+        mov     r6, r2
+        mov     r5, #4320               @ 6 rows * 720 words
+dr_fill:
         str     r10, [r6], #4
         subs    r5, r5, #1
-        bne     db_col
-        add     r3, r3, r7
-        subs    r4, r4, #1
-        bne     db_row
-db_zero:
-        add     r2, r2, #80
+        bne     dr_fill
+dr_next:
+        add     r2, r2, r7
         mov     r11, r11, lsr #1
-        subs    r1, r1, #1
-        bne     db_bit
+        subs    r3, r3, #1
+        bne     dr_loop
         bx      lr
         .ltorg

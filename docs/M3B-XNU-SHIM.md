@@ -240,6 +240,15 @@ section 0x9eb00000 while the 3.5 MiB framebuffer spans 0x9eb74000..
 memory even though MMU/cache enable had worked. Run 16 maps 0x9eb,
 0x9ec, 0x9ed and 0x9ee sections (plus RAM log 0x9ff).
 
+### Run 17: row-bar exception readout
+
+Run 16's exception page ran and cleared the panel, proving MMU/cache
+enable succeeded, but decoding its 2D bit-block grid from the tilted
+photo was ambiguous. Run 17 switches to full-width horizontal bars: 3
+magenta calibration bars (y=10,610,1240), red vector bar (y=40+vec*12),
+32 green rows for word0 (y=150+i*12) and 32 cyan rows for word1
+(y=640+i*12), height 6 rows each. Decode only needs vertical positions.
+
 ### Run 10 loader progress
 
 The loader now draws a gray/green progress bar at the bottom of the

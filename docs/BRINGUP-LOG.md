@@ -426,6 +426,27 @@ Notes recorded in `docs/XNU-PORTING-PLAN.md`:
 * Run 16 image `out/xnu-boot.img`: 8,534,032 bytes, sha256
   `0fcefc02976ad916d1692c4332727de81bd5e89c224b831a8e96a150233980fc`
   (flat adler 0xc4a19fe6).
+* Run 16 result (IMG_1105): the exception handler ran — it cleared the
+  whole panel and drew the red vector bar + green (word0) / cyan (word1)
+  bit-block rows. So MMU/cache enable definitely succeeded and some
+  later fault was caught. Decoding the 2D block grid from the tilted
+  camera photo was ambiguous (perspective/bloom made bit indices
+  uncertain), so switch the handler readout to horizontal full-width
+  bars that only need vertical decoding.
+
+## 2026-12-19 — Run 17: row-bar exception readout with calibration bars
+
+* `exc_handler.S` now draws full-width horizontal bars:
+  - magenta calibration bars at y=10..17, 610..617, 1240..1247
+  - red vector bar at y=40+vec*12..+7
+  - word0=(vec<<28)|status: 32 green rows, bit i at y=150+i*12..+5
+  - word1=FAR/LR: 32 cyan rows, bit i at y=640+i*12..+5
+* This makes the photo decode purely a function of vertical position
+  (calibrated by the three magenta bars) and independent of horizontal
+  perspective.
+* Run 17 image `out/xnu-boot.img`: 8,534,032 bytes, sha256
+  `6bcd8a92daf9b78e4bbf34fe78ec07b33824d0d07a896252cc904d66b552a25c`
+  (flat adler 0x67e1b4d8).
 
 ## 2026-12-19 — M3 target decision update: iPhone 4S (iPhone4,1 / n94ap)
 
