@@ -743,3 +743,16 @@ display/UI shim. Expected local file:
   `0xffffffff,0xffffffff,0xffffffff,0xffffffff` from out/var.img).
 * Run 32 image `out/xnu-boot.img`: sha256
   `afed56f181360d4dbab47fca22d9d454933449b946d0344f67850b4d6756eaa9`.
+
+* Run 32 result (IMG_0021.HEIC): S9 printed correct bitmap words
+  (`0xffffffff,...`) and `UB`/`SDE` markers, so `buf_biodone` returned and
+  the entire md1 strategy finished. The stall is inside XNU HFS RW mount
+  after the bitmap scan (likely HFS private hardlink directory creation
+  needing the bitmap lock while the allocator scan thread is active).
+* Run 33 prep: pre-seeded `out/var2.img` (copied from `out/var.img`) with
+  the two HFS+ private directories by creating a hardlink on macOS HFS+
+  and removing the test files (`HFS+ Private Data`,
+  `.HFS+ Private Directory Data\r`); only 4 4 KiB blocks changed
+  (0, 12299..12300, 23561). Flashed those 4 blocks to `userdata` with
+  `tools/j3flash_diff.py` (verified, new sha256 starts `9b2ea675...`).
+  Kernel unchanged (Run 32 `out/xnu-boot.img`); awaiting boot result.

@@ -70,3 +70,13 @@ first. Run 29:
 - HorizonSetup directly execs `mount -v -t hfs /dev/md1 /private/var`;
 - md1 strategy entry marker `[j3xnu] S<n> min=1 cnt=... fl=... blk=...`;
 - `tools/j3flash_diff.py` writes only changed 4 KiB blocks to SYSTEM.
+
+## Run 33: pre-seeded HFS private directories
+
+Run 32 confirmed md1 strategy fully returns (including correct 32 KiB
+bitmap data and `buf_biodone`).  The RW mount stall is after bitmap scan,
+likely `hfs_privatedir_init` creating the private hardlink dirs while
+waiting for the scan thread's bitmap lock.  `out/var2.img` is
+`out/var.img` with both HFS private directories pre-created (via a macOS
+HFS+ hardlink, then removing test files); only 4 blocks changed and
+were sparse-flashed to `userdata`.
