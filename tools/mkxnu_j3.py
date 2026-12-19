@@ -195,6 +195,51 @@ def thumb_bl_target(site, h1, h2):
     return (site + 4 + off) | 1
 
 
+def macho_cdhash(data):
+    """Extract the 20-byte SHA-1 CDHash from a 32-bit signed Mach-O's LC_CODE_SIGNATURE."""
+    magic, _, _, _, ncmds, _, _ = struct.unpack_from("<7I", data, 0)
+    assert magic == 0xFEEDFACE, "not a 32-bit Mach-O"
+    off = 28
+    for _ in range(ncmds):
+        cmd, cmdsize = struct.unpack_from("<II", data, off)
+        if cmd == 0x1D:  # LC_CODE_SIGNATURE
+            doff, dsize = struct.unpack_from("<II", data, off + 8)
+            smagic, _, count = struct.unpack_from(">III", data, doff)
+            assert smagic == 0xFADE0CC0, "bad SuperBlob magic"
+            for i in range(count):
+                slot, boff = struct.unpack_from(">II", data, doff + 12 + i * 8)
+                bmagic, blen = struct.unpack_from(">II", data, doff + boff)
+                if slot == 0 and bmagic == 0xFADE0C02:
+                    return hashlib.sha1(data[doff + boff:doff + boff + blen]).digest()
+            raise ValueError("no CodeDirectory in LC_CODE_SIGNATURE")
+        off += cmdsize
+    raise ValueError("no LC_CODE_SIGNATURE in Mach-O")
+
+
+def load_trust_cache_hashes(paths):
+    """Read 20-byte SHA-1 CDHashes from signed Mach-Os or hex-line text files."""
+    hashes = []
+    for p in paths:
+        data = open(p, "rb").read()
+        if data[:4] == b"\xce\xfa\xed\xfe":
+            hashes.append(macho_cdhash(data))
+        else:
+            for line in data.decode().splitlines():
+                h = line.split("#", 1)[0].strip()
+                if h:
+                    b = bytes.fromhex(h)
+                    assert len(b) == 20, f"{p}: CDHash must be 20 bytes"
+                    hashes.append(b)
+    return hashes
+
+
+def pack_trust_cache(hashes):
+    """Pack AMFI loaded_trust_caches node: next(0), uuid(16), count(4), hashes."""
+    uniq = sorted(set(hashes))
+    uuid = hashlib.sha1(b"".join(uniq)).digest()[:16]
+    return struct.pack("<I16sI", 0, uuid, len(uniq)) + b"".join(uniq)
+
+
 def dt_fixup(dt, ramdisk=None):
     dt = bytearray(dt)
 
@@ -538,7 +583,7 @@ def build_shim(text_va, data_va):
         return out[0], out[1], out[2], syms
 
 
-def build(cmdline, emmc_root=False, emmc_var=False):
+def build(cmdline, emmc_root=False, emmc_var=False, trust_cache=()):
     m = open(KERNEL, "rb").read()
     dt_raw = open(DTREE, "rb").read()
     segs, entry = macho_segments(m)
@@ -556,9 +601,12 @@ def build(cmdline, emmc_root=False, emmc_var=False):
         f"core shim overflow: {len(shim)} > {STUB_AREA[1]-STUB_AREA[0]}"
     assert DRV_AREA[0] + len(drv) <= DRV_AREA[1], \
         f"drv shim overflow: {DRV_AREA[0]+len(drv):#x} > {DRV_AREA[1]:#x}"
-    rd_phys = align(data_phys + len(shim_data), PAGE)
+    tc = pack_trust_cache(load_trust_cache_hashes(trust_cache)) if trust_cache else b""
+    tc_phys = align(data_phys + len(shim_data), PAGE)
+    rd_phys = align(tc_phys + len(tc), PAGE)
     dt = dt_fixup(dt_raw, (rd_phys, EMMC_ROOT_SIZE) if emmc_root else None)
-    top = align(rd_phys if emmc_root else data_phys + len(shim_data), 0x4000)
+    end_data = rd_phys if emmc_root else tc_phys + len(tc)
+    top = align(end_data, 0x4000)
     assert top <= 0x84000000, hex(top)
 
     img = bytearray(top - start)
@@ -576,6 +624,9 @@ def build(cmdline, emmc_root=False, emmc_var=False):
         img[o:o + len(new)] = new
     put(STUB_AREA[0], shim)
     put(data_phys, shim_data)
+    if tc:
+        put(tc_phys, tc)
+        put(syms["exy_tc_head"], struct.pack("<I", tc_phys))
     put(DRV_AREA[0], drv)
     if emmc_root:
         put(syms["exy_emmc_lba"], struct.pack("<I", EMMC_SYSTEM_LBA))
@@ -711,10 +762,12 @@ def main():
                     help=f"root md0 on GPT SYSTEM LBA {EMMC_SYSTEM_LBA} (adds rd=md0)")
     ap.add_argument("--emmc-var", action="store_true",
                     help=f"md1 /private/var on GPT userdata LBA {EMMC_USERDATA_LBA}")
+    ap.add_argument("--trust-cache", action="append", default=[],
+                    help="signed Mach-O or hex CDHash list to load into AMFI")
     a = ap.parse_args()
     assert a.emmc_root or not a.emmc_var, "--emmc-var needs --emmc-root"
     args = a.args + (" rd=md0" if a.emmc_root and "rd=" not in a.args else "")
-    img, info = build(args, a.emmc_root, a.emmc_var)
+    img, info = build(args, a.emmc_root, a.emmc_var, a.trust_cache)
     os.makedirs(os.path.dirname(a.o), exist_ok=True)
     with open(a.o, "wb") as f:
         f.write(img)
@@ -724,7 +777,7 @@ def main():
         "exy_putc", "exy_timer_init", "exy_aic_read", "exy_aic_write",
         "exy_set_decrementer", "exy_get_timebase", "exy_get_decrementer",
         "exy_fiq", "exy_halt_restart", "exy_md_strategy",
-        "exy_emmc_lba", "exy_var_lba", "exy_var_sectors")}
+        "exy_emmc_lba", "exy_var_lba", "exy_var_sectors", "exy_tc_head")}
     with open(a.meta, "w") as f:
         json.dump(meta, f, indent=1, default=str)
     print(f"flat image {len(img)} bytes start={info['start']:#x} top={info['top']:#x} "

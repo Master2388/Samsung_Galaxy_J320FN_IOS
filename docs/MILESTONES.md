@@ -102,11 +102,11 @@ Next in M2 / M3:
   AppleKeyStore, AppleInterruptController, AppleS5L8940XIO and
   AppleFSCompression kexts all run; kernel then waits for the
   `IOMedia ... Apple_HFS` root device (not configured yet).
-* M3c in progress (Run 25): SPRD eMMC-backed md0 (SYSTEM HFSX root, LBA
-  671744) and md1 (userdata /private/var, LBA 4947968) implemented in
-  `tools/xnushim_j3/emmc.c` and wired through DT RAMDisk + memdev strategy;
-  awaiting rootfs/var flash and boot test.  Next: userspace helpers
-  (HorizonSetup style) to reach launchd reliably.
+* **M3c done (Run 26)**: SPRD eMMC md0 rootfs (SYSTEM HFSX) + md1
+  /private/var (userdata) mounted; XNU reaches launchd (~2 min of logs).
+* M3d in progress (Run 27): HorizonSetup helper + AMFI trust cache +
+  rootfs fstab `/dev/md0`/`/dev/md1`; next AKS/keybagd patches and
+  display/touch helpers toward SpringBoard (`docs/M3D-USERSPACE.md`).
 
 ## M4 — Platform drivers and userspace hand-off
 

@@ -1,0 +1,62 @@
+# M3d — iOS userspace bring-up (launchd → SpringBoard)
+
+## Run 26 result: launchd reached
+
+Run 26 booted all the way through XNU init and rootfs mount:
+
+* `BSD root: md0, major 2, minor 0`
+* eMMC driver ready (`CID 'QN16BB'`, 15,269,888 sectors)
+* HFSX root mounted read-only from GPT `SYSTEM`
+* `/sbin/launchd` ran from the iOS 9.3.5 rootfs for ~2 minutes and logged
+  kext/daemon bootstrap messages to the panel console
+
+The first userspace blocker is expected: iOS launchd has a built-in
+restore-environment boot task (`restore-datapartition`) with
+`RequireSuccess` whose program is `/usr/libexec/HorizonSetup`.  Stock iOS
+9.3.5 rootfs does not ship that file, so launchd's early boot fails.
+
+## Run 27 changes
+
+1. **`tools/iosbin/horizon.c`** — userspace helper installed as
+   `/usr/libexec/HorizonSetup`, adapted from the m0xnu helper:
+   - mounts `/private/var` from fstab (our rootfs fstab now points at
+     `/dev/md1`, `/dev/md0`),
+   - creates iOS 9 container/mobile directories on the writable var volume,
+   - writes `disabled.plist`, migration/Setup preferences, activation
+     state, timezone/ICU symlinks and console markers
+     (`[J3] HorizonSetup starting/mount status/done`).
+
+2. **Ad-hoc signing + AMFI trust cache**:
+   - `tools/iosbin/build.sh` builds `out/iosbin/HorizonSetup` with Apple
+     clang/ld64 (`-arch armv7 -ios_version_min 9.0`) against stub dylibs,
+     then ad-hoc signs it with `tools/codesign.py`;
+   - `tools/mkxnu_j3.py --trust-cache out/iosbin/HorizonSetup.cdhash`
+     embeds an AMFI `loaded_trust_caches` node after the shim data and
+     points `exy_tc_head` at it (`AMFI_TC_INIT_SITE` hook already exists).
+
+3. **Rootfs working image** `out/rootfs-j3.hfsx` (from the user's stock
+   `fw/rootfs.hfsx`, HFSX, 2,113,417,216 B):
+   - `/usr/libexec/HorizonSetup` installed mode 0755;
+   - `/private/etc/fstab` updated to:
+     ```text
+     /dev/md0 / hfs ro 0 1
+     /dev/md1 /private/var hfs rw,nosuid,nodev 0 2
+     ```
+
+## Flash/test
+
+```bash
+# 2.1 GB rootfs: stream via adb exec-in (TWRP adbd rejects non-PTY adb shell)
+adb exec-in "dd of=/dev/block/platform/sdio_emmc/by-name/SYSTEM bs=4096" < out/rootfs-j3.hfsx
+adb shell sync
+adb push out/xnu-boot.img /tmp/xnu-boot.img
+adb shell "dd if=/tmp/xnu-boot.img of=/dev/block/platform/sdio_emmc/by-name/KERNEL bs=4096"
+adb shell sync
+adb reboot
+```
+
+`userdata` (`out/var.img`) is already flashed and verified; no need to
+rewrite it.  Expected new logs: `[J3] HorizonSetup starting`,
+`[J3] HorizonSetup mount status=0x0`, `[J3] HorizonSetup done`, followed
+by launchd continuing system boot.  Then next blockers can be addressed
+(AKS/keybagd, display/backboardd, touch).

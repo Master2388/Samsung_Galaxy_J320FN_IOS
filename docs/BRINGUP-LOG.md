@@ -670,3 +670,21 @@ display/UI shim. Expected local file:
 * Run 26 image `out/xnu-boot.img`: 8,534,032 bytes, sha256
   `d13ebcf9a2e3f6467d1105417ea4448a77a3dfcece3a1c3a06ed08c0b5366fff`
   (flat adler 0xb2b7675c).
+
+* Run 26 result (IMG_0013.MOV): **userspace launchd running!** Boot
+  completed corecrypto POST, md0 root selection, eMMC init, HFSX root
+  mount and launchd bootstrap. Launchd ran for ~2 minutes and logged
+  daemon bootstrap messages, then failed restore-datapartition because
+  `/usr/libexec/HorizonSetup` is absent from the stock rootfs (launchd
+  built-in boot task requires it) and `purplebuddy.budd` was rejected in
+  the restore environment.
+* Run 27 build: added `tools/iosbin/horizon.c` + `build.sh` (Apple
+  clang/ld64 armv7, ad-hoc signed via `tools/codesign.py`), AMFI trust
+  cache packing in `tools/mkxnu_j3.py --trust-cache`, and modified
+  `out/rootfs-j3.hfsx` (HorizonSetup installed at
+  `/usr/libexec/HorizonSetup`, fstab `/dev/md0` + `/dev/md1`).
+  `out/xnu-boot.img` sha256
+  `4d2f5151e5107ac883a8224c4f62b53cdb5f2b65864323635bf673d6561ce782`;
+  `out/rootfs-j3.hfsx` sha256
+  `662011a85c13ddfc9f2fbd9427eaf367f6ffc5f896b540a4cf2df2e151f350d6`.
+  Awaiting SYSTEM/KERNEL flash + Run 27 boot.
