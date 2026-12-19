@@ -60,3 +60,13 @@ rewrite it.  Expected new logs: `[J3] HorizonSetup starting`,
 `[J3] HorizonSetup mount status=0x0`, `[J3] HorizonSetup done`, followed
 by launchd continuing system boot.  Then next blockers can be addressed
 (AKS/keybagd, display/backboardd, touch).
+
+## Run 28/29: mount /dev/md1 direct
+
+Run 27/28 showed HorizonSetup running and `mount_hfs` stopping inside
+`mount()` for `/private/var` (no md1 strategy breadcrumbs). fstab root
+entry `/dev/md0 /` may have caused `mount -a` to attempt a root remount
+first. Run 29:
+- HorizonSetup directly execs `mount -v -t hfs /dev/md1 /private/var`;
+- md1 strategy entry marker `[j3xnu] S<n> min=1 cnt=... fl=... blk=...`;
+- `tools/j3flash_diff.py` writes only changed 4 KiB blocks to SYSTEM.

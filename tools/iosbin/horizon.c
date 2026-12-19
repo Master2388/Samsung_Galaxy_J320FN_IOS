@@ -369,7 +369,7 @@ int main(int argc, char **argv)
 
     int pid = fork();
     if (pid == 0) {
-        char *margv[] = { "mount", "-vat", "nonfs", 0 };
+        char *margv[] = { "mount", "-v", "-t", "hfs", "/dev/md1", "/private/var", 0 };
         execv("/sbin/mount", margv);
         _exit(1);
     }

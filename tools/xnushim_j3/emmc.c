@@ -727,6 +727,18 @@ void exy_md_strategy(buf_t bp)
 {
     log_init();
     uint32_t minor = buf_device(bp) & 0xffffffu;
+    static uint32_t md1_entry_seq;
+    if (minor == 1u && md1_entry_seq < 30u) {
+        int64_t bn = buf_blkno(bp);
+        puts_("\n[j3xnu] S");
+        putdec_(md1_entry_seq++);
+        puts_(" min=1 cnt=");
+        putdec_(buf_count(bp));
+        puts_(" fl=");
+        puthex_((uint32_t)buf_flags(bp));
+        puts_(" blk=");
+        putdec_((uint32_t)bn);
+    }
     md1_add();  /* first I/O comes after IOFindBSDRoot made md0: devfs is up */
 
     if (!exy_emmc_lba || minor > 1 || (minor == 1 && !exy_var_lba)) {

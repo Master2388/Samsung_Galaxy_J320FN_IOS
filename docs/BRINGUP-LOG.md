@@ -702,3 +702,17 @@ display/UI shim. Expected local file:
 * Run 28 image `out/xnu-boot.img`: sha256
   `b7c5c78b84dd9fae8aa63ec2dca56e33be22ab94941dc5ae2a6a9924c1b64fdc`
   (flat adler 0x07af768a).
+
+* Run 28 result (IMG_0015 2.mov): same final line; no `md1` I/O
+  breadcrumbs appeared, so the mount syscall had not reached the md1
+  strategy. Suspect `mount -vat nonfs` was attempting to remount the
+  fstab root entry (`/dev/md0 /`) and hanging there. Run 29 changes
+  HorizonSetup to `mount -v -t hfs /dev/md1 /private/var` directly,
+  adds a strategy-entry marker for md1 (`[j3xnu] S<n> min=1 cnt=...`),
+  and adds `tools/j3flash_diff.py` to write only the ~184 changed 4 KiB
+  blocks of the updated rootfs (seconds instead of 7 min).
+* Run 29 hashes: `out/rootfs-j3.hfsx` sha256
+  `391093415028ef3bf23f3c51998186472050e1d9e75bb40436d70402d144a16c`,
+  `out/xnu-boot.img` sha256
+  `5dce83210e21fc4c0bbf264652787752517f374bb7586bbf7258e8694ffdd3ad`,
+  HorizonSetup cdhash `4d4460e6311983b0b6793af02f1c6143460513b3`.
