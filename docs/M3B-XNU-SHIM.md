@@ -218,6 +218,16 @@ post-MMU bar/console writes were staying in D-cache; and finer bars
 read and pre-SCTLR-write. The shim also mirrors console output into the
 persistent J3LG RAM log at 0x9ff00000 (see `tools/j3log.py`).
 
+### Run 14: high-vector exception decoder
+
+Run 13 reached the pre-SCTLR-write bar (`y=480` white) but not `ep_mmu`
+(`y=840`), isolating the failure to the SCTLR write at 0x800c7410 that
+enables MMU/caches or the following translated fetch. `exc_handler.S` is
+installed at 0x81273000 (high-vector page) to catch any undef/prefetch/
+data abort: it clears the panel, draws a red vector bar at y=40+vec*12,
+green bit blocks for (vec<<28)|status at y=300 and cyan bit blocks for
+FAR/LR at y=340 (bit0 left, 20 px pitch).
+
 ### Run 10 loader progress
 
 The loader now draws a gray/green progress bar at the bottom of the

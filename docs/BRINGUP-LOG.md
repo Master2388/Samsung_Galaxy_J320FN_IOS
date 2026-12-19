@@ -368,6 +368,29 @@ Notes recorded in `docs/XNU-PORTING-PLAN.md`:
   then `python3 tools/j3log.py j3log.bin` (if /dev/mem allows DRAM reads).
 * Run 13 image `out/xnu-boot.img`: 8,534,032 bytes, sha256
   `5a8250cb866db37a5d3ec3872c2acb198575d3f957992da71875350bb8fc57c2`.
+* Run 13 result (IMG_1102): all fine bars y=360..480 appeared (msr,
+  TLBI/ICIALLU, DACR, PRRR, NMRR, SCTLR read, just before SCTLR write);
+  lower cluster still stops at ep_c15 magenta (y=820), with no ep_mmu
+  white (y=840) or entry_done green (y=1022). So the failure is at the
+  `mcr p15,0,fp,c1,c0,0` at 0x800c7410 enabling MMU/caches, or at the
+  very next translated fetch (0x7414/0x741c).
+
+## 2026-12-19 — Run 14: early high-vector exception decoder page
+
+* Added `tools/xnushim_j3/exc_handler.S` assembled at 0x81273000 (a free
+  page in the gap between shim data end 0x812720c4 and topOfKernelData
+  0x81274000) and redirected `_start`'s high-vector page pointer literal
+  at 0x803e6000 from 0x800c5000 to 0x81273000.
+* On any exception it reads DFSR/DFAR (data abort), IFSR/IFAR (prefetch
+  abort), or LR with status 0xdead0000|vec (undef/other), disables
+  MMU/caches, clears the panel, draws a red vector bar at y=40+vec*12,
+  and renders two 32-bit words as 16x16 bit blocks:
+  - y=300 green blocks (x=40, 20 px pitch, bit0 leftmost):
+    word0 = (vec << 28) | (status & 0x0fffffff)
+  - y=340 cyan blocks: word1 = FAR (or LR for undef)
+  It then loops forever so the panel stays readable.
+* Run 14 image `out/xnu-boot.img`: 8,534,032 bytes, sha256
+  `a15f7c46bf7a44dd7024501e5d0807564ee75d1e7fddb6c5f23c0cf168187017`.
 
 ## 2026-12-19 — M3 target decision update: iPhone 4S (iPhone4,1 / n94ap)
 

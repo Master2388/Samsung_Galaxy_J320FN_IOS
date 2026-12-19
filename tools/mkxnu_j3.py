@@ -427,6 +427,27 @@ def build_stubs(resolved):
     return code, syms
 
 
+EXC_PAGE_PA = 0x81273000  # free page between shim_data end and top
+
+
+def build_exc_page():
+    """Assemble the early high-vector diagnostic page (4 KiB max)."""
+    srcp = os.path.join(SHIM_DIR, "exc_handler.S")
+    with tempfile.TemporaryDirectory() as d:
+        o = os.path.join(d, "exc.o")
+        e = os.path.join(d, "exc.elf")
+        b = os.path.join(d, "exc.bin")
+        subprocess.run([CC, "-mcpu=cortex-a7", "-marm", "-ffreestanding",
+                        "-nostdlib", "-c", srcp, "-o", o], check=True)
+        subprocess.run([CC, "-mcpu=cortex-a7", "-marm", "-nostdlib",
+                        f"-Wl,-Ttext=0x{EXC_PAGE_PA:x}", "-Wl,--build-id=none",
+                        "-o", e, o], check=True)
+        subprocess.run([OBJCOPY, "-O", "binary", e, b], check=True)
+        code = open(b, "rb").read()
+    assert len(code) <= PAGE, f"exc page overflow: {len(code)}"
+    return code
+
+
 def build_shim(text_va, data_va):
     cflags = ["-mthumb", "-march=armv7-a", "-mfloat-abi=soft", "-fcall-used-r9",
               "-Os", "-ffreestanding", "-fno-builtin", "-nostdlib",
@@ -589,6 +610,16 @@ def build(cmdline):
         o = site - start
         tgt = (ssyms[name] & ~1) | 1
         img[o:o + 4] = struct.pack("<HH", *thumb_bl(site, tgt))
+
+    # Early exception handler page at 0xffff0000 (high vectors): redirect
+    # the vector-page physical pointer literal used by _start from
+    # 0x800c5000 to our free page at 0x81273000.
+    exc = build_exc_page()
+    put(EXC_PAGE_PA, exc)
+    o = 0x803e6000 - start
+    assert img[o:o + 4] == struct.pack("<I", 0x800c5000), \
+        f"unexpected vector-page pointer {img[o:o+4].hex()}"
+    struct.pack_into("<I", img, o, EXC_PAGE_PA)
 
     put(dt_phys, dt)
     put(ba_phys, boot_args(top, dt_phys, len(dt), cmdline))
