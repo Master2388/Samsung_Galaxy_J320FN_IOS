@@ -638,15 +638,10 @@ def build(cmdline):
         tgt = (ssyms[name] & ~1) | 1
         img[o:o + 4] = struct.pack("<HH", *thumb_bl(site, tgt))
 
-    # Early exception handler page at 0xffff0000 (high vectors): redirect
-    # the vector-page physical pointer literal used by _start from
-    # 0x800c5000 to our free page at 0x81273000.
-    exc = build_exc_page()
-    put(EXC_PAGE_PA, exc)
-    o = 0x803e6000 - start
-    assert img[o:o + 4] == struct.pack("<I", 0x800c5000), \
-        f"unexpected vector-page pointer {img[o:o+4].hex()}"
-    struct.pack_into("<I", img, o, EXC_PAGE_PA)
+    # NOTE: keep XNU's original high-vector page at 0x800c5000.  Our
+    # diagnostic exception decoder (0x81273000) caught what is likely a
+    # legitimate kernel zero-fill/COW page fault during bzero of a newly
+    # vm_allocate'd page; XNU's own data-abort handler must handle it.
 
     put(dt_phys, dt)
     put(ba_phys, boot_args(top, dt_phys, len(dt), cmdline))

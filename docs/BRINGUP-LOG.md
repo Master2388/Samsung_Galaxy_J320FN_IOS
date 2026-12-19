@@ -556,6 +556,30 @@ Notes recorded in `docs/XNU-PORTING-PLAN.md`:
 * Run 22 image `out/xnu-boot.img`: 8,534,032 bytes, sha256
   `c0318fadb85cd1af53b155bf55ee43a9710df4ea64355f4637e491e10f62df49`
   (flat adler 0xc2186558).
+* Run 22 result (IMG_1112): user reports **XNU console logs appear before
+  the colored bars**! Row-bar decode:
+  - vec=4 data abort, DFSR=0x80F (write permission fault page)
+  - FAR=0xC3AEA000
+  - SVC LR (caller) = 0x8030FB09 -> call site 0x8030fb04 `blx bzero`
+    in function 0x8030f960 (allocates ~150 IOKit entries / computes size,
+    calls 0x8007b514, then bzero's the newly allocated region before
+    writing header fields). This is a normal newly-vm_allocate'd kernel
+    page: the fault is likely a legitimate zero-fill/COW or lazy pmap
+    permission fault that **XNU's own data-abort handler would resolve**.
+  - Our diagnostic exception decoder had replaced XNU's high-vector page
+    (0x800c5000 -> 0x81273000), so it intercepted that normal kernel
+    fault and halted. Need restore XNU's vectors!
+
+## 2026-12-19 — Run 23: restore XNU exception vectors, keep console
+
+* Removed the early exception-handler page override: the literal at
+  0x803e6000 again stays 0x800c5000 (XNU's ExceptionVectorsBase), so
+  kernel data/prefetch aborts go through XNU's normal handlers.
+* Shim console + persistent RAM log remain active; on a real panic the
+  shim's exy_halt_restart keeps the screen/log alive.
+* Run 23 image `out/xnu-boot.img`: 8,534,032 bytes, sha256
+  `2331f69713ee69a025e0dae66ad13023b7ac056a5c628811da0c81249e0fe15a`
+  (flat adler 0x862c9011).
 
 ## 2026-12-19 — M3 target decision update: iPhone 4S (iPhone4,1 / n94ap)
 

@@ -288,6 +288,16 @@ Run 21 decoded Abort LR=0x800c97b4 => faulting `stmia ip!` in `bzero`/
 LR instead (briefly switches to SVC mode), giving the caller of
 memset/bzero in word2.
 
+### Run 23: restore XNU vectors
+
+Run 22 decoded SVC LR=0x8030fb09 (caller at 0x8030fb04 `blx bzero`),
+and the user saw real XNU console logs before the diagnostic screen.
+The fault is a legitimate kernel zero-fill/lazy mapping fault during
+allocation that XNU's own data-abort handler resolves; our diagnostic
+vector override was intercepting and halting it. Run 23 removes the
+high-vector page override (0x803e6000 stays 0x800c5000) while keeping
+the shim console and RAM log.
+
 ### Run 10 loader progress
 
 The loader now draws a gray/green progress bar at the bottom of the
