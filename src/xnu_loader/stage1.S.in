@@ -10,6 +10,7 @@
         .global _start
 _start:
         cpsid   aif
+        msr     cpsr_c, #0xd3           @ SVC mode
         ldr     r0, =0x80009000         @ loader binary at blob+0x1000
         ldr     r1, =__LOADER_ADDR__
         ldr     r2, =__LOADER_SIZE__

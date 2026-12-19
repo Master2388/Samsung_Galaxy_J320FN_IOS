@@ -1,0 +1,24 @@
+/*
+ * Entry checkpoint stub placed at HDR_AREA (0x80001a20).  The first
+ * instruction of the XNU entry point (0x800c70c8, "mov r1,#0") is replaced
+ * with a branch here; we replay it, paint a yellow bar at physical FB
+ * 0x9eb74000 (MMU is still off at this point), and continue at entry+4.
+ */
+        .syntax unified
+        .arm
+
+        .global entry_mark
+entry_mark:
+        push    {r0-r4, lr}
+        mov     r1, #0                  @ original instruction at 0x800c70c8
+        ldr     r2, =0x9eb74000
+        ldr     r3, =__MARK_OFFSET__
+        add     r2, r2, r3
+        ldr     r3, =__MARK_WORDS__
+        ldr     r4, =0xffffff00         @ yellow bar
+1:      str     r4, [r2], #4
+        subs    r3, r3, #1
+        bne     1b
+        pop     {r0-r4, lr}
+        ldr     pc, =0x800c70cc
+        .ltorg

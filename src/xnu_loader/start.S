@@ -10,6 +10,7 @@
         .type _start, %function
 _start:
         cpsid   aif
+        msr     cpsr_c, #0xd3           @ SVC mode (like j3boot main)
         ldr     sp, =__stack_top
         /* preserve r0/r1 arguments while clearing .bss */
         ldr     r2, =__bss_start

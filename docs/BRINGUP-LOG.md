@@ -178,6 +178,28 @@ Notes recorded in `docs/XNU-PORTING-PLAN.md`:
 * No root device configured in M3b (expected eventual "no root device" /
   panic; M3c will add eMMC md0/md1). Awaiting Run 6 photo.
 
+## 2026-12-19 — Run 6: loader passes, XNU stops before timer/fb hook (IMG_1096)
+
+* Photo shows loader completed every stage: flat=19345408 comp=8509437
+  adler line, `inflating kernel...`, `inflate ok; verifying...`,
+  `copying to 0x80001000...`, `jumping to XNU...`, then stuck >1 min.
+  So boot chain/stage1/loader/display/tinf/Adler/copy are all valid.
+* XNU did not reach `exy_timer_init` (its first fb attach/print), so the
+  hang is before/at very early XNU entry. Added Run 7 diagnostics:
+  - entry checkpoint: first ARM instruction at XNU entry 0x800c70c8
+    (`mov r1,#0`) branches to a stub at HDR_AREA 0x80001a20 that paints a
+    yellow band at physical FB y=1000 (MMU still off) and resumes at
+    entry+4. Proves whether XNU entry executes.
+  - XNU native early video console enabled via boot_args Boot_Video
+    (base 0x9eb74000, 320-bit 720x1280, display=0 text mode, like m0xnu
+    --fb); taps.S `exy_cons_putc` now forwards to kernel video console
+    putc 0x800ce3c9 until our own fb console is attached.
+  - shim `exy_timer_init` attaches the framebuffer console first and
+    prints `exy_timer_init: fb attached` before GIC/timer setup.
+  - loader and stage1 explicitly enter SVC mode (msr cpsr_c,#0xd3).
+* Run 7 image: out/xnu-boot.img size 8,534,032, sha256
+  `01610d8a3a6cc846670362da5838da346dbca1df28f1eacc4d0cf8a4001a80be`.
+
 ## 2026-12-19 — M3 target decision update: iPhone 4S (iPhone4,1 / n94ap)
 
 After the iPhone 5 points were explained, the user chose to proceed with the

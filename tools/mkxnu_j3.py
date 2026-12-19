@@ -156,6 +156,12 @@ def arm_bl(site, target):
     return 0xEB000000 | ((off >> 2) & 0xFFFFFF)
 
 
+def arm_b(site, target):
+    off = target - (site + 8)
+    assert off % 4 == 0 and -(1 << 25) <= off < (1 << 25)
+    return 0xEA000000 | ((off >> 2) & 0xFFFFFF)
+
+
 def thumb_bl(site, target):
     assert target & 1
     off = (target & ~1) - (site + 4)
@@ -211,12 +217,40 @@ def dt_fixup(dt):
 def boot_args(top, dt_phys, dt_len, cmdline):
     cmd_b = cmdline.encode()
     assert len(cmd_b) < 256
-    video = (0, 0, 0, 0, 0, 0)
+    # Let XNU's native early video console draw to the bootloader-lit panel
+    # (same approach as m0xnu --fb; display=0 = verbose kPETextMode).
+    vdisp = 0 if "-v" in cmdline.split() else 1
+    video = (FB_PA, vdisp, FB_W * FB_BPP // 8, FB_W, FB_H, FB_BPP)
     # struct boot_args, pexpert/pexpert/arm/boot.h (32-bit)
     ba = struct.pack("<HHIIII6IIII256sII", 1, 2, VIRT, PHYS, MEMSIZE, top,
                      *video, 0, dt_phys, dt_len, cmd_b, 0, MEMSIZE)
     assert len(ba) == 0x140, len(ba)
     return ba
+
+
+def build_entry_mark():
+    """Small ARM checkpoint stub at HDR_AREA, jumped to from XNU entry."""
+    y, rows = 1000, 16
+    offset = y * FB_W * 4
+    words = FB_W * rows
+    tpl = open(os.path.join(SHIM_DIR, "entry_mark.S.in")).read()
+    src = tpl.replace("__MARK_OFFSET__", f"0x{offset:x}") \
+             .replace("__MARK_WORDS__", f"0x{words:x}")
+    with tempfile.TemporaryDirectory() as d:
+        s = os.path.join(d, "mark.S")
+        o = os.path.join(d, "mark.o")
+        e = os.path.join(d, "mark.elf")
+        b = os.path.join(d, "mark.bin")
+        open(s, "w").write(src)
+        subprocess.run([CC, "-mcpu=cortex-a7", "-marm", "-ffreestanding",
+                        "-nostdlib", "-c", s, "-o", o], check=True)
+        subprocess.run([CC, "-mcpu=cortex-a7", "-marm", "-nostdlib",
+                        f"-Wl,-Ttext=0x{HDR_AREA[0]:x}", "-Wl,--build-id=none",
+                        "-o", e, o], check=True)
+        subprocess.run([OBJCOPY, "-O", "binary", e, b], check=True)
+        code = open(b, "rb").read()
+    assert len(code) <= HDR_AREA[1] - HDR_AREA[0], "entry stub overflow"
+    return code
 
 
 def build_shim(text_va, data_va):
@@ -323,6 +357,15 @@ def build(cmdline):
         o = va - start
         assert struct.unpack_from("<I", img, o)[0] == orig, f"VT {va:#x} ({sym}) mismatch"
         struct.pack_into("<I", img, o, syms[sym])
+    # Entry checkpoint: patch XNU entry's first instruction ("mov r1,#0")
+    # to branch to a stub that paints a yellow band and resumes at entry+4.
+    mark = build_entry_mark()
+    put(HDR_AREA[0], mark)
+    o = entry - start
+    assert img[o:o + 4] == bytes.fromhex("0010a0e3"), \
+        f"unexpected entry bytes {img[o:o+4].hex()}"
+    struct.pack_into("<I", img, o, arm_b(entry, HDR_AREA[0]))
+
     put(dt_phys, dt)
     put(ba_phys, boot_args(top, dt_phys, len(dt), cmdline))
 

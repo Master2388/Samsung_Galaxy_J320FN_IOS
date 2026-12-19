@@ -138,3 +138,21 @@ If the screen stays on `jumping to XNU...` or resets/hangs, note the last
 line (loader failure will show a red `LOADER FAILED:` line with the
 reason). `tools/j3flash.py` readback verification confirms the image; a
 photo of the last screen is enough to debug the next step.
+
+### Run 7 diagnostics (after Run 6 stopped at "jumping to XNU...")
+
+* Entry checkpoint: the first ARM instruction at 0x800c70c8 is patched to
+  branch to a stub at 0x80001a20 that writes a yellow band at physical
+  framebuffer y=1000..1015 (MMU still off) and resumes at entry+4. Seeing
+  the yellow band proves XNU entry executed.
+* Native early video console: boot_args Boot_Video is filled with
+  `base=0x9eb74000, display=0 (kPETextMode), rowBytes=2880, 720x1280x32`;
+  `exy_cons_putc` forwards to the kernel video-console putc 0x800ce3c9
+  until our shim framebuffer console is attached, so XNU's own early text
+  (including the path jump) should become visible on the panel.
+* `exy_timer_init` now maps/attaches the framebuffer and prints
+  `[j3xnu] exy_timer_init: fb attached` before touching GIC/timer, so a
+  stop inside the hardware init is distinguishable.
+* Loader/stage1 explicitly switch to SVC mode before running.
+* Expected: loader screen → yellow band at entry → XNU early text (or at
+  least yellow band if XNU dies before video console).

@@ -13,6 +13,7 @@
 volatile char exy_early_buf[EARLY_MAX];
 volatile uint32_t exy_early_len;
 void (*volatile exy_fb_putc)(char);
+volatile uint32_t exy_fb_ready;
 
 void exy_putc(char c)
 {

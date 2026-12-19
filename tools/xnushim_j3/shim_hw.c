@@ -83,6 +83,7 @@ extern void exy_putc(char c);
 extern volatile char exy_early_buf[];
 extern volatile uint32_t exy_early_len;
 extern void (*volatile exy_fb_putc)(char);
+extern volatile uint32_t exy_fb_ready;
 extern void fbcon_attach(uint32_t *va);
 extern void fbcon_putc(char c);
 
@@ -274,6 +275,22 @@ void exy_irq(void *target, void *refcon, void *nub, int source)
 uintptr_t exy_timer_init(uintptr_t aic_unused)
 {
     (void)aic_unused;
+
+    /* Attach the framebuffer console first so any failure in the rest of
+     * timer/GIC setup is still visible on the panel. */
+    fb_va = ml_io_map(FB_PA, 720u * 1280u * 4u);
+    fbcon_attach((uint32_t *)fb_va);
+    exy_fb_putc = fbcon_putc;
+    exy_fb_ready = 1;
+    for (uint32_t i = 0; i < exy_early_len; i++)
+        fbcon_putc(exy_early_buf[i]);
+    exy_early_len = 0;
+    {
+        const char *msg = "\n[j3xnu] exy_timer_init: fb attached\n";
+        while (*msg)
+            fbcon_putc(*msg++);
+    }
+
     gicd = ml_io_map(GICD_PA, 0x1000);
     gicc = ml_io_map(GICC_PA, 0x1000);
     gpt0 = ml_io_map(GPTIMER0_PA, 0x1000);
@@ -321,16 +338,11 @@ uintptr_t exy_timer_init(uintptr_t aic_unused)
     if (cpu && !*(void **)(cpu + CPU_IRQ_HANDLER))
         *(void **)(cpu + CPU_IRQ_HANDLER) = (void *)exy_irq;
 
-    /* framebuffer console takeover at 0x9eb74000 (DISPC0 already scanning) */
-    fb_va = ml_io_map(FB_PA, 720u * 1280u * 4u);
-    fbcon_attach((uint32_t *)fb_va);
-    exy_fb_putc = fbcon_putc;
-    for (uint32_t i = 0; i < exy_early_len; i++)
-        fbcon_putc(exy_early_buf[i]);
-    exy_early_len = 0;
-    const char *msg = "\n[j3xnu] SC9830 shim: GICv2+GPTIMER0+fb up\n";
-    while (*msg)
-        fbcon_putc(*msg++);
+    {
+        const char *msg = "[j3xnu] GICv2+GPTIMER0 up\n";
+        while (*msg)
+            fbcon_putc(*msg++);
+    }
 
     last_feed = timer_now();
     wdt_feed();

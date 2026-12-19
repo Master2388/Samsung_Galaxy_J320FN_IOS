@@ -19,7 +19,13 @@ exy_tap_conslog:                        @ conslog_putc(char): every kernel print
 
         .global exy_cons_putc
 exy_cons_putc:                          @ replaces pe_serial serial_putc(unit, line, c)
-        push    {r0-r3, r12, lr}        @ all output goes to our framebuffer console
-        mov     r0, r2
+        push    {r0-r3, r12, lr}        @ until our framebuffer is up, tap XNU's
+        mov     r0, r2                  @ native early video console too
         bl      exy_putc
-        pop     {r0-r3, r12, pc}
+        ldr     r0, =exy_fb_ready
+        ldr     r0, [r0]
+        cmp     r0, #0
+        popne   {r0-r3, r12, pc}        @ own FB console active: done
+        pop     {r0-r3, r12, lr}
+        ldr     pc, =0x800ce3c9         @ original video console putc (Thumb)
+        .ltorg
