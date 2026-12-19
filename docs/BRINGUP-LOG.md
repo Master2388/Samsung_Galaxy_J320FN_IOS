@@ -716,3 +716,13 @@ display/UI shim. Expected local file:
   `out/xnu-boot.img` sha256
   `5dce83210e21fc4c0bbf264652787752517f374bb7586bbf7258e8694ffdd3ad`,
   HorizonSetup cdhash `4d4460e6311983b0b6793af02f1c6143460513b3`.
+
+* Run 29 result (IMG_0016.mov): HorizonSetup direct mount **reached the
+  md1 driver**! Entry markers S0..S9 showed HFS metadata reads
+  (`cnt=4096 blk=0`, `cnt=512 blk=2`, `cnt=8192 blk=8264`,
+  `cnt=32768 blk=0`, all `fl=0x101`). The per-I/O debug lines were
+  accidentally suppressed because `io_seq` had already exceeded 40
+  during md0 root mount; Run 30 gives md1 its own `md1_io_seq` and adds
+  `vl=<exy_var_lba>` + fallback marker `F` to the entry log.
+* Run 30 image `out/xnu-boot.img`: sha256
+  `a79a3e3fba7a36d197e6e6f495b023b08f89bd3f925c5e8a666812002f3db0cf`.
