@@ -469,6 +469,29 @@ Notes recorded in `docs/XNU-PORTING-PLAN.md`:
 * Run 18 image `out/xnu-boot.img`: 8,534,032 bytes, sha256
   `4bba19eda178801c58859a8ae38004a1663aae76f356781641af4046daf726f5`
   (flat adler 0xd1d5b43a).
+* Run 18 result (IMG_1108) decoded from row bars:
+  - red vector bar => vec=3 (prefetch abort)
+  - word0 = 0x3000000f => status/IFSR = 0x0000000f (permission fault)
+  - word1 = 0x81100f18 (IFAR) = first instruction (push) of
+    `exy_timer_init`, then located in the .drv region at 0x81100a48
+    (inside __PRELINK_TEXT / disabled VXE kext __text).
+  So XNU passed entry + arm_init and reached TIMER_INIT_SITE calling our
+  timer shim, but XNU's early pmap marks the prelinked-kext text region
+  non-executable → prefetch permission fault on the first fetch. Core
+  .text padding at 0x800c5110 (kernel __TEXT) is executable.
+
+## 2026-12-19 — Run 19: move entire shim into kernel __TEXT padding
+
+* `mkxnu_j3.py` now links shim.c + fiq.S + taps.S + fb.c + font8x8.c +
+  shim_hw.c all into core `.text` at 0x800c5110 (total 3470 bytes <
+  3824-byte STUB_AREA). `.drv` is empty (0 bytes).
+* Replaced `write_pos % RAMLOG_RING` with a power-of-two 128 KiB ring
+  (`write_pos & 0x1ffff`) so GCC does not pull `__aeabi_uidivmod` from
+  libgcc into the .drv region (that libgcc helper was still landing in
+  non-executable .drv).
+* Run 19 image `out/xnu-boot.img`: 8,534,032 bytes, sha256
+  `a04d9e44ed6474a2d4f67e5479c2a77283a02f97614402d501c4a483de42ad46`
+  (flat adler 0x9d524ec1).
 
 ## 2026-12-19 — M3 target decision update: iPhone 4S (iPhone4,1 / n94ap)
 

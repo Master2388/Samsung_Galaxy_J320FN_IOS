@@ -22,8 +22,7 @@
 #define RAMLOG_MAGIC    0x474c334au
 #define RAMLOG_VERSION  1u
 #define RAMLOG_HDR_SIZE 64u
-#define RAMLOG_TOTAL    0x00040000u
-#define RAMLOG_RING     (RAMLOG_TOTAL - RAMLOG_HDR_SIZE)
+#define RAMLOG_RING     0x00020000u  /* 128 KiB power-of-two ring */
 struct j3_ramlog_hdr {
     uint32_t magic, version, ring_size, write_pos, restarts, last_exc;
     uint32_t reserved[10];
@@ -56,7 +55,7 @@ void j3_ramlog_putc(char c)
         }
         rl_ready = 1;
     }
-    uint32_t pos = rl_hdr->write_pos % RAMLOG_RING;
+    uint32_t pos = rl_hdr->write_pos & (RAMLOG_RING - 1u);
     rl_ring[pos] = c;
     rl_hdr->write_pos++;
     if ((rl_hdr->write_pos & 255u) == 0u)

@@ -256,6 +256,15 @@ word1=0x800be31a → Thumb-2 instruction at 0x800be318 reading
 CP15 c15,c0,1 (Cortex-A9 Diagnostic Register). Run 18 NOPs the three
 instructions at 0x800be318..0x800be323.
 
+### Run 19: shim out of non-executable prelink text
+
+Run 18 decoded vec=3 (prefetch abort), IFSR=0x0f (permission fault),
+IFAR=0x81100f18 (start of `exy_timer_init` in .drv / __PRELINK_TEXT).
+XNU reached the timer-init hook but its pmap marks prelinked kext text
+non-executable. Run 19 links the whole shim (core + fb/font + hw) into
+the kernel __TEXT padding at 0x800c5110 (3470 bytes), makes the RAM log
+a power-of-two 128 KiB ring (no libgcc helper left in .drv).
+
 ### Run 10 loader progress
 
 The loader now draws a gray/green progress bar at the bottom of the

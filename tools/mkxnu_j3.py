@@ -470,20 +470,21 @@ def build_shim(text_va, data_va):
               "-Wall", "-Werror", f"-I{SHIM_DIR}"]
     with tempfile.TemporaryDirectory() as d:
         elf = os.path.join(d, "shim.elf")
-        drv_objs = []
-        for src in ("fb.c", "font8x8.c", "shim_hw.c"):
+        objs = []
+        for src in ("shim.c", "fb.c", "font8x8.c", "shim_hw.c"):
             obj = os.path.join(d, src[:-2] + ".o")
             subprocess.run([CC, *cflags, "-c", "-o", obj, f"{SHIM_DIR}/{src}"], check=True)
-            subprocess.run([OBJCOPY, "--prefix-alloc-sections=.drv", obj], check=True)
-            drv_objs.append(obj)
-        # core: shim.c + fiq.S + taps.S; drivers linked .drv
+            objs.append(obj)
+        # Everything executable must live in the kernel __TEXT padding:
+        # XNU's early pmap marks __PRELINK_TEXT (the old .drv region) non-
+        # executable by the time PE_init_platform calls exy_timer_init.
         subprocess.run([CC, *cflags,
                         f"-Wl,--defsym=TEXT_BASE={text_va:#x}",
                         f"-Wl,--defsym=DATA_BASE={data_va:#x}",
                         f"-Wl,--defsym=DRV_BASE={DRV_AREA[0]:#x}",
                         f"-Wl,-T,{SHIM_DIR}/shim.ld", "-Wl,-e,0", "-o", elf,
-                        f"{SHIM_DIR}/fiq.S", f"{SHIM_DIR}/taps.S", f"{SHIM_DIR}/shim.c",
-                        *drv_objs, "-lgcc"], check=True)
+                        f"{SHIM_DIR}/fiq.S", f"{SHIM_DIR}/taps.S",
+                        *objs, "-lgcc"], check=True)
         st = subprocess.run([READELF, "-sW", elf], capture_output=True, text=True, check=True).stdout
         syms = {}
         for line in st.splitlines():
