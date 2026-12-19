@@ -10,5 +10,5 @@ check:
 clean:
 	$(MAKE) -C src CROSS=$(CROSS) clean
 xnu:
-	CROSS=$(CROSS) python3 tools/mkxnu_j3.py
+	CROSS=$(CROSS) python3 tools/mkxnu_j3.py --emmc-root --emmc-var
 	CROSS=$(CROSS) python3 tools/mkxnu_j3_loader.py

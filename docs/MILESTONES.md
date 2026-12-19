@@ -102,9 +102,11 @@ Next in M2 / M3:
   AppleKeyStore, AppleInterruptController, AppleS5L8940XIO and
   AppleFSCompression kexts all run; kernel then waits for the
   `IOMedia ... Apple_HFS` root device (not configured yet).
-* M3c next: SPRD eMMC-backed md0 (SYSTEM HFSX root, LBA 671744) and
-  md1 (userdata /private/var, LBA 4947968) block device in the shim,
-  plus iOS 9 userspace helpers (HorizonSetup style) to reach launchd.
+* M3c in progress (Run 25): SPRD eMMC-backed md0 (SYSTEM HFSX root, LBA
+  671744) and md1 (userdata /private/var, LBA 4947968) implemented in
+  `tools/xnushim_j3/emmc.c` and wired through DT RAMDisk + memdev strategy;
+  awaiting rootfs/var flash and boot test.  Next: userspace helpers
+  (HorizonSetup style) to reach launchd reliably.
 
 ## M4 — Platform drivers and userspace hand-off
 

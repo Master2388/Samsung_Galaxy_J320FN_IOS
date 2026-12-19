@@ -1,0 +1,813 @@
+/*
+ * XNU memdev backend for the SM-J320FN internal eMMC (Spreadtrum sdhost-3.0
+ * at 0x20600000), replacing the previous Exynos dw_mmc glue.
+ *
+ * md0 (root, read-only) reads GPT partition SYSTEM from exy_emmc_lba;
+ * md1 (/private/var, read-write) is created on first I/O at exy_var_lba
+ * for exy_var_sectors 512-byte sectors (GPT userdata).
+ *
+ * This file is linked into the .drv region (disabled VXE kext __text),
+ * which XNU has mapped executable by the time IOFindBSDRoot performs the
+ * first root-device I/O.  Polled SDMA transfers into the uncached identity
+ * window at 0x9fe00000 (mapped by the XNU entry-page-table stub), so no
+ * D-cache maintenance is needed.  Uses GPTIMER0 timer1 for timeouts.
+ */
+#include <stdint.h>
+
+/* ---- XNU kernel KPI addresses (iPhone4,1 9.3.5 13G36 n94) ---- */
+typedef void *buf_t;
+#define buf_map       ((int (*)(buf_t, void **))0x800dad01)
+#define buf_unmap     ((int (*)(buf_t))0x800dad55)
+#define buf_biodone   ((void (*)(buf_t))0x800db15d)
+#define buf_seterror  ((void (*)(buf_t, int))0x800da991)
+#define buf_setresid  ((void (*)(buf_t, uint32_t))0x800daa0d)
+#define buf_count     ((uint32_t (*)(buf_t))0x800da9f9)
+#define buf_blkno     ((int64_t (*)(buf_t))0x800dac91)
+#define buf_flags     ((int32_t (*)(buf_t))0x800da9cd)
+#define buf_device    ((uint32_t (*)(buf_t))0x800dacb9)
+#define mdevstrategy  ((void (*)(buf_t))0x800d4461)
+#define MDEV_SECSIZE(minor) (*(volatile uint32_t *)(0x8043d2bc + 0x24 * (minor) + 0x10))
+#define B_READ        0x1
+
+/* memdev.c mdevadd for md1, as inlined in IOFindBSDRoot (0x8037b584):
+ * mdev[1] and the block node only; the char node's mdevrw would copy RAM
+ * at mdev.base, not the eMMC. */
+#define MDEV(minor)       ((volatile uint32_t *)(0x8043d2bc + 0x24 * (minor)))
+#define MDEV_BMAJOR       (*(volatile int *)0x80403be0)
+#define devfs_make_node   ((void *(*)(uint32_t, int, uint32_t, uint32_t, int, const char *, ...))0x80111c35)
+static const char md_node_fmt[] = "md%d";
+
+#define shim_iolock_alloc   ((void *(*)(void))0x8032969d)
+#define shim_iolock_mach    ((void *(*)(void *))0x80329749)
+#define shim_lck_mtx_lock   ((void (*)(void *))0x800c2ae9)
+#define shim_lck_mtx_unlock ((void (*)(void *))0x800c2b79)
+
+/* Patched by mkxnu_j3.py at build time. */
+uint32_t exy_emmc_lba;               /* SYSTEM first LBA (0: disabled) */
+uint32_t exy_var_lba, exy_var_sectors;
+
+/* GPTIMER0 timer1 (32.768 kHz, count-down, inverted -> count-up). */
+extern uintptr_t gpt0;
+static inline uint32_t rd32(uintptr_t a) { return *(volatile uint32_t *)a; }
+static inline void wr32(uintptr_t a, uint32_t v) { *(volatile uint32_t *)a = v; }
+static inline uint32_t ticks_now(void) { return ~rd32(gpt0 + 0x30u); }
+
+static void delay_ticks(uint32_t t)
+{
+    uint32_t t0 = ticks_now();
+    while ((uint32_t)(ticks_now() - t0) < t)
+        ;
+}
+static void delay_ms(uint32_t ms) { delay_ticks(ms * 33u + 1u); }
+
+/* Console logging via the core shim's exy_putc; go through a function
+ * pointer because .drv and the core shim are >16 MiB apart. */
+extern void exy_putc(char c);
+static void (*volatile emmc_putc)(char);
+static void log_init(void)
+{
+    if (!emmc_putc)
+        emmc_putc = (void (*)(char))((uintptr_t)exy_putc | 1u);
+}
+static void puts_(const char *s)
+{
+    while (*s)
+        emmc_putc(*s++);
+}
+static void puthex_(uint32_t v)
+{
+    static const char hx[] = "0123456789abcdef";
+    puts_("0x");
+    for (int i = 28; i >= 0; i -= 4)
+        emmc_putc(hx[(v >> i) & 15u]);
+}
+static void putdec_(uint32_t v)
+{
+    char b[12];
+    int n = 0;
+    if (!v) {
+        emmc_putc('0');
+        return;
+    }
+    while (v && n < 11) {
+        b[n++] = (char)('0' + (v % 10u));
+        v /= 10u;
+    }
+    while (n)
+        emmc_putc(b[--n]);
+}
+static void log_err(const char *what, uint32_t v)
+{
+    emmc_putc('\n');
+    puts_("[j3xnu] ");
+    puts_(what);
+    puts_(" ");
+    puthex_(v);
+    emmc_putc('\n');
+}
+
+/* Freestanding memset/memcpy (GCC emits calls for local zero-inits). */
+void *memset(void *dst, int c, unsigned long n)
+{
+    uint8_t *d = (uint8_t *)dst;
+    while (n--)
+        *d++ = (uint8_t)c;
+    return dst;
+}
+void *memcpy(void *dst, const void *src, unsigned long n)
+{
+    uint8_t *d = (uint8_t *)dst;
+    const uint8_t *s = (const uint8_t *)src;
+    while (n--)
+        *d++ = *s++;
+    return dst;
+}
+
+/* ---- copies (DMA window is mapped uncached/strongly ordered) ---- */
+static void copy_in(void *dst, const void *src, uint32_t n)
+{
+    uint8_t *d = (uint8_t *)dst;
+    const uint8_t *s = (const uint8_t *)src;
+    if ((((uintptr_t)d | (uintptr_t)s | n) & 3u) == 0u) {
+        uint32_t *dw = (uint32_t *)d;
+        const uint32_t *sw = (const uint32_t *)s;
+        for (uint32_t i = 0; i < n / 4u; i++)
+            dw[i] = sw[i];
+    } else {
+        for (uint32_t i = 0; i < n; i++)
+            d[i] = s[i];
+    }
+}
+static void copy_out(void *dst, const void *src, uint32_t n)
+{
+    copy_in(dst, src, n);
+}
+/* ---- SPRD sdhost-3.0 registers (same as src/drivers/emmc.c) ---- */
+#define EMMC_BASE          0x20600000u
+#define EMMC_DMA_PA        0x9fe00000u
+#define EMMC_BASE_CLK      384000000u
+#define EMMC_INIT_CLK      400000u
+#define EMMC_FAST_CLK      24000000u
+#define EMMC_DMA_MAX_BLOCKS 64u   /* 32 KiB at 0x9fe00000 */
+
+#define SH_SYS_ADDR        0x00u
+#define SH_BLK_SIZE        0x04u
+#define SH_BLK_CNT16       0x06u
+#define SH_ARG             0x08u
+#define SH_TR_AND_CMD      0x0cu
+#define SH_RESPONSE        0x10u
+#define SH_HOST_CTRL       0x28u
+#define SH_CLK_CTRL        0x2cu
+#define SH_TIMEOUT         0x2eu
+#define SH_RST             0x2fu
+#define SH_INT_ST          0x30u
+#define SH_INT_ST_EN       0x34u
+#define SH_INT_SIG_EN      0x38u
+#define SH_HOST_CTRL_2     0x3eu
+#define SH_DELAY_WRITE     0x80u
+#define SH_DELAY_READ_POS  0x84u
+#define SH_DELAY_READ_NEG  0x88u
+
+#define INT_CMD_END        0x00000001u
+#define INT_TRAN_END       0x00000002u
+#define INT_DMA_END        0x00000008u
+#define INT_ERR            0x00008000u
+#define INT_ERR_CMD_TIMEOUT 0x00010000u
+#define INT_ERR_CMD_CRC    0x00020000u
+#define INT_ERR_CMD_END    0x00040000u
+#define INT_ERR_CMD_INDEX  0x00080000u
+#define INT_ERR_DATA_TIMEOUT 0x00100000u
+#define INT_ERR_DATA_CRC   0x00200000u
+#define INT_ERR_DATA_END   0x00400000u
+#define INT_ERR_CUR_LIMIT  0x00800000u
+#define INT_ERR_ACMD       0x01000000u
+#define INT_ERR_ADMA       0x02000000u
+#define INT_ERR_ANY (INT_ERR | INT_ERR_CMD_TIMEOUT | INT_ERR_CMD_CRC | \
+    INT_ERR_CMD_END | INT_ERR_CMD_INDEX | INT_ERR_DATA_TIMEOUT | \
+    INT_ERR_DATA_CRC | INT_ERR_DATA_END | INT_ERR_CUR_LIMIT | \
+    INT_ERR_ACMD | INT_ERR_ADMA)
+
+#define RSP_NONE     0x00u
+#define RSP_136      0x09u
+#define RSP_48       0x1au
+#define RSP_48_BUSY  0x1bu
+#define RSP_R3       0x02u
+#define R1_ERR_MASK  0xfdff8080u
+
+#define EMMC_DLY_WRITE 0x34u
+#define EMMC_DLY_RPOS  0x08u
+#define EMMC_DLY_RNEG  0x08u
+
+static inline uint32_t sh_rd32(uint32_t off) { return rd32(EMMC_BASE + off); }
+static inline void sh_wr32(uint32_t off, uint32_t v) { wr32(EMMC_BASE + off, v); }
+static inline uint16_t sh_rd16(uint32_t off) { return *(volatile uint16_t *)(EMMC_BASE + off); }
+static inline void sh_wr16(uint32_t off, uint16_t v) { *(volatile uint16_t *)(EMMC_BASE + off) = v; }
+static inline uint8_t sh_rd8(uint32_t off) { return *(volatile uint8_t *)(EMMC_BASE + off); }
+static inline void sh_wr8(uint32_t off, uint8_t v) { *(volatile uint8_t *)(EMMC_BASE + off) = v; }
+
+static uint8_t data_timeout_val;
+static uint32_t card_rca;
+static uint32_t card_sectors;
+static int card_ready;
+static uint32_t emmc_init_err;
+
+static void sdhost_disable_all_int(void)
+{
+    sh_wr32(SH_INT_SIG_EN, 0);
+    sh_wr32(SH_INT_ST_EN, 0);
+    sh_wr32(SH_INT_ST, 0xffffffffu);
+}
+
+static void sdhost_reset(uint8_t mask)
+{
+    sh_wr8(SH_RST, (uint8_t)(0x08u | mask));
+    for (uint32_t i = 0; i < 1000000u; i++) {
+        if (!(sh_rd8(SH_RST) & mask))
+            break;
+    }
+}
+
+static uint32_t sdhost_calc_div(uint32_t base_clk, uint32_t clk)
+{
+    uint32_t n;
+    if (base_clk <= clk)
+        return 0;
+    n = base_clk / clk;
+    n >>= 1;
+    if (n)
+        n--;
+    if ((base_clk / ((n + 1u) << 1)) > clk)
+        n++;
+    if (n > 2046u)
+        n = 2046u;
+    return n;
+}
+
+static uint8_t sdhost_calc_timeout(uint32_t clock, uint8_t tval)
+{
+    uint32_t target = tval * clock;
+    uint32_t cur = 1u << 16;
+    int count = 0;
+    while (target > cur) {
+        count++;
+        cur <<= 1;
+    }
+    count--;
+    if (count < 0 || count >= 0x0f)
+        count = 0x0e;
+    return (uint8_t)count;
+}
+
+static void sdhost_set_clock(uint32_t hz)
+{
+    if (hz == 0) {
+        sh_wr16(SH_CLK_CTRL, 0);
+        return;
+    }
+    uint32_t div = sdhost_calc_div(EMMC_BASE_CLK, hz);
+    sh_wr16(SH_CLK_CTRL, 0);
+    uint16_t ctrl = (uint16_t)(((div & 0x300u) >> 2) |
+                               ((div & 0xffu) << 8) | 0x1u);
+    sh_wr16(SH_CLK_CTRL, ctrl);
+    for (uint32_t i = 0; i < 1000000u; i++) {
+        if (sh_rd16(SH_CLK_CTRL) & 0x2u)
+            break;
+    }
+    uint16_t v = sh_rd16(SH_CLK_CTRL);
+    sh_wr16(SH_CLK_CTRL, (uint16_t)(v | 0x4u));
+    data_timeout_val = sdhost_calc_timeout(hz, 3);
+}
+
+static int sdhost_host_init(void)
+{
+    /* clk_emmc = <&clk_384m> (parent index 3), gate AHB_EB bit 11. */
+    sh_wr32(SH_INT_SIG_EN, 0);
+    sh_wr32(SH_INT_ST_EN, 0);
+    sh_wr32(SH_INT_ST, 0xffffffffu);
+
+    wr32(0x20e00000u, rd32(0x20e00000u) | (1u << 11));
+    wr32(0x21500048u, (rd32(0x21500048u) & ~3u) | 3u);
+    __asm__ volatile("dsb sy" ::: "memory");
+
+    sdhost_disable_all_int();
+    sdhost_reset(0x01);   /* _RST_ALL */
+    sh_wr32(SH_DELAY_WRITE, EMMC_DLY_WRITE);
+    sh_wr32(SH_DELAY_READ_POS, EMMC_DLY_RPOS);
+    sh_wr32(SH_DELAY_READ_NEG, EMMC_DLY_RNEG);
+
+    /* 1-bit bus, SDMA, SDR12 legacy timing. */
+    sh_wr8(SH_HOST_CTRL, 0x00);
+    sh_wr16(SH_HOST_CTRL_2, 0x0000);
+    sdhost_set_clock(EMMC_INIT_CLK);
+    return 0;
+}
+
+static void sdhost_read_response(uint16_t rsp_type, uint32_t *resp)
+{
+    uint32_t kind = rsp_type & 0x3u;
+    if (kind == 0)
+        return;
+    if (kind == 1) {
+        for (uint32_t i = 0; i < 4u; i++) {
+            uint32_t addr = SH_RESPONSE + (3u - i) * 4u;
+            resp[i] = sh_rd32(addr) << 8;
+            if (i != 3u)
+                resp[i] |= sh_rd8(addr - 1u);
+        }
+    } else {
+        resp[0] = sh_rd32(SH_RESPONSE);
+    }
+}
+
+static int sdhost_cmd(uint8_t index, uint32_t arg, uint16_t rsp_type,
+                      uint32_t wait_normal, uint32_t *resp,
+                      uint32_t *err_status)
+{
+    sdhost_disable_all_int();
+    sh_wr8(SH_TIMEOUT, data_timeout_val);
+    sh_wr32(SH_INT_ST, 0xffffffffu);
+
+    uint32_t filter = wait_normal | INT_ERR_ANY;
+    sh_wr32(SH_INT_ST_EN, filter);
+    sh_wr32(SH_INT_SIG_EN, filter);
+
+    sh_wr32(SH_ARG, arg);
+    uint32_t cmd_field = ((uint32_t)index << 8) | rsp_type;
+    __asm__ volatile("dsb sy" ::: "memory");
+    sh_wr32(SH_TR_AND_CMD, (cmd_field << 16) | 0u);
+
+    uint32_t got = 0;
+    uint32_t t0 = ticks_now();
+    for (;;) {
+        uint32_t st = sh_rd32(SH_INT_ST);
+        if (st) {
+            sh_wr32(SH_INT_ST, st);
+            if (st & INT_ERR_ANY) {
+                if (err_status)
+                    *err_status = st;
+                sdhost_reset(0x02u | 0x04u);
+                sdhost_disable_all_int();
+                return -1;
+            }
+            if (st & INT_CMD_END) {
+                sdhost_read_response(rsp_type, resp);
+                got |= INT_CMD_END;
+            }
+            if (st & INT_DMA_END)
+                got |= INT_DMA_END;
+            if (st & INT_TRAN_END)
+                got |= INT_TRAN_END;
+            if ((got & wait_normal) == wait_normal)
+                break;
+        }
+        if ((uint32_t)(ticks_now() - t0) > 32768u) { /* 1 s */
+            if (err_status)
+                *err_status = 0xffffffffu;
+            sdhost_reset(0x02u | 0x04u);
+            sdhost_disable_all_int();
+            return -2;
+        }
+    }
+    sdhost_disable_all_int();
+    return 0;
+}
+
+/* Data transfer: blocks 1..64 into/from the uncached SDMA window. */
+static int sdhost_xfer(int write, uint32_t lba, uint32_t blocks,
+                       void *mem, uint32_t *err_status)
+{
+    if (blocks == 0 || blocks > EMMC_DMA_MAX_BLOCKS)
+        return -4;
+    int multi = (blocks > 1);
+    uint32_t bytes = blocks * 512u;
+
+    if (write) {
+        copy_in((void *)(uintptr_t)EMMC_DMA_PA, mem, bytes);
+        __asm__ volatile("dsb sy" ::: "memory");
+    }
+
+    sdhost_disable_all_int();
+    sh_wr8(SH_TIMEOUT, data_timeout_val);
+    sh_wr16(SH_BLK_SIZE, (uint16_t)(512u | 0x7000u));
+    sh_wr16(SH_BLK_CNT16, (uint16_t)blocks);
+    sh_wr32(SH_SYS_ADDR, EMMC_DMA_PA);
+
+    uint32_t filter = INT_CMD_END | INT_TRAN_END | INT_DMA_END | INT_ERR_ANY;
+    sh_wr32(SH_INT_ST, 0xffffffffu);
+    sh_wr32(SH_INT_ST_EN, filter);
+    sh_wr32(SH_INT_SIG_EN, filter);
+
+    uint32_t arg = lba;
+    /* 17 = CMD17 read single, 18 = read multi; 24 = write single, 25 = write multi */
+    uint32_t index = !multi ? (write ? 24u : 17u) : (write ? 25u : 18u);
+    uint32_t cmd_field = (index << 8) | (1u << 5) | RSP_48;
+    uint32_t trans = (uint32_t)((multi ? 1u : 0u) << 5) |
+                     (write ? 0u : (1u << 4)) |
+                     (multi ? (1u << 1) : 0u) | 1u;
+    sh_wr32(SH_ARG, arg);
+    __asm__ volatile("dsb sy" ::: "memory");
+    sh_wr32(SH_TR_AND_CMD, (cmd_field << 16) | trans);
+
+    uint32_t got = 0, rsp = 0, st = 0;
+    uint32_t t0 = ticks_now();
+    for (;;) {
+        st = sh_rd32(SH_INT_ST);
+        if (st) {
+            sh_wr32(SH_INT_ST, st);
+            if (st & INT_ERR_ANY) {
+                if (err_status)
+                    *err_status = st;
+                sdhost_reset(0x02u | 0x04u);
+                sdhost_disable_all_int();
+                return -1;
+            }
+            if (st & INT_CMD_END) {
+                sdhost_read_response(RSP_48, &rsp);
+                got |= INT_CMD_END;
+            }
+            if (st & INT_DMA_END) {
+                sh_wr32(SH_SYS_ADDR, sh_rd32(SH_SYS_ADDR));
+                got |= INT_DMA_END;
+            }
+            if (st & INT_TRAN_END)
+                got |= INT_TRAN_END;
+            if ((got & (INT_CMD_END | INT_TRAN_END)) ==
+                (INT_CMD_END | INT_TRAN_END))
+                break;
+        }
+        if ((uint32_t)(ticks_now() - t0) > 65536u) { /* 2 s */
+            if (err_status)
+                *err_status = 0xfffffffeu;
+            sdhost_reset(0x02u | 0x04u);
+            sdhost_disable_all_int();
+            return -2;
+        }
+    }
+    sdhost_disable_all_int();
+
+    if (rsp & R1_ERR_MASK) {
+        if (err_status)
+            *err_status = rsp;
+        return -3;
+    }
+
+    if (multi) {
+        uint32_t stop_rsp = 0, stop_err = 0;
+        if (sdhost_cmd(12, 0, RSP_48_BUSY,
+                       INT_CMD_END | INT_TRAN_END, &stop_rsp,
+                       &stop_err) != 0) {
+            if (err_status)
+                *err_status = stop_err;
+            return -5;
+        }
+    }
+
+    if (write) {
+        /* Wait for card programming to finish (R1 ready-for-data + transfer). */
+        for (int i = 0; i < 200; i++) {
+            uint32_t sr = 0;
+            if (sdhost_cmd(13, card_rca << 16, RSP_48, INT_CMD_END,
+                           &sr, 0) == 0) {
+                if ((sr & 0x00000100u) && ((sr & 0x00001e00u) == 0x800u))
+                    return 0;
+            }
+            delay_ms(1);
+        }
+        if (err_status)
+            *err_status = 0xfffffffc;
+        return -6;
+    }
+
+    __asm__ volatile("dmb sy" ::: "memory");
+    copy_out(mem, (const void *)(uintptr_t)EMMC_DMA_PA, bytes);
+    return 0;
+}
+
+static int sdhost_read_blocks_raw(uint8_t index, uint32_t arg,
+                                  uint32_t blocks, uint8_t *dst,
+                                  uint32_t *err_status)
+{
+    (void)index;
+    return sdhost_xfer(0, arg, blocks, dst, err_status);
+}
+
+static int sdhost_read_data(uint8_t index, uint32_t arg, uint8_t *dst,
+                            uint32_t *err_status)
+{
+    return sdhost_xfer(0, arg, 1, dst, err_status);
+}
+
+static void unstuff_cid(uint32_t *cid, char *name)
+{
+    for (int i = 0; i < 6; i++) {
+        int start = 96 - i * 8;
+        int off = 3 - (start / 32);
+        int shft = start & 31;
+        uint32_t v = cid[off] >> shft;
+        if (shft > 24)
+            v |= cid[off - 1] << (32 - shft);
+        name[i] = (char)(v & 0xffu);
+    }
+    name[6] = '\0';
+}
+
+static uint8_t emmc_ext_csd[512] __attribute__((aligned(8)));
+
+static int emmc_init_card(void)
+{
+    uint32_t rsp[4];
+    uint32_t err = 0;
+
+    card_ready = 0;
+    emmc_init_err = 0;
+    sdhost_host_init();
+    delay_ms(2);
+
+    /* CMD0: GO_IDLE_STATE */
+    if (sdhost_cmd(0, 0, RSP_NONE, INT_CMD_END, rsp, &err) != 0) {
+        emmc_init_err = err ? err : 0x100u;
+        return -1;
+    }
+    delay_ms(2);
+
+    /* CMD1: SEND_OP_COND until OCR ready. */
+    int ready = 0;
+    uint32_t ocr = 0;
+    for (int i = 0; i < 200; i++) {
+        err = 0;
+        if (sdhost_cmd(1, 0x40ff8080u, RSP_R3, INT_CMD_END, rsp, &err) == 0) {
+            ocr = rsp[0];
+            if (ocr & 0x80000000u) {
+                ready = 1;
+                break;
+            }
+        }
+        delay_ms(2);
+    }
+    if (!ready) {
+        emmc_init_err = ocr ? ocr : 0x101u;
+        return -2;
+    }
+
+    /* CMD2: ALL_SEND_CID */
+    uint32_t cid[4] = {0, 0, 0, 0};
+    if (sdhost_cmd(2, 0, RSP_136, INT_CMD_END, cid, &err) != 0) {
+        emmc_init_err = err ? err : 0x102u;
+        return -3;
+    }
+    char pnm[8];
+    unstuff_cid(cid, pnm);
+    puts_("\n[j3xnu] eMMC CID '");
+    puts_(pnm);
+    puts_("'\n");
+
+    /* CMD3: SEND_RELATIVE_ADDR */
+    if (sdhost_cmd(3, 0, RSP_48, INT_CMD_END, rsp, &err) != 0) {
+        emmc_init_err = err ? err : 0x103u;
+        return -4;
+    }
+    card_rca = (rsp[0] >> 16) & 0xffffu;
+
+    /* CMD9: SEND_CSD */
+    uint32_t csd[4] = {0, 0, 0, 0};
+    sdhost_cmd(9, card_rca << 16, RSP_136, INT_CMD_END, csd, &err);
+
+    /* CMD7: SELECT_CARD */
+    if (sdhost_cmd(7, card_rca << 16, RSP_48_BUSY,
+                   INT_CMD_END | INT_TRAN_END, rsp, &err) != 0) {
+        emmc_init_err = err ? err : 0x105u;
+        return -5;
+    }
+
+    /* CMD16: SET_BLOCKLEN 512 */
+    sdhost_cmd(16, 512, RSP_48, INT_CMD_END, rsp, &err);
+
+    /* Move from 400 kHz identification to 24 MHz SDR12. */
+    sdhost_set_clock(EMMC_FAST_CLK);
+    delay_ms(2);
+
+    /* CMD8: SEND_EXT_CSD; validates the SDMA read path too. */
+    err = 0;
+    int rc = sdhost_read_data(8, 0, emmc_ext_csd, &err);
+    if (rc != 0) {
+        sdhost_set_clock(EMMC_INIT_CLK);
+        delay_ms(2);
+        err = 0;
+        rc = sdhost_read_data(8, 0, emmc_ext_csd, &err);
+        if (rc == 0) {
+            /* Stay at 400 kHz? retry fast clock once more */
+            sdhost_set_clock(EMMC_FAST_CLK);
+            delay_ms(2);
+        }
+    }
+    if (rc != 0) {
+        emmc_init_err = err ? err : 0x106u;
+        return -6;
+    }
+    card_sectors = (uint32_t)emmc_ext_csd[212] |
+                   ((uint32_t)emmc_ext_csd[213] << 8) |
+                   ((uint32_t)emmc_ext_csd[214] << 16) |
+                   ((uint32_t)emmc_ext_csd[215] << 24);
+
+    card_ready = 1;
+    return 0;
+}
+
+static int emmc_read_blocks(uint32_t lba, uint32_t count, void *dst)
+{
+    if (!card_ready)
+        return -1;
+    uint8_t *p = (uint8_t *)dst;
+    while (count) {
+        uint32_t n = count > EMMC_DMA_MAX_BLOCKS ? EMMC_DMA_MAX_BLOCKS : count;
+        uint32_t err = 0;
+        int rc = sdhost_read_blocks_raw(0, lba, n, p, &err);
+        if (rc != 0) {
+            log_err("eMMC read fail err=", err ? err : (uint32_t)(-rc));
+            return rc;
+        }
+        lba += n;
+        p += n * 512u;
+        count -= n;
+    }
+    return 0;
+}
+
+static int emmc_write_blocks(uint32_t lba, uint32_t count, const void *src)
+{
+    if (!card_ready)
+        return -1;
+    const uint8_t *p = (const uint8_t *)src;
+    while (count) {
+        uint32_t n = count > EMMC_DMA_MAX_BLOCKS ? EMMC_DMA_MAX_BLOCKS : count;
+        uint32_t err = 0;
+        /* sdhost_xfer handles single and multi; 32 KiB chunks use CMD25. */
+        int rc = sdhost_xfer(1, lba, n, (void *)p, &err);
+        if (rc != 0) {
+            log_err("eMMC write fail err=", err ? err : (uint32_t)(-rc));
+            return rc;
+        }
+        lba += n;
+        p += n * 512u;
+        count -= n;
+    }
+    return 0;
+}
+
+/* ---- md1 block device ---- */
+static void md1_add(void)
+{
+    static volatile uint32_t done;
+    volatile uint32_t *md = MDEV(1);
+
+    if (done || !exy_var_lba || (md[3] & 1u))
+        return;
+    if (__sync_lock_test_and_set(&done, 1u))
+        return;
+    md[0] = md[1] = 0;
+    md[2] = exy_var_sectors >> 3;  /* pages */
+    md[4] = 512;
+    md[5] = 1 | (uint32_t)MDEV_BMAJOR << 24;
+    md[7] = (uint32_t)devfs_make_node(md[5], 1 /* DEVFS_BLOCK */, 0,
+                                      5 /* operator */, 0600, md_node_fmt, 1);
+    __asm__ volatile("dmb ish" ::: "memory");
+    md[3] |= 1;  /* mdInited */
+}
+
+/* ---- serialization with an XNU mutex (IRQ/FIQ stay enabled) ---- */
+static volatile uint32_t emmc_lock;
+static void *volatile emmc_mtx;
+
+static void spin_lock_(volatile uint32_t *lk)
+{
+    uint32_t tmp;
+    __asm__ volatile(
+        "1: ldrex %0, [%1]\n"
+        "   cmp   %0, #0\n"
+        "   bne   1b\n"
+        "   mov   %0, #1\n"
+        "   strex %0, %0, [%1]\n"
+        "   cmp   %0, #0\n"
+        "   bne   1b\n"
+        "   dmb   ish\n"
+        : "=&r"(tmp) : "r"(lk) : "cc", "memory");
+}
+static void spin_unlock_(volatile uint32_t *lk)
+{
+    __asm__ volatile("dmb ish" ::: "memory");
+    *lk = 0;
+    __asm__ volatile("dsb\nsev" ::: "memory");
+}
+
+static void *get_mtx(void)
+{
+    if (emmc_mtx)
+        return emmc_mtx;
+    void *l = shim_iolock_alloc();
+    void *m = l ? shim_iolock_mach(l) : 0;
+    if (!m)
+        return 0;
+    uint32_t f;
+    __asm__ volatile("mrs %0, cpsr\ncpsid if" : "=r"(f) :: "memory");
+    spin_lock_(&emmc_lock);
+    if (!emmc_mtx)
+        emmc_mtx = m;
+    spin_unlock_(&emmc_lock);
+    __asm__ volatile("msr cpsr_c, %0" :: "r"(f) : "memory");
+    return emmc_mtx;
+}
+
+/* Replaces mdevbdevsw.d_strategy (0x80404908 -> 0x800d4461). */
+void exy_md_strategy(buf_t bp)
+{
+    log_init();
+    uint32_t minor = buf_device(bp) & 0xffffffu;
+    md1_add();  /* first I/O comes after IOFindBSDRoot made md0: devfs is up */
+
+    if (!exy_emmc_lba || minor > 1 || (minor == 1 && !exy_var_lba)) {
+        mdevstrategy(bp);
+        return;
+    }
+
+    uint32_t count = buf_count(bp), err = 0;
+    uint32_t base = minor ? exy_var_lba : exy_emmc_lba;
+    int64_t blkno = buf_blkno(bp);
+    uint64_t sec_sz = MDEV_SECSIZE(minor);
+    uint64_t limit = minor ? (uint64_t)exy_var_sectors << 9
+                           : (uint64_t)MDEV(0)[2] << 12;
+    uint64_t off = (blkno >= 0) ? ((uint64_t)blkno * sec_sz) : 0ull;
+    int write = !(buf_flags(bp) & B_READ);
+    void *va = 0;
+    int map_err = 0;
+
+    if (write && minor == 0)
+        err = 30;  /* EROFS */
+    else if (blkno < 0 || !sec_sz || (uint64_t)blkno > limit / sec_sz ||
+             ((off | count) & 511u) || off > limit ||
+             (uint64_t)count > limit - off)
+        err = 22;  /* EINVAL: never touch sectors outside the partition */
+    else if (count && (map_err = buf_map(bp, &va)) == 0) {
+        uint32_t lba = base + (uint32_t)(off >> 9);
+        if (!card_ready) {
+            int rc = emmc_init_card();
+            if (rc != 0) {
+                emmc_putc('\n');
+                puts_("[j3xnu] eMMC init failed rc=");
+                putdec_((uint32_t)(-rc));
+                puts_(" err=");
+                puthex_(emmc_init_err);
+                emmc_putc('\n');
+                err = 5;  /* EIO */
+            } else {
+                puts_("\n[j3xnu] eMMC ready sectors=");
+                putdec_(card_sectors);
+                emmc_putc('\n');
+            }
+        }
+
+        if (!err) {
+            void *mtx = get_mtx();
+            if (mtx)
+                shim_lck_mtx_lock(mtx);
+            if (write)
+                err = emmc_write_blocks(lba, count >> 9, va) ? 5 : 0;
+            else
+                err = emmc_read_blocks(lba, count >> 9, va) ? 5 : 0;
+            if (mtx)
+                shim_lck_mtx_unlock(mtx);
+        }
+        buf_unmap(bp);
+
+        if (err) {
+            log_err("md I/O error lba=", lba);
+            puts_(" count=");
+            putdec_(count);
+            puts_(" minor=");
+            putdec_(minor);
+            puts_(" err=");
+            puthex_((uint32_t)err);
+            emmc_putc('\n');
+        } else if (count) {
+            /* Brief breadcrumb for the first few root/var transfers. */
+            static uint32_t io_prints;
+            if (io_prints < 6u) {
+                io_prints++;
+                puts_("\n[j3xnu] md");
+                putdec_(minor);
+                puts_(write ? " wr lba=" : " rd lba=");
+                putdec_(lba);
+                puts_(" n=");
+                putdec_(count);
+                emmc_putc('\n');
+            }
+        }
+    } else if (count) {
+        err = 5;
+        log_err("md buf_map fail ", (uint32_t)map_err);
+    }
+
+    if (err)
+        buf_seterror(bp, err);
+    buf_setresid(bp, err ? count : 0);
+    buf_biodone(bp);
+}

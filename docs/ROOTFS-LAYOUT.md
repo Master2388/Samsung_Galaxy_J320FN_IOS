@@ -29,8 +29,14 @@ The legacy iPhone 4S layout expects `/private/var` to be its own HFS+
 volume. Create it on macOS (or Linux with `mkfs.hfsplus`) and write it to
 `userdata` starting at LBA 4947968, e.g. a 1 GiB image:
 
+On Linux with `hfsprogs`: `mkfs.hfsplus -v var var.img` on a 1 GiB raw
+file.  On macOS (the current bring-up host):
+
 ```bash
-hdiutil create -size 1g -fs HFS+ -volname var var.img
+mkfile -n 1g out/var.img
+D=$(hdiutil attach -imagekey diskimage-class=CRawDiskImage -nomount out/var.img | awk '{print $1}')
+newfs_hfs -v var -b 4096 "/dev/r${D#/dev/}"
+hdiutil detach "$D"
 ```
 
 `docs/XNU-PORTING-PLAN.md` describes how the XNU shim maps `SYSTEM` to the

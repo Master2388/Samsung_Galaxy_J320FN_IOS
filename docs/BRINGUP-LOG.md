@@ -632,3 +632,24 @@ compatibility risk); the 3:2 vs 16:9 difference will be handled in the
 display/UI shim. Expected local file:
 `fw/iPhone4,1_9.3.5_13G36_Restore.ipsw` (gitignored), plus decrypted
 `kernelcache.n94.macho`, `DeviceTree.n94ap.bin` and rootfs.
+
+## 2026-12-19 — Run 25 build: eMMC md0 root / md1 /private/var
+
+* Added `tools/xnushim_j3/emmc.c` (linked in `.drv` at 0x81100a48) porting
+  the validated SPRD sdhost-3.0 polled driver into the XNU shim: SDMA
+  bounce window at uncached identity 0x9fe00000, CMD17/18 reads,
+  CMD24/25 writes with CMD12/CMD13, XNU IOLock serialization, GPTIMER0
+  timer1 timeouts.
+* Hooked `mdevbdevsw.d_strategy` (0x80404908) -> `exy_md_strategy`;
+  `md0` = read-only GPT SYSTEM LBA 671744 size 0x7ffff000, `md1` =
+  read-write first 1 GiB of GPT userdata LBA 4947968.  DT
+  `MemoryMapReserved-0` renamed to `RAMDisk` with size 0x7ffff000, and
+  command line gets `rd=md0`.
+* Entry-page-table stub additionally maps eMMC 0x20600000, AHB gate
+  0x20e00000, APBCKG 0x21500000 and SDMA scratch 0x9fe00000 uncached.
+* Prepared 1 GiB HFS+ `out/var.img` locally (macOS newfs_hfs, sha256
+  `232c12b710fb24403b5c44ce80e414e2465d053d80e54503c8878b6b72b6ef2e`).
+* Run 25 image `out/xnu-boot.img`: 8,534,032 bytes, sha256
+  `d8e784f4594814bfb820073e3cfc57345e7736d14c23fd2fa87401b52c77f976`
+  (flat adler 0x6b756f53).  Awaiting flash of rootfs to SYSTEM and
+  var.img to userdata, then boot test.

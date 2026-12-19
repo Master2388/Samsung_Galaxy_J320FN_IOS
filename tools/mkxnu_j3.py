@@ -34,6 +34,12 @@ FB_PA = 0x9eb74000
 FB_W, FB_H, FB_BPP = 720, 1280, 32
 PAGE = 0x1000
 
+# Internal eMMC md0/md1 layout (docs/ROOTFS-LAYOUT.md, tools/j3ptable.py).
+EMMC_SYSTEM_LBA = 671744        # GPT SYSTEM, 2 GiB partition
+EMMC_USERDATA_LBA = 4947968     # GPT userdata
+EMMC_ROOT_SIZE = 0x7ffff000     # md0 size announced via RAMDisk (<= SYSTEM)
+EMMC_VAR_SECTORS = 1 << 21      # md1 uses first 1 GiB of userdata
+
 # Zero areas in the exact n94 kernelcache (same as m0xnu)
 STUB_AREA = (0x800c5110, 0x800c6000)  # core shim .text must fit here
 HDR_AREA = (0x80001a20, 0x80002000)   # unused for now (no stub/traces/vectors)
@@ -76,6 +82,7 @@ HOOKS = {
 
 VTABLE_HOOKS = {
     0x80f0c420: (0x80f0b5a9, "exy_aic_read"),
+    0x80404908: (0x800d4461, "exy_md_strategy"),  # memdev mdevbdevsw.d_strategy
     0x80f0c424: (0x80f0b5c1, "exy_aic_write"),
     0x80579038: (0x8054cb9d, "exy_cpu_quiesce"),
     0x8057903c: (0x8054cbcd, "exy_cpu_start"),
@@ -188,7 +195,7 @@ def thumb_bl_target(site, h1, h2):
     return (site + 4 + off) | 1
 
 
-def dt_fixup(dt):
+def dt_fixup(dt, ramdisk=None):
     dt = bytearray(dt)
 
     def walk(off, parent=None):
@@ -216,6 +223,11 @@ def dt_fixup(dt):
             if node == name and pname in props:
                 o = props[pname][0] - 36
                 dt[o:o + 32] = new.encode().ljust(32, b"\0")
+        if ramdisk and name == "memory-map":
+            o, ln = props["MemoryMapReserved-0"]
+            assert ln == 8
+            dt[o - 36:o - 4] = b"RAMDisk".ljust(32, b"\0")
+            dt[o:o + 8] = struct.pack("<II", *ramdisk)
         if (parent == "arm-io" and name not in ARM_IO_KEEP) or \
            (parent == "device-tree" and name in TOP_OFF):
             for k in (["compatible"] if "compatible" in props else ["device_type", "name"]):
@@ -336,6 +348,32 @@ def build_stubs(resolved):
         "        movt    r2, #0x4030           @ CA7 watchdog 0x40310000",
         "        orr     r2, r2, r7",
         "        movw    r5, #0x100c",
+        "        add     r5, r4, r5",
+        "        str     r2, [r5]",
+        "        @ eMMC sdhost 0x20600000, AHB 0x20e00000, APBCKG 0x21500000,",
+        "        @ and uncached SDMA scratch window 0x9fe00000.",
+        "        movw    r2, #0",
+        "        movt    r2, #0x2060",
+        "        orr     r2, r2, r7",
+        "        movw    r5, #0x818",
+        "        add     r5, r4, r5",
+        "        str     r2, [r5]",
+        "        movw    r2, #0",
+        "        movt    r2, #0x20e0",
+        "        orr     r2, r2, r7",
+        "        movw    r5, #0x838",
+        "        add     r5, r4, r5",
+        "        str     r2, [r5]",
+        "        movw    r2, #0",
+        "        movt    r2, #0x2150",
+        "        orr     r2, r2, r7",
+        "        movw    r5, #0x854",
+        "        add     r5, r4, r5",
+        "        str     r2, [r5]",
+        "        movw    r2, #0",
+        "        movt    r2, #0x9fe0",
+        "        orr     r2, r2, r7",
+        "        movw    r5, #0x27f8",
         "        add     r5, r4, r5",
         "        str     r2, [r5]",
         "        b       0x800c72b8",
@@ -470,9 +508,11 @@ def build_shim(text_va, data_va):
     with tempfile.TemporaryDirectory() as d:
         elf = os.path.join(d, "shim.elf")
         objs = []
-        for src in ("shim.c", "fb.c", "font8x8.c", "shim_hw.c"):
+        for src in ("shim.c", "fb.c", "font8x8.c", "shim_hw.c", "emmc.c"):
             obj = os.path.join(d, src[:-2] + ".o")
             subprocess.run([CC, *cflags, "-c", "-o", obj, f"{SHIM_DIR}/{src}"], check=True)
+            if src == "emmc.c":
+                subprocess.run([CROSS + "objcopy", "--prefix-alloc-sections=.drv", obj], check=True)
             objs.append(obj)
         # Everything executable must live in the kernel __TEXT padding:
         # XNU's early pmap marks __PRELINK_TEXT (the old .drv region) non-
@@ -498,7 +538,7 @@ def build_shim(text_va, data_va):
         return out[0], out[1], out[2], syms
 
 
-def build(cmdline):
+def build(cmdline, emmc_root=False, emmc_var=False):
     m = open(KERNEL, "rb").read()
     dt_raw = open(DTREE, "rb").read()
     segs, entry = macho_segments(m)
@@ -506,9 +546,8 @@ def build(cmdline):
     assert start == 0x80001000, hex(start)
     kend = max(va + vs for va, vs, _, _ in segs)
 
-    dt = dt_fixup(dt_raw)
     dt_phys = align(kend, PAGE)
-    ba_phys = align(dt_phys + len(dt), PAGE)
+    ba_phys = align(dt_phys + len(dt_raw), PAGE)
     data_phys = ba_phys + PAGE
     data_va = data_phys  # identity
 
@@ -517,7 +556,9 @@ def build(cmdline):
         f"core shim overflow: {len(shim)} > {STUB_AREA[1]-STUB_AREA[0]}"
     assert DRV_AREA[0] + len(drv) <= DRV_AREA[1], \
         f"drv shim overflow: {DRV_AREA[0]+len(drv):#x} > {DRV_AREA[1]:#x}"
-    top = align(data_phys + len(shim_data), 0x4000)
+    rd_phys = align(data_phys + len(shim_data), PAGE)
+    dt = dt_fixup(dt_raw, (rd_phys, EMMC_ROOT_SIZE) if emmc_root else None)
+    top = align(rd_phys if emmc_root else data_phys + len(shim_data), 0x4000)
     assert top <= 0x84000000, hex(top)
 
     img = bytearray(top - start)
@@ -536,6 +577,11 @@ def build(cmdline):
     put(STUB_AREA[0], shim)
     put(data_phys, shim_data)
     put(DRV_AREA[0], drv)
+    if emmc_root:
+        put(syms["exy_emmc_lba"], struct.pack("<I", EMMC_SYSTEM_LBA))
+    if emmc_var:
+        put(syms["exy_var_lba"], struct.pack("<I", EMMC_USERDATA_LBA))
+        put(syms["exy_var_sectors"], struct.pack("<I", EMMC_VAR_SECTORS))
 
     # disable VXE personalities so the overwritten kext never loads
     info_lo = PRELINK_INFO_VA - start
@@ -650,6 +696,7 @@ def build(cmdline):
                 shim_core=STUB_AREA[0], shim_core_len=len(shim),
                 shim_drv=DRV_AREA[0], shim_drv_len=len(drv),
                 shim_data=data_phys, shim_data_len=len(shim_data),
+                rootdisk=rd_phys if emmc_root else 0,
                 mailbox=0, syms=syms)
     return bytes(img), info
 
@@ -660,8 +707,14 @@ def main():
     ap.add_argument("--meta", default=os.path.join(ROOT, "out/xnu_meta.json"))
     ap.add_argument("--args", default="-v cpus=1 debug=0x8 serial=3 "
                                         "cs_enforcement_disable=1 amfi_get_out_of_my_way=1")
+    ap.add_argument("--emmc-root", action="store_true",
+                    help=f"root md0 on GPT SYSTEM LBA {EMMC_SYSTEM_LBA} (adds rd=md0)")
+    ap.add_argument("--emmc-var", action="store_true",
+                    help=f"md1 /private/var on GPT userdata LBA {EMMC_USERDATA_LBA}")
     a = ap.parse_args()
-    img, info = build(a.args)
+    assert a.emmc_root or not a.emmc_var, "--emmc-var needs --emmc-root"
+    args = a.args + (" rd=md0" if a.emmc_root and "rd=" not in a.args else "")
+    img, info = build(args, a.emmc_root, a.emmc_var)
     os.makedirs(os.path.dirname(a.o), exist_ok=True)
     with open(a.o, "wb") as f:
         f.write(img)
@@ -670,7 +723,8 @@ def main():
     meta["syms"] = {k: info["syms"][k] for k in (
         "exy_putc", "exy_timer_init", "exy_aic_read", "exy_aic_write",
         "exy_set_decrementer", "exy_get_timebase", "exy_get_decrementer",
-        "exy_fiq", "exy_halt_restart")}
+        "exy_fiq", "exy_halt_restart", "exy_md_strategy",
+        "exy_emmc_lba", "exy_var_lba", "exy_var_sectors")}
     with open(a.meta, "w") as f:
         json.dump(meta, f, indent=1, default=str)
     print(f"flat image {len(img)} bytes start={info['start']:#x} top={info['top']:#x} "
