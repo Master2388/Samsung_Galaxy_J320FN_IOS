@@ -18,7 +18,7 @@ analysis and differences from those Qualcomm/Exynos ports.
 | **M1 on-panel diagnostic payload (`j3boot m1-diag`)** | **validated on SM-J320FN** (Run 2): MMU/caches, GICv2 timer IRQ at 100 Hz, GPTIMER timebase (20 ms → 20019 µs), watchdogs fed >55 s, DISPC takeover and moving heartbeat; colour-order fix built for Run 3 (see `docs/BRINGUP-LOG.md`) |
 | M1b cold DSI panel init (if bootloader hand-off is not enough) | planned |
 | M2 SPRD sdhost eMMC driver, partition/rootfs layout | **validated on SM-J320FN** (Runs 3–5): CID/CSD/EXT_CSD, 7456 MB eMMC, full 27-partition GPT map, 24 MHz SDR12, CMD18 multi-block reads, KERNEL header + ext4 SYSTEM superblock verified, CMD24 write + non-destructive CACHE save/restore PASS |
-| M3 patched iOS 9.3.5 iPhone4,1 kernelcache + SC9830 shim boots | **M3a done** (own IPSW decrypted locally; n94 kernelcache/DT/HFSX verified, `docs/M3A-FIRMWARE.md`); **M3b Run 8 diagnostics built, awaiting phone test**: XNU entry reached (yellow band), direct FB mapping + checkpoint bars + early shim console (`docs/M3B-XNU-SHIM.md`, `docs/BRINGUP-LOG.md`) |
+| M3 patched iOS 9.3.5 iPhone4,1 kernelcache + SC9830 shim boots | **M3a done** (`docs/M3A-FIRMWARE.md`); **M3b done (Run 24)**: XNU boots with console, timers/FIQ, IOKit kexts (corecrypto POST, AppleKeyStore, AIC, AppleS5L8940XIO, AppleFSCompression) and waits for HFS root media (`docs/M3B-XNU-SHIM.md`, `docs/BRINGUP-LOG.md`); **M3c next**: eMMC md0 rootfs + userspace helpers |
 | M4 framebuffer/HID/storage IOKit + launchd/backboardd/Lock Screen | planned |
 | M5 SpringBoard/Home Screen, Mali-400 MP2 GPU (Mesa Lima), daily drivers | planned |
 

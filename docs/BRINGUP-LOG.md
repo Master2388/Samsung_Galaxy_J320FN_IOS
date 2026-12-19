@@ -604,6 +604,24 @@ Notes recorded in `docs/XNU-PORTING-PLAN.md`:
 * Run 24 image `out/xnu-boot.img`: 8,534,032 bytes, sha256
   `0f8b271ef103bd866321bcdd462b16f1dadadec013141602e6aae6cd8d33a5b0`
   (flat adler 0xe835b353).
+* Run 24 result (VID_20261219_221402925~2.mp4): **M3b succeeds**.
+  - Console is clean now (no overlapping native XNU vc). Occasional
+    character interleaving is just concurrent kernel threads printing.
+  - Green heartbeat block at FB row 1268 moved through frames at
+    1 s..20 s (x 248→353→350→362→373→355→408→394), so GPTIMER0
+    FIQ/GIC and XNU timer ticks are alive.
+  - Full boot log seen: AMFI disabled, `Waiting on <dict ID="0">
+    ...IOProviderClass=IOMedia...Content=Apple_HFS...`, corecrypto FIPS
+    POST tests passed, AppleCredentialManager, AppleS5L8940XIO (chip A0),
+    AppleARMBacklight, AppleKeyStore starting (Aug 19 2016),
+    AppleInterruptController::start (version 0, 0xc0 ext ints, 4 IPIs),
+    AppleS5L8940XIO PIO/AXI Errors Enabled, IOSurfaceRoot memory
+    regions, AppleFSCompressionTypeZlib/Dataless loaded, L2TP domain
+    init/complete, PPTP domain init. Then kernel stays alive (heartbeat
+    moving) waiting for the HFS root device — exactly the expected M3b
+    end state because no root media/md0 exists yet.
+* M3c next: flash `fw/rootfs.hfsx` into SYSTEM and implement eMMC-backed
+  md0 (root) / md1 (/private/var) block device in the shim.
 
 ## 2026-12-19 — M3 target decision update: iPhone 4S (iPhone4,1 / n94ap)
 

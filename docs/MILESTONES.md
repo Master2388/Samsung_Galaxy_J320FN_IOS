@@ -96,17 +96,15 @@ Next in M2 / M3:
   `rootfs.hfsx` (2015 MiB HFSX v5, fits SYSTEM 2 GiB). Analysis and
   addresses are in `docs/M3A-FIRMWARE.md`; `"AppleKeyStore starting"` VA
   matches xnu-j3 (`0x80fb70a2`).
-* M3b next: port the m0xnu n94 patch/shim layout to SC9830 hardware and
-  build the trampoline/image within the 20 MiB KERNEL partition.
-* Port the m0xnu pattern: patch the `iPhone4,1` kernelcache at build time
-  and inject a SC9830 shim (timer via GPTIMER0/GIC-60, GICv2, CPU A7
-  fixes, platform expert, mmap/io, buffer cache backed by SPRD sdhost or
-  ramdisk for the first boot).
-* Fit compressed kernelcache + shim within the boot partition limit;
-  early shim output goes through the M1 framebuffer console (replace
-  UART/FIQ logging), crash/state survives in RAM log or on-screen HUD.
-* Done: XNU banner and IOKit boot log visible on the panel, AppleKeyStore
-  passed (where xnu-j3 stalled), root mount reaches launchd.
+* **M3b done (Run 24)**: patched iPhone4,1 9.3.5 kernelcache + SC9830
+  shim boots XNU on SM-J320FN: framebuffer console, GICv2/GPTIMER0 FIQ
+  timer ticks (moving heartbeat), watchdog feeding, corecrypto POST,
+  AppleKeyStore, AppleInterruptController, AppleS5L8940XIO and
+  AppleFSCompression kexts all run; kernel then waits for the
+  `IOMedia ... Apple_HFS` root device (not configured yet).
+* M3c next: SPRD eMMC-backed md0 (SYSTEM HFSX root, LBA 671744) and
+  md1 (userdata /private/var, LBA 4947968) block device in the shim,
+  plus iOS 9 userspace helpers (HorizonSetup style) to reach launchd.
 
 ## M4 — Platform drivers and userspace hand-off
 
