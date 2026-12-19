@@ -289,6 +289,29 @@ Notes recorded in `docs/XNU-PORTING-PLAN.md`:
   `out/xnu_flat.bin`.
 * Run 10 image `out/xnu-boot.img`: 8,534,032 bytes, sha256
   `d8757a64403fc936c36d89213c76bc38a02d089771fb82b8c2572f24c6c4afc6`.
+* Run 10 result (IMG_1098): the progress bar appears and had filled
+  roughly 40-45% of its width, with comp=8509944 matching the build.
+  So the loader/tinf is working, not hung — it is just extremely slow
+  with both I-cache and D-cache off (every instruction fetch and data
+  access goes to DRAM). The bar stops/moves imperceptibly over a few
+  seconds, hence "stuck for a long time".
+
+## 2026-12-19 — Run 11 loader: I-cache-only identity MMU map
+
+* Reused `src/cpu.c` identity-map code in the loader and added
+  `cpu_mmu_init_icache_only()`: fills the 16 KiB L1 table (DRAM cached
+  attributes for 0x80000000..0xe0000000, device for peripherals below
+  0x80000000, non-cacheable for FB/ION 0x9c000000..0xa0000000), sets
+  TTBR0/TTBCR/DACR, enables SCTLR.M + SCTLR.I only, leaving D-cache off
+  (SCTLR.C=0). Instruction fetch loops run from the I-cache while all
+  data writes stay uncached/direct, so no D-cache clean is needed before
+  `loader_jump()` turns MMU/caches off and enters XNU.
+* Loader sources now include `src/cpu.c` (l1_table in .bss at
+  0x93014000; loader binary unchanged at 16,408 bytes; bss zeroed by
+  loader start.S before use).
+* Host tinf test still matches `out/xnu_flat.bin`; boot.img remains the
+  same size (8,534,032 bytes). New sha256
+  `9f51ebcd5bbe35883d8cc3dc5824e718b70f190e9e65db49b439a93be4f4e0e3`.
 
 ## 2026-12-19 — M3 target decision update: iPhone 4S (iPhone4,1 / n94ap)
 

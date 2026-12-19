@@ -5,6 +5,7 @@
 
 void cpu_install_vectors(void *table);
 void cpu_mmu_init(void);
+void cpu_mmu_init_icache_only(void);
 void cpu_disable_caches(void);
 
 uint32_t cpu_midr(void);

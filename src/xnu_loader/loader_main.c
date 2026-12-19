@@ -11,6 +11,7 @@
 #include <stdint.h>
 #include "loader_params.h"
 #include "soc.h"
+#include "cpu.h"
 #include "console/fbcon.h"
 #include "drivers/clocks.h"
 #include "drivers/dispc.h"
@@ -88,6 +89,11 @@ static uint32_t adler32_mem(const uint8_t *p, uint32_t len)
 void loader_main(const uint8_t *comp_src, uint32_t comp_len)
 {
     char buf[128];
+
+    /* Identity-map + I-cache only: the uncached tinf loop is otherwise far
+     * too slow on the A7.  D-cache stays off so data writes (staging image,
+     * framebuffer) need no cleanup before loader_jump(). */
+    cpu_mmu_init_icache_only();
 
     clocks_init();
     timer_init();

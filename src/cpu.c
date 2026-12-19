@@ -40,7 +40,7 @@ void cpu_disable_caches(void)
     isb();
 }
 
-void cpu_mmu_init(void)
+static void cpu_mmu_build_tables(void)
 {
     for (uint32_t i = 0; i < 4096u; i++) {
         uint32_t pa = i << 20;
@@ -81,6 +81,11 @@ void cpu_mmu_init(void)
     __asm__ volatile("mcr p15, 0, %0, c7, c5, 0" :: "r"(0u) : "memory");
     dsb();
     isb();
+}
+
+void cpu_mmu_init(void)
+{
+    cpu_mmu_build_tables();
 
     /* Enable MMU, D-cache and I-cache (SCTLR.M | C | I) and high vectors
      * (SCTLR.V), with VBAR pointing at the alias as well. */
@@ -88,6 +93,24 @@ void cpu_mmu_init(void)
     __asm__ volatile("mrc p15, 0, %0, c1, c0, 0" : "=r"(sctlr));
     sctlr &= ~(1u << 1); /* A: disable strict alignment faults */
     sctlr |= (1u << 0) | (1u << 2) | (1u << 12) | (1u << 13);
+    __asm__ volatile("mcr p15, 0, %0, c1, c0, 0" :: "r"(sctlr) : "memory");
+    __asm__ volatile("mcr p15, 0, %0, c12, c0, 0" :: "r"(0xffff0000u) : "memory");
+    dsb();
+    isb();
+}
+
+/* Identity MMU map with only the instruction cache enabled (SCTLR.M | I).
+ * Used by the XNU loader: speeds up the tinf decode loop dramatically while
+ * keeping all data writes uncached, so there is no D-cache to clean before
+ * handing over to XNU. */
+void cpu_mmu_init_icache_only(void)
+{
+    cpu_mmu_build_tables();
+
+    uint32_t sctlr;
+    __asm__ volatile("mrc p15, 0, %0, c1, c0, 0" : "=r"(sctlr));
+    sctlr &= ~((1u << 1) | (1u << 2)); /* A off, D-cache off */
+    sctlr |= (1u << 0) | (1u << 12) | (1u << 13); /* M | I | V */
     __asm__ volatile("mcr p15, 0, %0, c1, c0, 0" :: "r"(sctlr) : "memory");
     __asm__ volatile("mcr p15, 0, %0, c12, c0, 0" :: "r"(0xffff0000u) : "memory");
     dsb();

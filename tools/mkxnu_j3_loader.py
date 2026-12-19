@@ -55,6 +55,7 @@ def build_loader(flat: bytes, meta: dict, outdir: str, adler: int) -> str:
         "src/xnu_loader/start.S",
         "src/xnu_loader/loader_main.c",
         "src/xnu_loader/tinflate.c",
+        "src/cpu.c",
         "src/lib/string.c", "src/lib/printf.c",
         "src/console/fbcon.c", "src/console/font8x8.c",
         "src/drivers/clocks.c", "src/drivers/timer.c",

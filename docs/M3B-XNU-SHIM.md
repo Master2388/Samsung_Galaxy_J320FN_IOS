@@ -191,6 +191,14 @@ restoring registers, and `_start` has its own stage bars:
 * y=840 white: MMU + caches enabled (0x800c741c)
 * y=1022 green: entering arm_init (0x800c7480)
 
+### Run 11 loader I-cache
+
+Run 10's progress bar reached ~45% then crawled, proving tinf works but
+uncached execution is very slow. Run 11 enables an identity MMU map with
+I-cache only (`cpu_mmu_init_icache_only`, SCTLR.M|I, D-cache off) so the
+inflation loop is fetched from I-cache and data writes remain direct to
+DRAM (no D-cache cleanup needed before `loader_jump`).
+
 ### Run 10 loader progress
 
 The loader now draws a gray/green progress bar at the bottom of the
