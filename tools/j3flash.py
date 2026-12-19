@@ -27,15 +27,21 @@ def adb_cmd(args, stdin=None):
     return subprocess.run(["adb"] + args, stdin=stdin)
 
 
-def readback(partition: str, lba: int, length: int) -> bytes:
+def readback(partition: str, byte_offset: int, length: int) -> bytes:
+    """Read length bytes at byte_offset from the partition (aligned to 4 KiB)."""
+    if byte_offset % 4096 != 0:
+        raise ValueError("readback offset must be 4 KiB aligned")
+    first_lba = j3ptable.part_range(partition)[0]
+    device_off = first_lba * j3ptable.SECTOR_SIZE + byte_offset
+    if device_off % 4096 != 0:
+        raise ValueError("partition offset is not 4 KiB aligned")
     blocks = (length + 4095) // 4096
     dev = f"{BYNAME}{partition}"
-    # skip is in 4096-byte blocks for dd bs=4096; count in blocks.
-    cmd = (f"dd if={dev} bs=4096 skip={lba * 8} count={blocks} "
+    cmd = (f"dd if={dev} bs=4096 skip={device_off // 4096} count={blocks} "
            f"2>/dev/null")
     res = subprocess.run(["adb", "exec-out", cmd], stdout=subprocess.PIPE,
                          check=True)
-    return res.stdout[:length]
+    return res.stdout
 
 
 def flash(partition: str, image_path: str, skip_verify=False) -> int:
@@ -63,20 +69,23 @@ def flash(partition: str, image_path: str, skip_verify=False) -> int:
         return 1
 
     if not skip_verify:
-        first_lba = j3ptable.part_range(partition)[0]
-        # read back up to 64 KiB from start and end of the written image
-        n = min(65536, size)
+        # Read back up to 64 KiB from start and end of the written image.
+        # dd works in 4 KiB blocks, so both windows start on 4 KiB boundaries;
+        # the image size need not be 512/4096 aligned (boot.img has a 16-byte
+        # SEANDROIDENFORCE footer).
         with open(image_path, "rb") as f:
-            head = f.read(n)
-            f.seek(size - n)
-            tail = f.read(n)
-        back_head = readback(partition, first_lba, n)
-        back_tail = readback(partition, first_lba + (size - n) // 512, n)
-        if back_head != head or back_tail != tail:
+            image = f.read()
+        n = min(65536, size)
+        head = image[:n]
+        tail_start = ((size - n) // 4096) * 4096 if size > n else 0
+        tail_len = size - tail_start
+        back_head = readback(partition, 0, n)[:n]
+        back_tail = readback(partition, tail_start, tail_len)[:tail_len]
+        if back_head != head or back_tail != image[tail_start:size]:
             print("VERIFY FAILED: readback differs from image",
                   file=sys.stderr)
             return 2
-        print(f"verified {n} bytes at head and tail "
+        print(f"verified {n} bytes at head and {tail_len} bytes at tail "
               f"(sha256 {hashlib.sha256(head).hexdigest()[:16]}...)")
     print("done")
     return 0
