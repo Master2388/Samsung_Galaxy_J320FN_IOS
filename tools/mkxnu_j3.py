@@ -248,36 +248,10 @@ def boot_args(top, dt_phys, dt_len, cmdline):
 # Each site is an existing Thumb BL; it is redirected to a stub that paints
 # the bar, then calls the original target and returns with its result.
 # (label, site, color, row, post_return_color_or_None, post_row)
-CHECKPOINTS = [
-    ("cp_arm_init",   0x800be856, 0xff0080ff, 1038, None, 0),
-    ("cp_pe_init",    0x800bea9c, 0xff00ffff, 1054, None, 0),
-    ("cp_pe_8134",    0x803883a6, 0xffff00ff, 1070, 0xff008000, 1086),
-    ("cp_pe_lookup1", 0x803884c8, 0xffff8000, 1102, None, 0),
-    ("cp_pe_lookup2", 0x803885ee, 0xffffffff, 1118, None, 0),
-    ("cp_pe_map1",    0x803887a8, 0xff8000ff, 1134, None, 0),
-    ("cp_pe_lookup3", 0x803887dc, 0xffff0000, 1150, None, 0),
-    ("cp_pe_map2",    0x80388848, 0xff00ff80, 1166, None, 0),
-    ("cp_8134_lookup", 0x80388168, 0xff4080ff, 1182, None, 0),
-]
+CHECKPOINTS = []
 
 # ARM _start checkpoints: (label, site, original_instruction_word, next, color, row)
-ENTRY_CHECKPOINTS = [
-    ("ep_ptr",    0x800c70d8, 0xf10c00c0, 0x800c70dc, 0xffff0000, 700),
-    ("ep_pt",     0x800c7208, 0xe3a06002, 0x800c720c, 0xffff8000, 720),
-    ("ep_sec",    0x800c72b8, 0xe3a054ff, 0x800c72bc, 0xffffff00, 740),
-    ("ep_hi",     0x800c7340, 0xe3a0b000, 0x800c7344, 0xff00ff00, 760),
-    ("ep_cache",  0x800c7360, 0xe3a0b000, 0x800c7364, 0xff00ffff, 780),
-    ("ep_cpacr",  0x800c7394, 0xf57ff06f, 0x800c7398, 0xff0080ff, 800),
-    ("ep_c15",    0x800c73b8, 0xe10fb000, 0x800c73bc, 0xffff00ff, 820),
-    ("ep_msr",    0x800c73c4, 0xe3a0b000, 0x800c73c8, 0xff00ff00, 360),
-    ("ep_tlbi",   0x800c73d0, 0xe3a0b001, 0x800c73d4, 0xff00ffff, 380),
-    ("ep_dacr",   0x800c73d8, 0xee03bf10, 0x800c73dc, 0xffff8000, 400),
-    ("ep_prrr",   0x800c73e4, 0xee0abf12, 0x800c73e8, 0xffff00ff, 420),
-    ("ep_nmrr",   0x800c73f0, 0xee0abf32, 0x800c73f4, 0xff00ff80, 440),
-    ("ep_sctlr_rd", 0x800c73fc, 0xe3a07203, 0x800c7400, 0xff8000ff, 460),
-    ("ep_sctlr_wr", 0x800c740c, 0xe18bb007, 0x800c7410, 0xffffffff, 480),
-    ("ep_mmu",    0x800c741c, 0xee112f50, 0x800c7420, 0xffffffff, 840),
-]
+ENTRY_CHECKPOINTS = []
 
 
 def build_stubs(resolved):
@@ -337,6 +311,32 @@ def build_stubs(resolved):
         "        movt    r2, #0x9ff0           @ persistent RAM log 0x9ff00000",
         "        orr     r2, r2, r7",
         "        movw    r5, #0x27fc",
+        "        add     r4, r4, r5",
+        "        str     r2, [r4]",
+        "        sub     r4, r4, r5",
+        "        @ identity-map peripheral 1 MiB sections (uncached, XN=0)",
+        "        movw    r2, #0",
+        "        movt    r2, #0x1200           @ GICD/GICC 0x12001000/0x12002000",
+        "        orr     r2, r2, r7",
+        "        movw    r5, #0x480",
+        "        add     r5, r4, r5",
+        "        str     r2, [r5]",
+        "        movw    r2, #0",
+        "        movt    r2, #0x4000           @ GPTIMER0/ADI 0x4005xxxx/0x4003xxxx",
+        "        orr     r2, r2, r7",
+        "        movw    r5, #0x1000",
+        "        add     r5, r4, r5",
+        "        str     r2, [r5]",
+        "        movw    r2, #0",
+        "        movt    r2, #0x4020           @ AP watchdog 0x40290000",
+        "        orr     r2, r2, r7",
+        "        movw    r5, #0x1008",
+        "        add     r5, r4, r5",
+        "        str     r2, [r5]",
+        "        movw    r2, #0",
+        "        movt    r2, #0x4030           @ CA7 watchdog 0x40310000",
+        "        orr     r2, r2, r7",
+        "        movw    r5, #0x100c",
         "        add     r5, r4, r5",
         "        str     r2, [r5]",
         "        b       0x800c72b8",

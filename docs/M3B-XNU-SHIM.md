@@ -265,6 +265,15 @@ non-executable. Run 19 links the whole shim (core + fb/font + hw) into
 the kernel __TEXT padding at 0x800c5110 (3470 bytes), makes the RAM log
 a power-of-two 128 KiB ring (no libgcc helper left in .drv).
 
+### Run 20: identity-mapped peripherals instead of ml_io_map
+
+Run 19 decoded vec=4 data abort, DFSR=0x80f (write permission fault),
+FAR=0xC9C0D000 = `ml_io_map(GICD_PA)` return value, faulting on the
+first GICD write. Run 20 adds uncached identity 1 MiB section mappings
+for GIC (0x12000000), GPTIMER0/ADI (0x40000000), AP WDT (0x40200000)
+and CA7 WDT (0x40300000) in the entry table and uses those physical
+addresses directly in the shim.
+
 ### Run 10 loader progress
 
 The loader now draws a gray/green progress bar at the bottom of the

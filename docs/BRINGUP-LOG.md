@@ -492,6 +492,29 @@ Notes recorded in `docs/XNU-PORTING-PLAN.md`:
 * Run 19 image `out/xnu-boot.img`: 8,534,032 bytes, sha256
   `a04d9e44ed6474a2d4f67e5479c2a77283a02f97614402d501c4a483de42ad46`
   (flat adler 0x9d524ec1).
+* Run 19 result (IMG_1109) decoded:
+  - red vector bar => vec=4 (data abort)
+  - word0 = 0x4000080F => DFSR=0x80F (permission fault, WnR=1 write)
+  - word1 = 0xC9C0D000 (FAR) = the VA returned by `ml_io_map(GICD_PA,
+    0x1000)`; the first GICD register write at offset 0 faulted. So
+    exy_timer_init ran in core (and fbcon messages must have been drawn
+    before the fault), but `ml_io_map`'s early map returned a
+    non-writable page on this early pmap state.
+
+## 2026-12-19 — Run 20: identity-map peripherals, bypass ml_io_map in shim
+
+* Entry `fb_map` stub now also inserts uncached identity section
+  mappings (same r6|0x0c attrs) for peripheral 1 MiB regions:
+  - 0x12000000 (GICD 0x12001000, GICC 0x12002000)
+  - 0x40000000 (GPTIMER0 0x40050000, ADI 0x40030000/0x40038000)
+  - 0x40200000 (AP watchdog 0x40290000)
+  - 0x40300000 (CA7 watchdog 0x40310000)
+* `shim_hw.c` exy_timer_init uses these physical identity addresses
+  directly instead of `ml_io_map`. Removed the now-unneeded entry/call
+  checkpoint patches (frees HDR_AREA; exception decoder remains).
+* Run 20 image `out/xnu-boot.img`: 8,534,032 bytes, sha256
+  `7bf503ae7d52e37dc8f26cb3aa491cd26784b89899c767fcebba4b66d0ad03b0`
+  (flat adler 0x94ed469a).
 
 ## 2026-12-19 — M3 target decision update: iPhone 4S (iPhone4,1 / n94ap)
 

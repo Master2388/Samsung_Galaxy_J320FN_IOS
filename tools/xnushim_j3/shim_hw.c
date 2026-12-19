@@ -354,16 +354,20 @@ uintptr_t exy_timer_init(uintptr_t aic_unused)
     }
 
     fb_puts("\n[j3xnu] exy_timer_init entered\n");
-    gicd = ml_io_map(GICD_PA, 0x1000);
+    /* The entry stub identity-maps these 1 MiB peripheral sections
+     * uncached in the kernel L1 table; avoid ml_io_map here (its early
+     * map returned a non-writable VA 0xC9C0D000 and took a write
+     * permission fault in Run 19). */
+    gicd = GICD_PA;
     fb_puts(" gicd="); fb_puthex((uint32_t)gicd); fb_puts("\n");
-    gicc = ml_io_map(GICC_PA, 0x1000);
+    gicc = GICC_PA;
     fb_puts(" gicc="); fb_puthex((uint32_t)gicc); fb_puts("\n");
-    gpt0 = ml_io_map(GPTIMER0_PA, 0x1000);
+    gpt0 = GPTIMER0_PA;
     fb_puts(" gpt0="); fb_puthex((uint32_t)gpt0); fb_puts("\n");
-    wdt_ap = ml_io_map(WDT_AP_PA, 0x1000);
-    wdt_ca7 = ml_io_map(WDT_CA7_PA, 0x1000);
-    adi_ctl = ml_io_map(ADI_CTL_PA, 0x1000);
-    adi_slave = ml_io_map(ADISLAVE_PA, 0x1000);
+    wdt_ap = WDT_AP_PA;
+    wdt_ca7 = WDT_CA7_PA;
+    adi_ctl = ADI_CTL_PA;
+    adi_slave = ADISLAVE_PA;
     fb_puts(" watchdog+adi mapped\n");
 
     /* timer1: free-running 32.768 kHz timebase (loader may have started it) */
