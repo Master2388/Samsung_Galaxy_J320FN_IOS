@@ -726,3 +726,12 @@ display/UI shim. Expected local file:
   `vl=<exy_var_lba>` + fallback marker `F` to the entry log.
 * Run 30 image `out/xnu-boot.img`: sha256
   `a79a3e3fba7a36d197e6e6f495b023b08f89bd3f925c5e8a666812002f3db0cf`.
+
+* Run 30 result (IMG_0018.HEIC): all 10 md1 HFS metadata reads succeeded
+  (`S0..S9`, `vl=0x4b8000`, each `md1 R ... LMKTO`; S9 is the 32 KiB
+  allocation-bitmap read at LBA+8). Console stops after S9. Added
+  post-transfer markers `U` (mutex unlocked), `B` (buf_unmap done),
+  `S`/`D` (resid/biodone) for Run 31 to locate whether it stops inside
+  strategy completion or later in HFS mount/scan.
+* Run 31 image `out/xnu-boot.img`: sha256
+  `8082a052e7306f585f1d73b8b2b53b4c1f05734397192be3cdce106c6ee2a6c8`.

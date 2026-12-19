@@ -760,6 +760,7 @@ void exy_md_strategy(buf_t bp)
     int write = !(buf_flags(bp) & B_READ);
     void *va = 0;
     int map_err = 0;
+    int dbg_show = 0;
 
     if (write && minor == 0)
         err = 30;  /* EROFS */
@@ -772,6 +773,7 @@ void exy_md_strategy(buf_t bp)
         static uint32_t io_seq, md1_io_seq;
         uint32_t iseq = (minor == 1) ? md1_io_seq++ : io_seq++;
         int dbg = (minor == 1 && iseq < 40u) || (minor == 0 && iseq < 6u);
+        dbg_show = dbg;
         if (dbg) {
             puts_("\n[j3xnu] md");
             putdec_(minor);
@@ -812,8 +814,10 @@ void exy_md_strategy(buf_t bp)
             if (dbg) { emmc_putc('T'); emmc_putc(err ? 'E' : 'O'); }
             if (mtx)
                 shim_lck_mtx_unlock(mtx);
+            if (dbg) emmc_putc('U');
         }
         buf_unmap(bp);
+        if (dbg) emmc_putc('B');
 
         if (err) {
             log_err("md I/O error lba=", lba);
@@ -834,6 +838,8 @@ void exy_md_strategy(buf_t bp)
 
     if (err)
         buf_seterror(bp, err);
+    if (dbg_show) emmc_putc('S');
     buf_setresid(bp, err ? count : 0);
+    if (dbg_show) emmc_putc('D');
     buf_biodone(bp);
 }
