@@ -391,6 +391,22 @@ Notes recorded in `docs/XNU-PORTING-PLAN.md`:
   It then loops forever so the panel stays readable.
 * Run 14 image `out/xnu-boot.img`: 8,534,032 bytes, sha256
   `a15f7c46bf7a44dd7024501e5d0807564ee75d1e7fddb6c5f23c0cf168187017`.
+* Run 14 result (IMG_1103): adler=e79593f8 confirms the new image ran,
+  but the panel still showed only the old bars (no decoded screen).
+  Found a bug in our new handler: it disabled the MMU while executing at
+  the high-vector alias 0xffff0000; after clearing SCTLR.M the PC
+  fetch moved to physical 0xffff0xxx (not DRAM), hanging before drawing.
+  So we still don't know whether the handler was entered.
+
+## 2026-12-19 — Run 15: handler keeps MMU on, draws via mapped FB VA
+
+* `exc_handler.S` no longer disables MMU/caches; it stays at the
+  high-vector alias and draws through the uncached FB VA 0x9eb74000
+  mapped by the entry patch (disabling MMU at 0xffff0000 cannot work
+  without first branching to a physical alias).
+* Run 15 image `out/xnu-boot.img`: 8,534,032 bytes, sha256
+  `7c81a35e149a597e41cacbf63fe917c72c5ef5f1e17048009d1474aef2815ffe`
+  (flat adler 0xde2786e4).
 
 ## 2026-12-19 — M3 target decision update: iPhone 4S (iPhone4,1 / n94ap)
 

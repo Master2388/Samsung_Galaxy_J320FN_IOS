@@ -63,14 +63,11 @@ got:
         orr     r8, r8, r2              @ word0 = vec<<28 | status
         mov     r9, r3                  @ word1 = FAR / LR
 
-        @ Disable MMU, D-cache, I-cache for physical access
-        mrc     p15, 0, r4, c1, c0, 0
-        bic     r4, r4, #0x1000
-        bic     r4, r4, #0x4
-        bic     r4, r4, #0x1
-        mcr     p15, 0, r4, c1, c0, 0
-        dsb
-        isb
+        @ Keep the MMU/caches as-is: we run at the high-vector alias
+        @ 0xffff0000 and the framebuffer section is mapped uncached at
+        @ VA=PA 0x9eb00000 by the entry MMU patch, so draw via VA without
+        @ disabling translation (disabling MMU here would make PC fetch
+        @ from physical 0xffff0xxx and hang).
 
         @ Clear framebuffer to black
         ldr     r0, =0x9eb74000

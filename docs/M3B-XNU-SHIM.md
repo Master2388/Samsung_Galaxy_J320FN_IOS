@@ -226,7 +226,10 @@ enables MMU/caches or the following translated fetch. `exc_handler.S` is
 installed at 0x81273000 (high-vector page) to catch any undef/prefetch/
 data abort: it clears the panel, draws a red vector bar at y=40+vec*12,
 green bit blocks for (vec<<28)|status at y=300 and cyan bit blocks for
-FAR/LR at y=340 (bit0 left, 20 px pitch).
+FAR/LR at y=340 (bit0 left, 20 px pitch). Run 15 keeps MMU enabled in
+the handler (Run 14 disabled it while running at 0xffff0000, hanging on
+the next physical fetch at 0xffff0xxx) and draws through the uncached
+FB VA 0x9eb74000.
 
 ### Run 10 loader progress
 
