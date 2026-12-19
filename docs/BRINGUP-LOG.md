@@ -742,4 +742,4 @@ display/UI shim. Expected local file:
   first four bitmap words read for the 32 KiB md1 transfer (expected
   `0xffffffff,0xffffffff,0xffffffff,0xffffffff` from out/var.img).
 * Run 32 image `out/xnu-boot.img`: sha256
-  `fb3f7f424f159302e1ef1884c2f2a83a505ae432132b1f31e4db780c7fdc53f6`.
+  `afed56f181360d4dbab47fca22d9d454933449b946d0344f67850b4d6756eaa9`.
