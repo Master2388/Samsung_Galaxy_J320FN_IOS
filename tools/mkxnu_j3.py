@@ -172,6 +172,22 @@ def thumb_bl(site, target):
     return 0xF000 | (s << 10) | ((off >> 12) & 0x3FF), 0xD000 | (j1 << 13) | (j2 << 11) | ((off >> 1) & 0x7FF)
 
 
+def thumb_bl_target(site, h1, h2):
+    """Decode a Thumb BL immediate (returns target|1)."""
+    if (h1 & 0xF800) != 0xF000 or (h2 & 0xD000) != 0xD000 or not (h2 & 0x1000):
+        return None
+    s = (h1 >> 10) & 1
+    hi = h1 & 0x3FF
+    j1 = (h2 >> 13) & 1
+    j2 = (h2 >> 11) & 1
+    lo = h2 & 0x7FF
+    i1 = (~(j1 ^ s)) & 1
+    i2 = (~(j2 ^ s)) & 1
+    off = (s << 24) | (i1 << 23) | (i2 << 22) | (hi << 12) | (lo << 1)
+    off -= (s << 25)
+    return (site + 4 + off) | 1
+
+
 def dt_fixup(dt):
     dt = bytearray(dt)
 
@@ -228,19 +244,120 @@ def boot_args(top, dt_phys, dt_len, cmdline):
     return ba
 
 
-def build_entry_mark():
-    """Small ARM checkpoint stub at HDR_AREA, jumped to from XNU entry."""
-    y, rows = 1000, 16
-    offset = y * FB_W * 4
-    words = FB_W * rows
-    tpl = open(os.path.join(SHIM_DIR, "entry_mark.S.in")).read()
-    src = tpl.replace("__MARK_OFFSET__", f"0x{offset:x}") \
-             .replace("__MARK_WORDS__", f"0x{words:x}")
+# Bring-up checkpoints (painted as bars on the panel at row y, 8 px high).
+# Each site is an existing Thumb BL; it is redirected to a stub that paints
+# the bar, then calls the original target and returns with its result.
+# (label, site, color, row, post_return_color_or_None, post_row)
+CHECKPOINTS = [
+    ("cp_arm_init",   0x800be856, 0xff0080ff, 1038, None, 0),
+    ("cp_pe_init",    0x800bea9c, 0xff00ffff, 1054, None, 0),
+    ("cp_pe_8134",    0x803883a6, 0xffff00ff, 1070, 0xff008000, 1086),
+    ("cp_pe_lookup1", 0x803884c8, 0xffff8000, 1102, None, 0),
+    ("cp_pe_lookup2", 0x803885ee, 0xffffffff, 1118, None, 0),
+    ("cp_pe_map1",    0x803887a8, 0xff8000ff, 1134, None, 0),
+    ("cp_pe_lookup3", 0x803887dc, 0xffff0000, 1150, None, 0),
+    ("cp_pe_map2",    0x80388848, 0xff00ff80, 1166, None, 0),
+    ("cp_8134_lookup", 0x80388168, 0xff4080ff, 1182, None, 0),
+]
+
+
+def build_stubs(resolved):
+    """Assemble entry/MMU/checkpoint stubs into HDR_AREA.
+
+    resolved: list of (label, site, original_target_thumb, color, row,
+    post_color, post_row).  Returns (code, {label: address}).
+    """
+    def bar_arm(row, color, lbl):
+        addr = FB_PA + row * FB_W * 4
+        return (f"        ldr     r2, ={addr:#x}\n"
+                f"        ldr     r3, ={color:#x}\n"
+                f"        ldr     r4, ={FB_W * 8}\n"
+                f"{lbl}:      str     r3, [r2], #4\n"
+                f"        subs    r4, r4, #1\n"
+                f"        bne     {lbl}\n")
+
+    L = [
+        ".syntax unified",
+        ".arch armv7-a",
+        ".arm",
+        ".global entry_mark",
+        "entry_mark:",
+        "        push    {r0-r4, lr}",
+        "        mov     r1, #0",
+        bar_arm(1000, 0xffffff00, "Lem"),
+        "        pop     {r0-r4, lr}",
+        "        ldr     pc, =0x800c70cc",
+        "        .ltorg",
+        "",
+        ".global fb_map",
+        "fb_map:",
+        "        movw    r2, #0",
+        "        movt    r2, #0x9eb0",
+        "        orr     r2, r2, r6",
+        "        movw    r5, #0x27ac",
+        "        add     r5, r4, r5",
+        "        str     r2, [r5]",
+        "        b       0x800c72b8",
+        "",
+        ".global entry_done",
+        "entry_done:",
+        "        push    {r0-r4, lr}",
+        bar_arm(1022, 0xff00ff00, "Led"),
+        "        pop     {r0-r4, lr}",
+        "        bx      lr",
+        "        .ltorg",
+        "",
+        ".thumb",
+        ".balign 2",
+    ]
+    for name, site, orig, color, row, pcolor, prow in resolved:
+        lbl = "L" + name
+        addr = FB_PA + row * FB_W * 4
+        L += [
+            ".thumb_func",
+            f".global {name}",
+            f"{name}:",
+            "        push    {r4, lr}",
+            "        push    {r0-r3}",
+            f"        ldr     r0, ={addr:#x}",
+            f"        ldr     r1, ={color:#x}",
+            f"        ldr     r2, ={FB_W * 8}",
+            f"{lbl}:      str     r1, [r0]",
+            "        adds    r0, r0, #4",
+            "        subs    r2, r2, #1",
+            f"        bne     {lbl}",
+            "        pop     {r0-r3}",
+            f"        ldr     r4, ={orig:#x}",
+            "        blx     r4",
+        ]
+        if pcolor is not None:
+            paddr = FB_PA + prow * FB_W * 4
+            plbl = lbl + "p"
+            L += [
+                "        push    {r0-r3}",
+                f"        ldr     r0, ={paddr:#x}",
+                f"        ldr     r1, ={pcolor:#x}",
+                f"        ldr     r2, ={FB_W * 8}",
+                f"{plbl}:      str     r1, [r0]",
+                "        adds    r0, r0, #4",
+                "        subs    r2, r2, #1",
+                f"        bne     {plbl}",
+                "        pop     {r0-r3}",
+            ]
+        L += [
+            "        ldr.w   r12, [sp, #4]",
+            "        ldr     r4, [sp, #0]",
+            "        add     sp, sp, #8",
+            "        bx      r12",
+            "        .ltorg",
+            "",
+        ]
+    src = "\n".join(L) + "\n"
     with tempfile.TemporaryDirectory() as d:
-        s = os.path.join(d, "mark.S")
-        o = os.path.join(d, "mark.o")
-        e = os.path.join(d, "mark.elf")
-        b = os.path.join(d, "mark.bin")
+        s = os.path.join(d, "stubs.S")
+        o = os.path.join(d, "stubs.o")
+        e = os.path.join(d, "stubs.elf")
+        b = os.path.join(d, "stubs.bin")
         open(s, "w").write(src)
         subprocess.run([CC, "-mcpu=cortex-a7", "-marm", "-ffreestanding",
                         "-nostdlib", "-c", s, "-o", o], check=True)
@@ -249,8 +366,15 @@ def build_entry_mark():
                         "-o", e, o], check=True)
         subprocess.run([OBJCOPY, "-O", "binary", e, b], check=True)
         code = open(b, "rb").read()
-    assert len(code) <= HDR_AREA[1] - HDR_AREA[0], "entry stub overflow"
-    return code
+        st = subprocess.run([READELF, "-sW", e], capture_output=True, text=True, check=True).stdout
+        syms = {}
+        for line in st.splitlines():
+            f = line.split()
+            if len(f) == 8 and f[0].endswith(":") and f[0][:-1].isdigit() and f[6] != "UND":
+                syms[f[7]] = int(f[1], 16)
+    assert len(code) <= HDR_AREA[1] - HDR_AREA[0], \
+        f"checkpoint stubs overflow HDR_AREA: {len(code)} > {HDR_AREA[1]-HDR_AREA[0]}"
+    return code, syms
 
 
 def build_shim(text_va, data_va):
@@ -357,14 +481,45 @@ def build(cmdline):
         o = va - start
         assert struct.unpack_from("<I", img, o)[0] == orig, f"VT {va:#x} ({sym}) mismatch"
         struct.pack_into("<I", img, o, syms[sym])
-    # Entry checkpoint: patch XNU entry's first instruction ("mov r1,#0")
-    # to branch to a stub that paints a yellow band and resumes at entry+4.
-    mark = build_entry_mark()
-    put(HDR_AREA[0], mark)
+    # Resolve original Thumb BL targets of the checkpoint sites from the
+    # untouched kernel bytes, then assemble all entry/MMU/checkpoint stubs.
+    resolved = []
+    for name, site, color, row, pcolor, prow in CHECKPOINTS:
+        so = site - start
+        h1, h2 = struct.unpack_from("<HH", img, so)
+        orig = thumb_bl_target(site, h1, h2)
+        assert orig is not None, f"{name}: {site:#x} is not a Thumb BL ({h1:04x} {h2:04x})"
+        resolved.append((name, site, orig, color, row, pcolor, prow))
+    stubs, ssyms = build_stubs(resolved)
+    put(HDR_AREA[0], stubs)
+
+    # Entry checkpoint: first ARM instruction of XNU entry -> paint yellow.
     o = entry - start
     assert img[o:o + 4] == bytes.fromhex("0010a0e3"), \
         f"unexpected entry bytes {img[o:o+4].hex()}"
-    struct.pack_into("<I", img, o, arm_b(entry, HDR_AREA[0]))
+    struct.pack_into("<I", img, o, arm_b(entry, ssyms["entry_mark"] & ~1))
+
+    # Map the DISPC framebuffer 1 MiB at VA=PA 0x9eb00000 during XNU's
+    # early MMU table build (slot r4 + 0x9eb*4, attrs r6 = kernel attrs,
+    # strongly ordered/uncached) so the shim can attach its console
+    # without ml_io_map and before XNU VM setup.
+    o = 0x800c7270 - start
+    assert img[o:o + 4] == struct.pack("<I", 0xea000010), \
+        f"unexpected MMU-loop branch bytes {img[o:o+4].hex()}"
+    struct.pack_into("<I", img, o, arm_b(0x800c7270, ssyms["fb_map"] & ~1))
+
+    # Entry-done checkpoint: replace the final "bx lr" of _start (jump to
+    # arm_init) with a branch that paints a green bar and then bx lr.
+    o = 0x800c7480 - start
+    assert img[o:o + 4] == struct.pack("<I", 0xe12fff1e), \
+        f"unexpected entry bx lr bytes {img[o:o+4].hex()}"
+    struct.pack_into("<I", img, o, arm_b(0x800c7480, ssyms["entry_done"] & ~1))
+
+    # Redirect selected early calls through checkpoint stubs.
+    for name, site, orig, color, row, pcolor, prow in resolved:
+        o = site - start
+        tgt = (ssyms[name] & ~1) | 1
+        img[o:o + 4] = struct.pack("<HH", *thumb_bl(site, tgt))
 
     put(dt_phys, dt)
     put(ba_phys, boot_args(top, dt_phys, len(dt), cmdline))

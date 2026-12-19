@@ -271,33 +271,48 @@ void exy_irq(void *target, void *refcon, void *nub, int source)
     }
 }
 
+static void fb_puts(const char *s)
+{
+    while (*s)
+        fbcon_putc(*s++);
+}
+
+static void fb_puthex(uint32_t v)
+{
+    static const char hx[] = "0123456789abcdef";
+    fb_puts("0x");
+    for (int i = 28; i >= 0; i -= 4)
+        fbcon_putc(hx[(v >> i) & 15u]);
+}
+
 /* ---- timer / GIC init (replaces pe_arm_init_timer AIC setup) ---- */
 uintptr_t exy_timer_init(uintptr_t aic_unused)
 {
     (void)aic_unused;
 
-    /* Attach the framebuffer console first so any failure in the rest of
-     * timer/GIC setup is still visible on the panel. */
-    fb_va = ml_io_map(FB_PA, 720u * 1280u * 4u);
-    fbcon_attach((uint32_t *)fb_va);
-    exy_fb_putc = fbcon_putc;
-    exy_fb_ready = 1;
-    for (uint32_t i = 0; i < exy_early_len; i++)
-        fbcon_putc(exy_early_buf[i]);
-    exy_early_len = 0;
-    {
-        const char *msg = "\n[j3xnu] exy_timer_init: fb attached\n";
-        while (*msg)
-            fbcon_putc(*msg++);
+    if (!exy_fb_ready) {
+        /* FB is identity-mapped by the XNU entry MMU patch (0x9eb00000). */
+        fb_va = FB_PA;
+        fbcon_attach((uint32_t *)fb_va);
+        exy_fb_putc = (void (*)(char))((uintptr_t)fbcon_putc | 1u);
+        exy_fb_ready = 1;
+        for (uint32_t i = 0; i < exy_early_len; i++)
+            fbcon_putc(exy_early_buf[i]);
+        exy_early_len = 0;
     }
 
+    fb_puts("\n[j3xnu] exy_timer_init entered\n");
     gicd = ml_io_map(GICD_PA, 0x1000);
+    fb_puts(" gicd="); fb_puthex((uint32_t)gicd); fb_puts("\n");
     gicc = ml_io_map(GICC_PA, 0x1000);
+    fb_puts(" gicc="); fb_puthex((uint32_t)gicc); fb_puts("\n");
     gpt0 = ml_io_map(GPTIMER0_PA, 0x1000);
+    fb_puts(" gpt0="); fb_puthex((uint32_t)gpt0); fb_puts("\n");
     wdt_ap = ml_io_map(WDT_AP_PA, 0x1000);
     wdt_ca7 = ml_io_map(WDT_CA7_PA, 0x1000);
     adi_ctl = ml_io_map(ADI_CTL_PA, 0x1000);
     adi_slave = ml_io_map(ADISLAVE_PA, 0x1000);
+    fb_puts(" watchdog+adi mapped\n");
 
     /* timer1: free-running 32.768 kHz timebase (loader may have started it) */
     if (!(rd(gpt0 + TMR_CTL(1)) & 0x80u)) {

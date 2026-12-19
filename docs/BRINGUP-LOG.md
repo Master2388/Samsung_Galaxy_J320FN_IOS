@@ -200,6 +200,44 @@ Notes recorded in `docs/XNU-PORTING-PLAN.md`:
 * Run 7 image: out/xnu-boot.img size 8,534,032, sha256
   `01610d8a3a6cc846670362da5838da346dbca1df28f1eacc4d0cf8a4001a80be`.
 
+## 2026-12-19 — Run 7 result: XNU entry executes, stops before shim (IMG_1097)
+
+* Photo IMG_1097 shows the loader screen plus the yellow entry band at
+  y≈1000, so XNU's entry at 0x800c70c8 definitely executed. No XNU
+  text and no shim message: it stops after entry, before our
+  framebuffer attach. Run 7's exy_timer_init called
+  ml_io_map(0x9eb74000, 720*1280*4 = 3.5 MiB) before printing anything,
+  so a stop there would have been invisible.
+
+## 2026-12-19 — Run 8 diagnostics: direct FB mapping + early checkpoint bars
+
+* `mkxnu_j3.py` now adds a page-table entry during `_start`'s MMU setup
+  (replaces the after-loop branch at 0x800c7270, before SCTLR.M is
+  enabled): maps VA=PA 0x9eb00000 as a 1 MiB section with the same kernel
+  section attributes r6 (0x10402, TEX/C/B=0 → strongly ordered/uncached).
+  So physical framebuffer 0x9eb74000 is accessible directly after MMU
+  enable, without `ml_io_map`.
+* Shim core `exy_putc` now attaches `fbcon` directly at 0x9eb74000 on
+  the first kernel print (no `ml_io_map`), and `exy_timer_init` prints
+  "exy_timer_init entered" and the mapped gicd/gicc/gpt0 addresses
+  around each map call, so any hang/failure there is visible.
+* Checkpoint bars (8 px high, ARGB) painted alongside the y=1000 yellow
+  entry band (all stubs preserve registers/flags for the original code):
+  - y=1022 green: `_start` completed MMU+VFP setup, entering arm_init
+    (0x800c7480 `bx lr` replaced by branch to stub).
+  - y=1038 blue: arm_init first call (0x800be856 → 0x800bded8).
+  - y=1054 cyan: arm_init call to 0x80388280 (0x800bea9c).
+  - y=1070 magenta: 0x80388280 call to 0x80388134 (0x803883a6).
+  - y=1086 dark green: returned from 0x80388134.
+  - y=1102 orange: 0x80388280 lookup call (0x803884c8 → 0x80387808).
+  - y=1118 white: 0x80388280 lookup call (0x803885ee → 0x803878c0).
+  - y=1134 purple: 0x80388280 ml_io_map call (0x803887a8).
+  - y=1150 red: 0x80388280 lookup call (0x803887dc).
+  - y=1166 teal: 0x80388280 ml_io_map call (0x80388848).
+  - y=1182 violet: 0x80388134 lookup call (0x80388168).
+* Run 8 image `out/xnu-boot.img`: 8,534,032 bytes, sha256
+  `0579f4f2b2c37bae3fd1314a2de91db33a4ae1da970d42c24ddbb4d69e375afa`.
+
 ## 2026-12-19 — M3 target decision update: iPhone 4S (iPhone4,1 / n94ap)
 
 After the iPhone 5 points were explained, the user chose to proceed with the

@@ -156,3 +156,20 @@ photo of the last screen is enough to debug the next step.
 * Loader/stage1 explicitly switch to SVC mode before running.
 * Expected: loader screen → yellow band at entry → XNU early text (or at
   least yellow band if XNU dies before video console).
+
+### Run 8 diagnostics (after the yellow band appeared in Run 7)
+
+* XNU `_start` page-table build now adds a 1 MiB identity section mapping
+  for VA=PA 0x9eb00000 (framebuffer 0x9eb74000) using kernel section
+  attributes (r6 = 0x10402, strongly ordered/uncached). The shim can
+  therefore draw to the panel directly after MMU enable, without
+  `ml_io_map`.
+* `exy_putc` attaches the framebuffer console at 0x9eb74000 on the first
+  kernel print; `exy_timer_init` prints entry and map-return addresses
+  for gicd/gicc/gpt0 before touching GIC/timer registers.
+* Checkpoint bars show early progress: y=1022 green = `_start` done /
+  entering arm_init; y=1038 blue = arm_init first call; y=1054 cyan =
+  call to 0x80388280; y=1070 magenta = call to 0x80388134; y=1086 dark
+  green = returned from 0x80388134; y=1102 orange, y=1118 white,
+  y=1134 purple, y=1150 red, y=1166 teal, y=1182 violet = specific
+  property-lookup / ml_io_map calls inside 0x80388280 and 0x80388134.
