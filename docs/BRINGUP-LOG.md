@@ -515,6 +515,25 @@ Notes recorded in `docs/XNU-PORTING-PLAN.md`:
 * Run 20 image `out/xnu-boot.img`: 8,534,032 bytes, sha256
   `7bf503ae7d52e37dc8f26cb3aa491cd26784b89899c767fcebba4b66d0ad03b0`
   (flat adler 0x94ed469a).
+* Run 20 result (IMG_1110) decoded: still vec=4 data abort, DFSR=0x80F
+  (write permission fault page), FAR=0xC9B3D000. Since the shim no longer
+  calls ml_io_map, this is a write to another early `ml_io_map` VA from
+  XNU's own PE_init_platform (likely the mapped AIC/timer page; XNU's
+  early ml_io_map mappings are not writable at this stage on SC9830).
+  Need the faulting LR to locate the exact write; extended exception
+  readout to a third word.
+
+## 2026-12-19 — Run 21: exception readout adds LR (yellow rows)
+
+* `exc_handler.S` now encodes three words as horizontal row bars:
+  - magenta calibration bars y=10..15, 680..685, 1240..1245
+  - red vector bar at y=30+vec*10 (height 6)
+  - green word0=(vec<<28)|status: 32 rows, bit i at y=130+i*8 (h4)
+  - cyan word1=FAR/IFAR/LR: 32 rows, bit i at y=400+i*8 (h4)
+  - yellow word2=saved exception LR: 32 rows, bit i at y=710+i*8 (h4)
+* Run 21 image `out/xnu-boot.img`: 8,534,032 bytes, sha256
+  `8d1fbf9b751a2035d7c9785c574b6720b72f8666a064880ce825d3ecb43ddac7`
+  (flat adler 0x65b656bc).
 
 ## 2026-12-19 — M3 target decision update: iPhone 4S (iPhone4,1 / n94ap)
 

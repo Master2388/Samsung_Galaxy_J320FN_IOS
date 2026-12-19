@@ -5,11 +5,12 @@
  *      with status 0xdead0000|vec (undef/other)
  *   2. clears the panel
  *   3. draws full-width horizontal bars (camera-perspective friendly):
- *      - magenta calibration bars at y=10..17, 610..617, 1240..1247
- *      - red vector bar at y=40+vec*12 .. +7
+ *      - magenta calibration bars at y=10..15, 680..685, 1240..1245
+ *      - red vector bar at y=30+vec*10 .. +5
  *      - word0 = (vec<<28)|status: 32 green rows, bit i at
- *        y=150+i*12 .. +5 (bit0 topmost)
- *      - word1 = FAR/LR: 32 cyan rows, bit i at y=640+i*12 .. +5
+ *        y=130+i*8 .. +3 (bit0 topmost)
+ *      - word1 = FAR (or LR for undef): 32 cyan rows, y=400+i*8 .. +3
+ *      - word2 = LR: 32 yellow rows, y=710+i*8 .. +3
  *   4. loops forever.
  */
         .syntax unified
@@ -44,6 +45,7 @@ vec7:   mov     r0, #7
         b       common
 
 common:
+        mov     r12, lr                @ save exception LR (word2)
         cmp     r0, #4
         beq     do_data
         cmp     r0, #3
@@ -77,41 +79,47 @@ clr_loop:
         subs    r1, r1, #1
         bne     clr_loop
 
-        @ Magenta calibration bars at y=10, 610, 1240 (height 8)
+        @ Magenta calibration bars at y=10, 680, 1240 (height 6)
         ldr     r10, =0xffff00ff
         ldr     r0, =0x9eb74000 + 10*2880
-        ldr     r1, =5760
+        ldr     r1, =4320
         bl      fill_rows
-        ldr     r0, =0x9eb74000 + 610*2880
-        ldr     r1, =5760
+        ldr     r0, =0x9eb74000 + 680*2880
+        ldr     r1, =4320
         bl      fill_rows
         ldr     r0, =0x9eb74000 + 1240*2880
-        ldr     r1, =5760
+        ldr     r1, =4320
         bl      fill_rows
 
-        @ Red vector bar at y = 40 + vec*12 (height 8)
+        @ Red vector bar at y = 30 + vec*10 (height 6)
         mov     r4, r8, lsr #28
-        mov     r5, #12
+        mov     r5, #10
         mul     r5, r4, r5
-        add     r5, r5, #40
+        add     r5, r5, #30
         ldr     r6, =2880
         mul     r5, r5, r6
         ldr     r0, =0x9eb74000
         add     r0, r0, r5
         ldr     r10, =0xffff0000
-        ldr     r1, =5760
+        ldr     r1, =4320
         bl      fill_rows
 
-        @ word0 green rows: y=150+i*12, height 6
+        @ word0 green rows: y=130+i*8, height 4
         mov     r11, r8
-        ldr     r0, =0x9eb74000 + 150*2880
+        ldr     r0, =0x9eb74000 + 130*2880
         ldr     r10, =0xff00ff00
         bl      draw_rows
 
-        @ word1 cyan rows: y=640+i*12, height 6
+        @ word1 cyan rows: y=400+i*8, height 4
         mov     r11, r9
-        ldr     r0, =0x9eb74000 + 640*2880
+        ldr     r0, =0x9eb74000 + 400*2880
         ldr     r10, =0xff00ffff
+        bl      draw_rows
+
+        @ word2 yellow rows: y=710+i*8, height 4 (LR)
+        mov     r11, r12
+        ldr     r0, =0x9eb74000 + 710*2880
+        ldr     r10, =0xffffff00
         bl      draw_rows
 
 halt:
@@ -127,13 +135,13 @@ fill_rows:
 @ r11 = word, r0 = bit0 bar top pointer, r10 = color
 draw_rows:
         mov     r2, r0
-        ldr     r7, =34560              @ 12 rows * 2880 bytes pitch
+        ldr     r7, =23040              @ 8 rows * 2880 bytes pitch
         mov     r3, #32
 dr_loop:
         tst     r11, #1
         beq     dr_next
         mov     r6, r2
-        mov     r5, #4320               @ 6 rows * 720 words
+        mov     r5, #2880               @ 4 rows * 720 words
 dr_fill:
         str     r10, [r6], #4
         subs    r5, r5, #1

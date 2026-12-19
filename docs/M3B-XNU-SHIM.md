@@ -274,6 +274,13 @@ for GIC (0x12000000), GPTIMER0/ADI (0x40000000), AP WDT (0x40200000)
 and CA7 WDT (0x40300000) in the entry table and uses those physical
 addresses directly in the shim.
 
+### Run 21: add LR to exception readout
+
+Run 20 still faulted with vec=4, DFSR=0x80f, FAR=0xC9B3D000 — another
+early ml_io_map'd VA written by XNU itself. Exception page now also
+encodes word2 = exception LR as yellow rows at y=710+i*8, with tighter
+8-row bit pitch (height 4) and calibration bars at y=10,680,1240.
+
 ### Run 10 loader progress
 
 The loader now draws a gray/green progress bar at the bottom of the
