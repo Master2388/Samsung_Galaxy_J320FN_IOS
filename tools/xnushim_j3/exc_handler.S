@@ -10,7 +10,7 @@
  *      - word0 = (vec<<28)|status: 32 green rows, bit i at
  *        y=130+i*8 .. +3 (bit0 topmost)
  *      - word1 = FAR (or LR for undef): 32 cyan rows, y=400+i*8 .. +3
- *      - word2 = LR: 32 yellow rows, y=710+i*8 .. +3
+ *      - word2 = SVC-mode LR (caller): 32 yellow rows, y=710+i*8 .. +3
  *   4. loops forever.
  */
         .syntax unified
@@ -45,7 +45,18 @@ vec7:   mov     r0, #7
         b       common
 
 common:
-        mov     r12, lr                @ save exception LR (word2)
+        @ Save SVC-mode LR (the caller of the faulting function) in r12
+        @ by briefly switching back to SVC mode; the Abort-mode LR only
+        @ gives PC+8 inside the faulting routine.
+        mrs     r6, cpsr
+        bic     r6, r6, #0x1f
+        orr     r6, r6, #0x13           @ SVC mode
+        msr     cpsr_c, r6
+        mov     r12, lr
+        mrs     r6, cpsr
+        bic     r6, r6, #0x1f
+        orr     r6, r6, #0x17           @ back to Abort mode for handler
+        msr     cpsr_c, r6
         cmp     r0, #4
         beq     do_data
         cmp     r0, #3

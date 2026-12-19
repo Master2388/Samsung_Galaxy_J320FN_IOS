@@ -281,6 +281,13 @@ early ml_io_map'd VA written by XNU itself. Exception page now also
 encodes word2 = exception LR as yellow rows at y=710+i*8, with tighter
 8-row bit pitch (height 4) and calibration bars at y=10,680,1240.
 
+### Run 22: caller LR for bzero fault
+
+Run 21 decoded Abort LR=0x800c97b4 => faulting `stmia ip!` in `bzero`/
+`memset` (0x800c9748) writing at VA 0xC9B3D000. Run 22 saves SVC-mode
+LR instead (briefly switches to SVC mode), giving the caller of
+memset/bzero in word2.
+
 ### Run 10 loader progress
 
 The loader now draws a gray/green progress bar at the bottom of the

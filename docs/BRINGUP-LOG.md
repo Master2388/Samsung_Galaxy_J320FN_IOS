@@ -534,6 +534,28 @@ Notes recorded in `docs/XNU-PORTING-PLAN.md`:
 * Run 21 image `out/xnu-boot.img`: 8,534,032 bytes, sha256
   `8d1fbf9b751a2035d7c9785c574b6720b72f8666a064880ce825d3ecb43ddac7`
   (flat adler 0x65b656bc).
+* Run 21 result (IMG_1111) decoded (threshold >175 to reject adjacent-row
+  bleed):
+  - vec=4 data abort, DFSR=0x80F (write permission fault)
+  - FAR=0xC9B3D000
+  - word2 (Abort LR=PC+8) = 0x800C97B4 -> faulting instruction 0x800c97ac
+    inside `bzero`/`memset` arm code (0x800c9748 memset / 0x800c9760
+    bzero; ARM stmia ip! loop at 0x800c97ac). So XNU is zeroing a
+    region whose first page is mapped at VA 0xC9B3D000 and that early
+    ml_io_map mapping is not writable (likely video framebuffer mapping
+    from boot_args or platform mapping). Need the caller of memset.
+
+## 2026-12-19 — Run 22: encode SVC-mode LR (caller) as word2
+
+* `exc_handler.S` switches briefly to SVC mode on entry to save LR_svc
+  (the return address of the caller of the faulting leaf function)
+  instead of Abort-mode LR (PC+8 inside the faulting routine), then
+  returns to Abort mode to draw. Word2 yellow rows now show that caller
+  address so we can identify the XNU call site doing bzero/memset at the
+  mapped device/framebuffer VA.
+* Run 22 image `out/xnu-boot.img`: 8,534,032 bytes, sha256
+  `c0318fadb85cd1af53b155bf55ee43a9710df4ea64355f4637e491e10f62df49`
+  (flat adler 0xc2186558).
 
 ## 2026-12-19 — M3 target decision update: iPhone 4S (iPhone4,1 / n94ap)
 
