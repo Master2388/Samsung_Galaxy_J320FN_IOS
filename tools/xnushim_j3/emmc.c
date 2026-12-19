@@ -372,8 +372,9 @@ static int sdhost_cmd(uint8_t index, uint32_t arg, uint16_t rsp_type,
     return 0;
 }
 
-/* Data transfer: blocks 1..64 into/from the uncached SDMA window. */
-static int sdhost_xfer(int write, uint32_t lba, uint32_t blocks,
+/* Data transfer: blocks 1..64 into/from the uncached SDMA window.
+ * index is the eMMC command: 8 (EXT_CSD), 17/18 (read), 24/25 (write). */
+static int sdhost_xfer(int write, uint8_t index, uint32_t lba, uint32_t blocks,
                        void *mem, uint32_t *err_status)
 {
     if (blocks == 0 || blocks > EMMC_DMA_MAX_BLOCKS)
@@ -398,9 +399,7 @@ static int sdhost_xfer(int write, uint32_t lba, uint32_t blocks,
     sh_wr32(SH_INT_SIG_EN, filter);
 
     uint32_t arg = lba;
-    /* 17 = CMD17 read single, 18 = read multi; 24 = write single, 25 = write multi */
-    uint32_t index = !multi ? (write ? 24u : 17u) : (write ? 25u : 18u);
-    uint32_t cmd_field = (index << 8) | (1u << 5) | RSP_48;
+    uint32_t cmd_field = ((uint32_t)index << 8) | (1u << 5) | RSP_48;
     uint32_t trans = (uint32_t)((multi ? 1u : 0u) << 5) |
                      (write ? 0u : (1u << 4)) |
                      (multi ? (1u << 1) : 0u) | 1u;
@@ -487,14 +486,13 @@ static int sdhost_read_blocks_raw(uint8_t index, uint32_t arg,
                                   uint32_t blocks, uint8_t *dst,
                                   uint32_t *err_status)
 {
-    (void)index;
-    return sdhost_xfer(0, arg, blocks, dst, err_status);
+    return sdhost_xfer(0, index, arg, blocks, dst, err_status);
 }
 
 static int sdhost_read_data(uint8_t index, uint32_t arg, uint8_t *dst,
                             uint32_t *err_status)
 {
-    return sdhost_xfer(0, arg, 1, dst, err_status);
+    return sdhost_xfer(0, index, arg, 1, dst, err_status);
 }
 
 static void unstuff_cid(uint32_t *cid, char *name)
@@ -594,11 +592,6 @@ static int emmc_init_card(void)
         delay_ms(2);
         err = 0;
         rc = sdhost_read_data(8, 0, emmc_ext_csd, &err);
-        if (rc == 0) {
-            /* Stay at 400 kHz? retry fast clock once more */
-            sdhost_set_clock(EMMC_FAST_CLK);
-            delay_ms(2);
-        }
     }
     if (rc != 0) {
         emmc_init_err = err ? err : 0x106u;
@@ -621,7 +614,8 @@ static int emmc_read_blocks(uint32_t lba, uint32_t count, void *dst)
     while (count) {
         uint32_t n = count > EMMC_DMA_MAX_BLOCKS ? EMMC_DMA_MAX_BLOCKS : count;
         uint32_t err = 0;
-        int rc = sdhost_read_blocks_raw(0, lba, n, p, &err);
+        int rc = sdhost_read_blocks_raw((uint8_t)(n > 1 ? 18 : 17),
+                                        lba, n, p, &err);
         if (rc != 0) {
             log_err("eMMC read fail err=", err ? err : (uint32_t)(-rc));
             return rc;
@@ -642,7 +636,8 @@ static int emmc_write_blocks(uint32_t lba, uint32_t count, const void *src)
         uint32_t n = count > EMMC_DMA_MAX_BLOCKS ? EMMC_DMA_MAX_BLOCKS : count;
         uint32_t err = 0;
         /* sdhost_xfer handles single and multi; 32 KiB chunks use CMD25. */
-        int rc = sdhost_xfer(1, lba, n, (void *)p, &err);
+        int rc = sdhost_xfer(1, (uint8_t)(n > 1 ? 25 : 24),
+                             lba, n, (void *)p, &err);
         if (rc != 0) {
             log_err("eMMC write fail err=", err ? err : (uint32_t)(-rc));
             return rc;
@@ -680,17 +675,18 @@ static void *volatile emmc_mtx;
 
 static void spin_lock_(volatile uint32_t *lk)
 {
-    uint32_t tmp;
+    uint32_t tmp, res;
+    /* Rd and Rt must be distinct registers for STREX on Cortex-A7. */
     __asm__ volatile(
-        "1: ldrex %0, [%1]\n"
+        "1: ldrex %0, [%2]\n"
         "   cmp   %0, #0\n"
         "   bne   1b\n"
         "   mov   %0, #1\n"
-        "   strex %0, %0, [%1]\n"
-        "   cmp   %0, #0\n"
+        "   strex %1, %0, [%2]\n"
+        "   cmp   %1, #0\n"
         "   bne   1b\n"
         "   dmb   ish\n"
-        : "=&r"(tmp) : "r"(lk) : "cc", "memory");
+        : "=&r"(tmp), "=&r"(res) : "r"(lk) : "cc", "memory");
 }
 static void spin_unlock_(volatile uint32_t *lk)
 {

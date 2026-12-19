@@ -79,3 +79,12 @@ If the driver fails, the panel prints
 `[j3xnu] eMMC init failed rc=N err=0x...` or
 `[j3xnu] eMMC read/write fail err=...` or
 `[j3xnu] md I/O error lba=... count=... minor=... err=...`.
+
+## Run 25 result / Run 26 fixes
+
+Run 25 reached `BSD root: md0, major 2, minor 0` and initialised the
+eMMC (`CID 'QN16BB'`), then panicked on `strex r1, r1, [r2]` in the
+IOLock creation spinlock (Rd == Rt is unpredictable on Cortex-A7) and
+reported `sectors=0` because CMD8 had been sent as CMD17.
+Run 26 gives STREX distinct registers and passes the real command index
+through `sdhost_xfer`, so CMD8 reads EXT_CSD properly.

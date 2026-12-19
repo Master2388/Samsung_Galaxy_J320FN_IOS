@@ -653,3 +653,20 @@ display/UI shim. Expected local file:
   `d8e784f4594814bfb820073e3cfc57345e7736d14c23fd2fa87401b52c77f976`
   (flat adler 0x6b756f53).  Awaiting flash of rootfs to SYSTEM and
   var.img to userdata, then boot test.
+
+* Run 25 result (IMG_1114.mov): **root device assigned!** Panel showed
+  `BSD root: md0, major 2, minor 0`, `[j3xnu] eMMC CID 'QN16BB'`,
+  `[j3xnu] eMMC ready sectors=0`, then XNU panic:
+  `undefined kernel instruction` at PC 0x81101446
+  (`strex r1, r1, [r2]` in `spin_lock_` used while creating the XNU
+  IOLock mutex; Rd == Rt is UNPREDICTABLE and Cortex-A7 traps it).
+  Two fixes for Run 26:
+  1. `spin_lock_` now gives STREX distinct status/value registers
+     (disassembly: `strex r5, r1, [r3]`).
+  2. `sdhost_xfer` takes the actual eMMC command index: CMD8
+     (SEND_EXT_CSD) was being sent as CMD17, so `ext_csd` held MBR sector
+     0 and reported `sectors=0`; CMD8 now reads EXT_CSD and should print
+     `sectors=15269888`.
+* Run 26 image `out/xnu-boot.img`: 8,534,032 bytes, sha256
+  `d13ebcf9a2e3f6467d1105417ea4448a77a3dfcece3a1c3a06ed08c0b5366fff`
+  (flat adler 0xb2b7675c).
