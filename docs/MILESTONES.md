@@ -69,9 +69,9 @@ CMD18+CMD12 multi-block reads verified; `KERNEL` header (ANDROID! ksize
 20488) and `SYSTEM` ext4 superblock (magic ef53, 524288×4096 = 2 GiB)
 read back correctly at 24 MHz.
 
-* Run 5 build adds CMD24 single-block write + a non-destructive save /
-  write / verify / restore test on the last sector of `CACHE`
-  (`CACHE wr=1 rd=1 PASS` / `CACHE restore PASS`).
+* Run 5 validated CMD24 single-block write + non-destructive save /
+  write / verify / restore on `CACHE` last sector (`CACHE wr=1 rd=1 PASS
+  lba=671743` / `CACHE restore PASS`).
 * Host tooling for rootfs work: `tools/j3ptable.py`, `tools/j3flash.py`
   (USB streaming with protected-partition refusal and readback verify),
   `docs/ROOTFS-LAYOUT.md`, `docs/XNU-PORTING-PLAN.md`.

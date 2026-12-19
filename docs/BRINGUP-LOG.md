@@ -124,3 +124,30 @@ kernelcache + DeviceTree + rootfs).
   `docs/ROOTFS-LAYOUT.md`, `docs/XNU-PORTING-PLAN.md`.
 * `out/boot.img` rebuilt; awaiting Run 5 for the write test. No Apple
   binaries included; M3 next needs the user's own iPhone4S 9.3.5 files.
+
+## 2026-12-19 — Run 5: M2c eMMC write test — PASS (photo IMG_1095)
+
+* `CACHE wr=1 rd=1 PASS lba=671743` — CMD24 single-block SDMA write,
+  read-back compare and CMD13 ready polling all work.
+* `CACHE restore PASS` — original CACHE sector written back and verified;
+  no permanent modification left on the device.
+* Monitor loop continued (`t=14s irq=1454 raw=0x748ea`), colours and cyan
+  heartbeat correct.
+* M2 (internal eMMC, no microSD) is complete for read + single-block write.
+
+## 2026-12-19 — M3 target choice: iPhone 5 (iPhone5,2 / n42ap), iOS 9.3.5
+
+User chose the iPhone 5 IPSW (16:9, LTE) instead of iPhone 4S (3:2).
+Notes recorded in `docs/XNU-PORTING-PLAN.md`:
+
+* iPhone5,2 display is 640×1136 (16:9), close to J3's 720×1280 (16:9);
+  iPhone4S is 640×960 (3:2), which would need UI scaling/cropping.
+* iPhone 5 is **ARMv7s** (A6 Swift: VFPv4, Advanced SIMDv2, integer
+  divide); J3 Cortex-A7 supports VFPv4/NEON and SDIV/UDIV, but n42 kernel
+  code/offsets are entirely different from m0xnu/xnu-j3's n94 work, so a
+  new kernelcache patch/shim pipeline is required. Fallback: iPhone4S
+  n94 (proven m0xnu base) if armv7s-specific code cannot run on A7.
+* LTE/baseband is not usable on the J3's Spreadtrum SC9830 modem; the
+  16:9 userland match is the real advantage.
+* Wait for user's `iPhone5,2_9.3.5_13G36_Restore.ipsw` under local `fw/`
+  (gitignored); no Apple files in the repo.

@@ -1,10 +1,31 @@
 # M3 XNU 9.3.5 bring-up plan for SM-J320FN (SC9830)
 
 Status: preparation. M1 (display/GIC/timer/watchdog diagnostics) and M2
-(internal eMMC read path, 24 MHz, CMD18 multi-block, GPT map, KERNEL/ext4
-verification) are validated on hardware. No Apple binaries are stored in
-this repository; the user supplies their own legal iPhone 4S iOS 9.3.5
-(`iPhone4,1`, `n94ap`, 13G36) IPSW and extracted/decrypted files.
+(internal eMMC read+write path, 24 MHz, CMD18 multi-block, GPT map,
+KERNEL/ext4 verification) are validated on hardware. No Apple binaries are
+stored in this repository; the user supplies their own legal iOS 9.3.5
+(13G36) IPSW and extracted/decrypted files.
+
+## Chosen target userland: iPhone 5 (iPhone5,2 / n42ap), iOS 9.3.5 13G36
+
+The user selected the iPhone 5 IPSW over iPhone 4S (n94ap):
+
+* **Display**: iPhone 5 is 640×1136 (16:9), almost the same aspect ratio as
+  the J3's 720×1280 (16:9); iPhone 4S is 640×960 (3:2) and would need
+  UI scaling/cropping. This is the main real advantage.
+* **LTE/baseband is not usable**: the J3's cellular modem is the
+  Spreadtrum SC9830 modem, not an Apple/Qualcomm baseband, and the iOS
+  telephony stack is not part of this port; cellular stays out of scope.
+* **ARMv7s**: iPhone 5 uses Apple A6 "Swift" (armv7s = ARMv7 + VFPv4 +
+  Advanced SIMDv2 + integer divide). J3's Cortex-A7 implements VFPv4,
+  NEON and ARM/Thumb SDIV/UDIV, but the n42 kernelcache (S5L8950X) is
+  different from m0xnu/xnu-j3's proven n94 (S5L8940X) work, so our
+  kernelcache patcher/shim must be built against n42 symbols/offsets.
+  If armv7s-specific code (e.g. Advanced SIMDv2 instructions) traps on
+  Cortex-A7, fall back to iPhone4S n94 and scale the 3:2 userland to 16:9.
+* **Files**: `fw/iPhone5,2_9.3.5_13G36_Restore.ipsw` (local, gitignored);
+  extract/decrypt `kernelcache.release.n42`, `DeviceTree.n42ap.img3`, and
+  the HFS+ rootfs DMG with 13G36 keys from The Apple Wiki (local only).
 
 ## What the reference ports teach us
 
