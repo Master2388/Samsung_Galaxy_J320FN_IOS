@@ -13,6 +13,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 
 import check_image  # noqa: E402
+import ios_fw  # noqa: E402
 import j3flash  # noqa: E402
 import j3log  # noqa: E402
 import j3ptable  # noqa: E402
@@ -74,6 +75,21 @@ class BootImageTests(unittest.TestCase):
                 f.write(img)
             with self.assertRaises(SystemExit):
                 check_image.check_boot(path)
+
+
+class IosFwTests(unittest.TestCase):
+    def test_lzss_roundtrip_reference_vector(self):
+        pos = 4096 - 18
+        enc = bytes([0b0111, ord("a"), ord("b"), ord("c"),
+                     pos & 0xFF, ((pos >> 4) & 0xF0) | 0])
+        self.assertEqual(ios_fw.lzss_decode(enc, 6), b"abcabc")
+
+    def test_aes_cbc_decrypt_with_cryptography_or_openssl(self):
+        # NIST AES-128-CBC single-block vector (zero key/iv, zero plaintext)
+        key = "00" * 16
+        iv = "00" * 16
+        ct = bytes.fromhex("66e94bd4ef8a2c3b884cfa59ca342b2e")
+        self.assertEqual(ios_fw.aes_cbc_decrypt(ct, key, iv), b"\0" * 16)
 
 
 class PartitionMapTests(unittest.TestCase):

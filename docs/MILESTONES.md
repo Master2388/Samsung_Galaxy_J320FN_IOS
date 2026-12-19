@@ -90,8 +90,14 @@ Next in M2 / M3:
 
 ## M3 — XNU boots on SC9830
 
-* Obtain the user's own iPhone4S 9.3.5 kernelcache/DeviceTree/rootfs
-  (nothing proprietary is in this repo).
+* **M3a done**: user supplied `iPhone4,1_9.3.5_13G36_Restore.ipsw`;
+  `tools/ios_fw.py` + `tools/ios_dmg.py` decrypt it locally (fw/ is
+  gitignored) to `kernelcache.n94.macho`, `DeviceTree.n94ap.bin`, and
+  `rootfs.hfsx` (2015 MiB HFSX v5, fits SYSTEM 2 GiB). Analysis and
+  addresses are in `docs/M3A-FIRMWARE.md`; `"AppleKeyStore starting"` VA
+  matches xnu-j3 (`0x80fb70a2`).
+* M3b next: port the m0xnu n94 patch/shim layout to SC9830 hardware and
+  build the trampoline/image within the 20 MiB KERNEL partition.
 * Port the m0xnu pattern: patch the `iPhone4,1` kernelcache at build time
   and inject a SC9830 shim (timer via GPTIMER0/GIC-60, GICv2, CPU A7
   fixes, platform expert, mmap/io, buffer cache backed by SPRD sdhost or
