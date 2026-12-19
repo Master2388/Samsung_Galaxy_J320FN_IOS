@@ -407,6 +407,25 @@ Notes recorded in `docs/XNU-PORTING-PLAN.md`:
 * Run 15 image `out/xnu-boot.img`: 8,534,032 bytes, sha256
   `7c81a35e149a597e41cacbf63fe917c72c5ef5f1e17048009d1474aef2815ffe`
   (flat adler 0xde2786e4).
+* Run 15 result (IMG_1104): the loader text at the top vanished while the
+  bars at y>=360 remained. That is exactly the handler clear loop
+  working for the first ~199 rows then taking a data abort on the next
+  unmapped 1 MiB section! Root cause found: the entry MMU patch mapped
+  only one 1 MiB section at 0x9eb00000, covering rows 0..198 of the
+  3.5 MiB framebuffer (ends 0x9eef8000). The ep_mmu bar at y=840 was
+  the first post-MMU framebuffer write, landing in unmapped 0x9ec.. →
+  data abort, so MMU/cache enable had actually succeeded! The handler
+  then also aborted while clearing past row 199 and looped re-entering
+  itself after clearing the top strip.
+
+## 2026-12-19 — Run 16: map the full framebuffer (four 1 MiB sections)
+
+* `fb_map` now maps 0x9eb00000, 0x9ec00000, 0x9ed00000 and 0x9ee00000
+  (covers 0x9eb74000..0x9eef8000), all with the same uncached C/B=11
+  attributes, plus RAM log 0x9ff00000.
+* Run 16 image `out/xnu-boot.img`: 8,534,032 bytes, sha256
+  `0fcefc02976ad916d1692c4332727de81bd5e89c224b831a8e96a150233980fc`
+  (flat adler 0xc4a19fe6).
 
 ## 2026-12-19 — M3 target decision update: iPhone 4S (iPhone4,1 / n94ap)
 

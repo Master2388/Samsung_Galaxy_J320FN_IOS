@@ -231,6 +231,15 @@ the handler (Run 14 disabled it while running at 0xffff0000, hanging on
 the next physical fetch at 0xffff0xxx) and draws through the uncached
 FB VA 0x9eb74000.
 
+### Run 16: full framebuffer mapping
+
+Run 15 showed the handler was running but its clear loop only cleared
+rows 0..198 before faulting: the entry patch mapped only the 1 MiB
+section 0x9eb00000 while the 3.5 MiB framebuffer spans 0x9eb74000..
+0x9eef8000. Thus the post-MMU ep_mmu bar at y=840 faulted on unmapped
+memory even though MMU/cache enable had worked. Run 16 maps 0x9eb,
+0x9ec, 0x9ed and 0x9ee sections (plus RAM log 0x9ff).
+
 ### Run 10 loader progress
 
 The loader now draws a gray/green progress bar at the bottom of the
