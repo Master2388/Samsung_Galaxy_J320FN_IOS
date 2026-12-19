@@ -48,7 +48,8 @@ def build_loader(flat: bytes, meta: dict, outdir: str, adler: int) -> str:
               "-fno-builtin", "-fno-stack-protector", "-fno-pic", "-fno-pie",
               "-fno-common", "-fno-asynchronous-unwind-tables",
               "-fno-unwind-tables", "-O2", "-DNDEBUG", "-Wall", "-Wextra",
-              "-Werror", "-Wno-sign-compare", f"-I{outdir}", f"-I{ROOT}/src",
+              "-Werror", "-Wno-sign-compare", "-DTINF_PROGRESS",
+              f"-I{outdir}", f"-I{ROOT}/src",
               f"-I{ROOT}/src/xnu_loader"]
     srcs = [
         "src/xnu_loader/start.S",

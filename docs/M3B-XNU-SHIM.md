@@ -190,3 +190,13 @@ restoring registers, and `_start` has its own stage bars:
 * y=820 magenta: CP15 c15 accesses done (0x800c73b8)
 * y=840 white: MMU + caches enabled (0x800c741c)
 * y=1022 green: entering arm_init (0x800c7480)
+
+### Run 10 loader progress
+
+The loader now draws a gray/green progress bar at the bottom of the
+panel (x=60..660, y=1220..1252) during `inflating kernel...`, updated
+every 256 KiB of inflated output, and feeds the watchdogs about every
+1 MiB. If the bar stops moving before full width, report roughly how far
+it got; if it fills completely and then prints `inflate ok; verifying...`,
+the inflate stage is healthy and the next bars/console text show where
+XNU gets.

@@ -270,6 +270,25 @@ Notes recorded in `docs/XNU-PORTING-PLAN.md`:
   - y=1022 green: `_start` complete, entering arm_init (0x800c7480).
 * Run 9 image `out/xnu-boot.img`: 8,534,032 bytes, sha256
   `e87208d9a78ca9b8adb8b9313edde94d8e724c8b97da3ec38efc92b79f6c80f7`.
+* Run 9 result: device reported stuck on the loader's `inflating kernel...`
+  line. The loader was unchanged from Run 6–8 (same tinf, caches off), so
+  this is most likely the slow uncached inflate (no visual progress,
+  watchdog not fed until after inflate). Host tinf still decompresses the
+  Run 9 payload in 0.26 s and matches `out/xnu_flat.bin`.
+
+## 2026-12-19 — Run 10 loader: inflate progress bar + watchdog feeding
+
+* Added a `TINF_PROGRESS` hook in `tinflate.c` (compiled only in the
+  loader, not host tests): calls `tinf_progress(produced, total)` at every
+  256 KiB of output.
+* `loader_main.c` draws a gray progress bar at x=60..660, y=1220..1252
+  before inflate and fills it green in proportion to output; also calls
+  `watchdog_feed()` about every 1 MiB so the 300 s margins never expire
+  during the slow uncached inflate, and fills the bar before verifying.
+* Host test with `-DTINF_PROGRESS` decodes identically to
+  `out/xnu_flat.bin`.
+* Run 10 image `out/xnu-boot.img`: 8,534,032 bytes, sha256
+  `d8757a64403fc936c36d89213c76bc38a02d089771fb82b8c2572f24c6c4afc6`.
 
 ## 2026-12-19 — M3 target decision update: iPhone 4S (iPhone4,1 / n94ap)
 

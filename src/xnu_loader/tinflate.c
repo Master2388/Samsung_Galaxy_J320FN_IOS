@@ -53,7 +53,14 @@ struct tinf_data {
 
 	struct tinf_tree ltree; /* Literal/length tree */
 	struct tinf_tree dtree; /* Distance tree */
+#ifdef TINF_PROGRESS
+	unsigned char *progress_next;
+#endif
 };
+
+#ifdef TINF_PROGRESS
+void tinf_progress(unsigned int produced, unsigned int total);
+#endif
 
 /* -- Utility functions -- */
 
@@ -417,7 +424,16 @@ static int tinf_inflate_block_data(struct tinf_data *d, struct tinf_tree *lt,
 	};
 
 	for (;;) {
-		int sym = tinf_decode_symbol(d, lt);
+		int sym;
+#ifdef TINF_PROGRESS
+		if (d->dest >= d->progress_next) {
+			unsigned int produced = (unsigned int) (d->dest - d->dest_start);
+			unsigned int total = (unsigned int) (d->dest_end - d->dest_start);
+			tinf_progress(produced, total);
+			d->progress_next = d->dest + (256u * 1024u);
+		}
+#endif
+		sym = tinf_decode_symbol(d, lt);
 
 		/* Check for overflow in bit reader */
 		if (d->overflow) {
@@ -570,6 +586,9 @@ int tinf_uncompress(void *dest, unsigned int *destLen,
 	d.dest = (unsigned char *) dest;
 	d.dest_start = d.dest;
 	d.dest_end = d.dest + *destLen;
+#ifdef TINF_PROGRESS
+	d.progress_next = d.dest + (256u * 1024u);
+#endif
 
 	do {
 		unsigned int btype;

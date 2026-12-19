@@ -30,6 +30,35 @@ static void show_line(const char *s)
     fbcon_putc('\n');
 }
 
+/* Progress bar geometry (bottom of the panel, clear of console text). */
+#define PB_X 60u
+#define PB_Y 1220u
+#define PB_W 600u
+#define PB_H 32u
+static uint32_t pb_last_w;
+static uint32_t pb_last_feed;
+
+void tinf_progress(unsigned int produced, unsigned int total)
+{
+    if (total == 0u)
+        return;
+    uint32_t denom = total / PB_W + 1u;
+    uint32_t w = produced / denom;
+    if (w > PB_W)
+        w = PB_W;
+    if (w > pb_last_w) {
+        fbcon_fill_rect(PB_X + pb_last_w, PB_Y, w - pb_last_w, PB_H,
+                        FBCON_GREEN);
+        pb_last_w = w;
+    }
+    /* Keep the 300 s watchdog margins refreshed during the slow uncached
+     * inflate (callback every 256 KiB of output, feed about every 1 MiB). */
+    if ((produced - pb_last_feed) >= (1024u * 1024u)) {
+        pb_last_feed = produced;
+        watchdog_feed();
+    }
+}
+
 static void halt_forever(const char *why)
 {
     fbcon_set_color(FBCON_WHITE, FBCON_RED);
@@ -82,9 +111,16 @@ void loader_main(const uint8_t *comp_src, uint32_t comp_len)
     mmio_write32(TMR_INT(0), TMR_INT_CLR);
 
     show_line("inflating kernel...");
+    pb_last_w = 0;
+    pb_last_feed = 0;
+    fbcon_fill_rect(PB_X, PB_Y, PB_W, PB_H, FBCON_GRAY);
     unsigned int out_len = (unsigned int)IMG_SIZE;
     int rc = tinf_uncompress((void *)(uintptr_t)STAGING_ADDR, &out_len,
                              comp_src, comp_len);
+    if (pb_last_w < PB_W)
+        fbcon_fill_rect(PB_X + pb_last_w, PB_Y, PB_W - pb_last_w, PB_H,
+                        FBCON_GREEN);
+    watchdog_feed();
     if (rc != TINF_OK) {
         ksnprintf(buf, sizeof(buf), "tinf rc=%d", rc);
         halt_forever(buf);
