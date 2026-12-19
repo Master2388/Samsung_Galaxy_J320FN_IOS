@@ -6,26 +6,32 @@ KERNEL/ext4 verification) are validated on hardware. No Apple binaries are
 stored in this repository; the user supplies their own legal iOS 9.3.5
 (13G36) IPSW and extracted/decrypted files.
 
-## Chosen target userland: iPhone 5 (iPhone5,2 / n42ap), iOS 9.3.5 13G36
+## Chosen target userland: iPhone 4S (iPhone4,1 / n94ap), iOS 9.3.5 13G36
 
-The user selected the iPhone 5 IPSW over iPhone 4S (n94ap):
+After initially considering the iPhone 5 (iPhone5,2 / n42ap, 16:9/LTE),
+the target is **iPhone 4S (iPhone4,1 / n94ap), iOS 9.3.5 build 13G36**:
 
-* **Display**: iPhone 5 is 640×1136 (16:9), almost the same aspect ratio as
-  the J3's 720×1280 (16:9); iPhone 4S is 640×960 (3:2) and would need
-  UI scaling/cropping. This is the main real advantage.
-* **LTE/baseband is not usable**: the J3's cellular modem is the
-  Spreadtrum SC9830 modem, not an Apple/Qualcomm baseband, and the iOS
-  telephony stack is not part of this port; cellular stays out of scope.
-* **ARMv7s**: iPhone 5 uses Apple A6 "Swift" (armv7s = ARMv7 + VFPv4 +
-  Advanced SIMDv2 + integer divide). J3's Cortex-A7 implements VFPv4,
-  NEON and ARM/Thumb SDIV/UDIV, but the n42 kernelcache (S5L8950X) is
-  different from m0xnu/xnu-j3's proven n94 (S5L8940X) work, so our
-  kernelcache patcher/shim must be built against n42 symbols/offsets.
-  If armv7s-specific code (e.g. Advanced SIMDv2 instructions) traps on
-  Cortex-A7, fall back to iPhone4S n94 and scale the 3:2 userland to 16:9.
-* **Files**: `fw/iPhone5,2_9.3.5_13G36_Restore.ipsw` (local, gitignored);
-  extract/decrypt `kernelcache.release.n42`, `DeviceTree.n42ap.img3`, and
-  the HFS+ rootfs DMG with 13G36 keys from The Apple Wiki (local only).
+* **Proven path**: m0xnu already boots this exact iOS 9.3.5 (`iPhone4,1`)
+  kernelcache/DeviceTree/rootfs on an ARMv7 Samsung Exynos 4412 with a
+  patched-kernelcache + shim architecture, and xnu-j3 used the same n94
+  kernelcache on SC9830i up to AppleKeyStore. We can port that work to
+  SC9830 instead of reverse-engineering a new armv7s n42 kernelcache.
+* **ARMv7, not armv7s**: iPhone 4S is plain ARMv7 (Cortex-A9 class), which
+  matches the Cortex-A7's proven instruction set; avoids the armv7s
+  (A6 Swift, Advanced SIMDv2) compatibility risk.
+* **16:9 display**: the 4S userland is 640×960 (3:2) while the J3 panel is
+  720×1280 (16:9). This is handled in the display/framebuffer shim and
+  userspace initialisation (scale/letterbox or mode override); it does not
+  affect the kernel bring-up.
+* **LTE**: the J3's modem is Spreadtrum SC9830, not an Apple/Qualcomm
+  baseband, so cellular/LTE is out of scope for now and can be revisited
+  separately later.
+* **Files** (local only, gitignored `fw/`):
+  * `fw/iPhone4,1_9.3.5_13G36_Restore.ipsw`
+  * decrypted `kernelcache.n94.macho` (kernelcache.release.n94),
+    `DeviceTree.n94ap.bin`, and the HFS+ rootfs raw image.
+  Use the 13G36 keys from The Apple Wiki locally; never commit IPSW, keys
+  or decrypted Apple binaries to the repository.
 
 ## What the reference ports teach us
 

@@ -151,3 +151,13 @@ Notes recorded in `docs/XNU-PORTING-PLAN.md`:
   16:9 userland match is the real advantage.
 * Wait for user's `iPhone5,2_9.3.5_13G36_Restore.ipsw` under local `fw/`
   (gitignored); no Apple files in the repo.
+
+## 2026-12-19 — M3 target decision update: iPhone 4S (iPhone4,1 / n94ap)
+
+After the iPhone 5 points were explained, the user chose to proceed with the
+**iPhone 4S iOS 9.3.5 (13G36)** IPSW and revisit LTE later. This gives us
+the proven m0xnu/xnu-j3 n94 kernelcache path and plain ARMv7 (no armv7s
+compatibility risk); the 3:2 vs 16:9 difference will be handled in the
+display/UI shim. Expected local file:
+`fw/iPhone4,1_9.3.5_13G36_Restore.ipsw` (gitignored), plus decrypted
+`kernelcache.n94.macho`, `DeviceTree.n94ap.bin` and rootfs.
