@@ -260,6 +260,18 @@ CHECKPOINTS = [
     ("cp_8134_lookup", 0x80388168, 0xff4080ff, 1182, None, 0),
 ]
 
+# ARM _start checkpoints: (label, site, original_instruction_word, next, color, row)
+ENTRY_CHECKPOINTS = [
+    ("ep_ptr",    0x800c70d8, 0xf10c00c0, 0x800c70dc, 0xffff0000, 700),
+    ("ep_pt",     0x800c7208, 0xe3a06002, 0x800c720c, 0xffff8000, 720),
+    ("ep_sec",    0x800c72b8, 0xe3a054ff, 0x800c72bc, 0xffffff00, 740),
+    ("ep_hi",     0x800c7340, 0xe3a0b000, 0x800c7344, 0xff00ff00, 760),
+    ("ep_cache",  0x800c7360, 0xe3a0b000, 0x800c7364, 0xff00ffff, 780),
+    ("ep_cpacr",  0x800c7394, 0xf57ff06f, 0x800c7398, 0xff0080ff, 800),
+    ("ep_c15",    0x800c73b8, 0xe10fb000, 0x800c73bc, 0xffff00ff, 820),
+    ("ep_mmu",    0x800c741c, 0xee112f50, 0x800c7420, 0xffffffff, 840),
+]
+
 
 def build_stubs(resolved):
     """Assemble entry/MMU/checkpoint stubs into HDR_AREA.
@@ -286,6 +298,7 @@ def build_stubs(resolved):
         "        mov     r1, #0",
         bar_arm(1000, 0xffffff00, "Lem"),
         "        pop     {r0-r4, lr}",
+        "        mov     r1, #0                 @ preserve original entry semantics",
         "        ldr     pc, =0x800c70cc",
         "        .ltorg",
         "",
@@ -307,6 +320,29 @@ def build_stubs(resolved):
         "        bx      lr",
         "        .ltorg",
         "",
+    ]
+    for name, site, word, nxt, color, row in ENTRY_CHECKPOINTS:
+        addr = FB_PA + row * FB_W * 4
+        lbl = "L" + name
+        L += [
+            ".arm",
+            ".balign 4",
+            f".global {name}",
+            f"{name}:",
+            "        push    {r0, r1, r3, lr}",
+            f"        .inst   0x{word:08x}",
+            f"        ldr     r0, ={addr:#x}",
+            f"        ldr     r1, ={color:#x}",
+            f"        ldr     r3, ={FB_W * 8}",
+            f"{lbl}:      str     r1, [r0], #4",
+            "        subs    r3, r3, #1",
+            f"        bne     {lbl}",
+            "        pop     {r0, r1, r3, lr}",
+            f"        b       {nxt:#x}",
+            "        .ltorg",
+            "",
+        ]
+    L += [
         ".thumb",
         ".balign 2",
     ]
@@ -514,6 +550,14 @@ def build(cmdline):
     assert img[o:o + 4] == struct.pack("<I", 0xe12fff1e), \
         f"unexpected entry bx lr bytes {img[o:o+4].hex()}"
     struct.pack_into("<I", img, o, arm_b(0x800c7480, ssyms["entry_done"] & ~1))
+
+    # ARM _start stage checkpoints: branch to a stub that replays the
+    # replaced 4-byte instruction, paints a bar, and resumes at site+4.
+    for name, site, word, nxt, color, row in ENTRY_CHECKPOINTS:
+        o = site - start
+        assert img[o:o + 4] == struct.pack("<I", word), \
+            f"{name}: unexpected bytes at {site:#x}: {img[o:o+4].hex()}"
+        struct.pack_into("<I", img, o, arm_b(site, ssyms[name] & ~1))
 
     # Redirect selected early calls through checkpoint stubs.
     for name, site, orig, color, row, pcolor, prow in resolved:

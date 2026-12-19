@@ -238,6 +238,39 @@ Notes recorded in `docs/XNU-PORTING-PLAN.md`:
 * Run 8 image `out/xnu-boot.img`: 8,534,032 bytes, sha256
   `0579f4f2b2c37bae3fd1314a2de91db33a4ae1da970d42c24ddbb4d69e375afa`.
 
+## 2026-12-19 — Run 8 result: found bug in entry_mark stub (clobbers r1)
+
+* Run 8 photo showed only the same yellow band and no new bars/console.
+  Root cause discovered in our own Run 7/8 entry stub: `entry_mark`
+  pushed r0-r4/lr, executed the displaced `mov r1,#0`, then popped the
+  saved registers — restoring r1 to boot_args (0x8126d000, because
+  loader_jump passes boot_args in r1 then moves it to r0 without clearing
+  r1). At 0x800c7430 `_start` does `cmp r1,#0; beq 0x800c7468`; with
+  r1 != 0 it loads the literal at 0x800c7440 (= 0) into r7 and does
+  `bx r7`, jumping to address 0. So Runs 7/8 died at 0x800c743c before
+  ever reaching arm_init. Run 6 had no entry stub and entered with r1=0,
+  so its hang is still the real unknown.
+
+## 2026-12-19 — Run 9 diagnostics: r1 fix + _start stage checkpoints
+
+* `entry_mark` now executes `mov r1,#0` again after restoring registers.
+* Added ARM stage checkpoints inside `_start` (each stub replays the
+  displaced 4-byte instruction and paints a bar; saves r0,r1,r3,lr):
+  - y=700 red: after pointer relocation setup (0x800c70d8 cpsid if).
+  - y=720 orange: page tables zeroed (0x800c7208 mov r6,#2).
+  - y=740 yellow: kernel sections mapped + FB section added (0x800c72b8).
+  - y=760 green: high-vector mapping done, before cache clean (0x800c7340).
+  - y=780 cyan: cache clean/invalidate loop done (0x800c7360).
+  - y=800 blue: CPACR VFP enable + ISB done, before CP15 c15 ops
+    (0x800c7394 isb).
+  - y=820 magenta: CP15 c15 implementation-defined writes done
+    (0x800c73b8 mrs fp, CPSR).
+  - y=840 white: MMU + caches enabled (0x800c741c mrc CPACR), first
+    bar written through the new FB VA mapping.
+  - y=1022 green: `_start` complete, entering arm_init (0x800c7480).
+* Run 9 image `out/xnu-boot.img`: 8,534,032 bytes, sha256
+  `e87208d9a78ca9b8adb8b9313edde94d8e724c8b97da3ec38efc92b79f6c80f7`.
+
 ## 2026-12-19 — M3 target decision update: iPhone 4S (iPhone4,1 / n94ap)
 
 After the iPhone 5 points were explained, the user chose to proceed with the

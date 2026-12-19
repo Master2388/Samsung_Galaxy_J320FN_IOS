@@ -173,3 +173,20 @@ photo of the last screen is enough to debug the next step.
   green = returned from 0x80388134; y=1102 orange, y=1118 white,
   y=1134 purple, y=1150 red, y=1166 teal, y=1182 violet = specific
   property-lookup / ml_io_map calls inside 0x80388280 and 0x80388134.
+
+### Run 9 diagnostics (r1 fix + `_start` stage checkpoints)
+
+Run 8 showed no new bars because the entry stub restored boot_args into
+r1; `_start` tests r1 at 0x800c7430 and, when non-zero, branches through
+a zero literal at 0x800c7440 to address 0. The stub now zeroes r1 after
+restoring registers, and `_start` has its own stage bars:
+
+* y=700 red: after pointer setup (0x800c70d8 cpsid if)
+* y=720 orange: page tables zeroed (0x800c7208)
+* y=740 yellow: section mappings + FB mapping done (0x800c72b8)
+* y=760 green: high vectors mapped, before cache clean (0x800c7340)
+* y=780 cyan: cache clean/invalidate finished (0x800c7360)
+* y=800 blue: CPACR/ISB done, before CP15 c15 accesses (0x800c7394)
+* y=820 magenta: CP15 c15 accesses done (0x800c73b8)
+* y=840 white: MMU + caches enabled (0x800c741c)
+* y=1022 green: entering arm_init (0x800c7480)
