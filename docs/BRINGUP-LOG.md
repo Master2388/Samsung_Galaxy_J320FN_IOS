@@ -735,3 +735,11 @@ display/UI shim. Expected local file:
   strategy completion or later in HFS mount/scan.
 * Run 31 image `out/xnu-boot.img`: sha256
   `8082a052e7306f585f1d73b8b2b53b4c1f05734397192be3cdce106c6ee2a6c8`.
+
+* Run 31 result (IMG_0020.HEIC): S9 markers include `LMKTOUB` / `SD`,
+  so the strategy completes transfer, unlock, buf_unmap, setresid and
+  reaches buf_biodone. Run 32 adds `E` after buf_biodone and prints the
+  first four bitmap words read for the 32 KiB md1 transfer (expected
+  `0xffffffff,0xffffffff,0xffffffff,0xffffffff` from out/var.img).
+* Run 32 image `out/xnu-boot.img`: sha256
+  `fb3f7f424f159302e1ef1884c2f2a83a505ae432132b1f31e4db780c7fdc53f6`.

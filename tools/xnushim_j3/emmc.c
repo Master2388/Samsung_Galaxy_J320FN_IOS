@@ -812,6 +812,17 @@ void exy_md_strategy(buf_t bp)
             else
                 err = emmc_read_blocks(lba, count >> 9, va) ? 5 : 0;
             if (dbg) { emmc_putc('T'); emmc_putc(err ? 'E' : 'O'); }
+            if (dbg && !write && !err && count >= 32768u) {
+                volatile uint32_t *w = (volatile uint32_t *)va;
+                puts_(" d=");
+                puthex_(w[0]);
+                emmc_putc(',');
+                puthex_(w[1]);
+                emmc_putc(',');
+                puthex_(w[2]);
+                emmc_putc(',');
+                puthex_(w[3]);
+            }
             if (mtx)
                 shim_lck_mtx_unlock(mtx);
             if (dbg) emmc_putc('U');
@@ -842,4 +853,5 @@ void exy_md_strategy(buf_t bp)
     buf_setresid(bp, err ? count : 0);
     if (dbg_show) emmc_putc('D');
     buf_biodone(bp);
+    if (dbg_show) emmc_putc('E');
 }
