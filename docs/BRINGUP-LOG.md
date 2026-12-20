@@ -793,3 +793,12 @@ display/UI shim. Expected local file:
   stops reprogramming the decrementer.
 * Run 37 image `out/xnu-boot.img`: sha256
   `afdd257be352ed319af8846c37d5e8aa46fcb8d19272a440a0e9b36c1bc309fc`.
+
+* Run 37 result (IMG_1116.HEIC): instant panic right after
+  `GICv2+GPTIMER0 up`: prefetch permission fault at PC=0x81100ef4
+  (`exy_debug_poll` in .drv) — FIQ called into .drv early, before XNU
+  made prelinked-kext text executable. Run 38 gates the call on
+  `exy_dbg_watch` (core data, 0 until after the 32 KiB md1 read) in
+  fiq.S; flashed and rebooted.
+* Run 38 image `out/xnu-boot.img`: sha256
+  `7182ddf510c09e5b79c0f4d19cf73e2734cfbb0637952de6ba9d1be6277fb02b`.

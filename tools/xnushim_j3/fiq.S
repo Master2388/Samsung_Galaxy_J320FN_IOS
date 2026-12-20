@@ -56,13 +56,19 @@ exy_fiq:
         str     r12, [sp, #8]
         mrs     r12, spsr
         str     r12, [sp, #12]
-        @ Call exy_debug_poll on a private FIQ stack (after watch armed).
+        @ Call exy_debug_poll only after armed (the .drv region is not
+        @ executable until later in XNU init).
+        ldr     r12, =exy_dbg_watch
+        ldr     r12, [r12]
+        cmp     r12, #0
+        beq     8f
         ldr     sp, =exy_fiq_stack
         add     sp, sp, #2048
         stmdb   sp!, {r0-r12, lr}
         ldr     r12, =exy_debug_poll
         blx     r12
         ldmia   sp!, {r0-r12, lr}
+8:
 3:
         mrs     r12, spsr
         tst     r12, #0x80              @ IRQs masked while decrementer expired?
