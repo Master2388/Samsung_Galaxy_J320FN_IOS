@@ -1131,3 +1131,16 @@ display/UI shim. Expected local file:
   masked) to see whether console-context eMMC writes are what stalls
   launchd right after user-space console writes.  New `out/xnu-boot.img`
   sha256 `c2f1a13e7404bb4cc8fb5229786041f045cc0b3dc976bffd1bc954bbd7e0c190`.
+
+* Run 64 result (IMG_1174.HEIC): launchd panicked during dyld's
+  `shared_region_map_and_slide_np` syscall 438 inside `_copyin`
+  (`pc=0x800c874c` ldm, `far=0xe`, unaligned kernel data access), with
+  `cpsr=0x200001d1` in FIQ mode (I=F=1) and stale SVC-bank registers
+  from the copyin loop (`sp=0xca76bb30`, `lr=0x802ff641`).  Run 65 adds
+  persistent-RAM FIQ-entry diagnostics (interrupted SPSR mode, path
+  counters, last LR/SPSR, and an 8-entry ring) copied into diag header
+  words 33..62, plus a one-shot raw-eMMC snapshot when the console sees
+  the panic banner.  To keep the core TEXT shim under the 0xef0-byte
+  padding budget, `trace.S` milestone wrappers move to the `.drv`
+  region (already executable by HFS mount time).  New `out/xnu-boot.img`
+  sha256 `e9161db5dc88afd0d608575c8f63ebdbf3b8be05db1ed77f66c8dc18ab35b53f`.

@@ -12,6 +12,81 @@
 
         .global exy_fiq
 exy_fiq:
+        @ Diagnostic: record every FIQ entry (interrupted SPSR mode, LR,
+        @ a small ring) to persistent shim data for panic snapshots.
+        @ Uses only r9/r12/sp (all scratch in this handler) and preserves
+        @ r0-r8/r10/lr.
+        ldr     sp, =exy_fiq_dbg
+        ldr     r12, =exy_fiq
+        cmp     r9, r12
+        beq     Ldbg_sb_ok
+        ldr     r12, [sp, #4]
+        add     r12, r12, #1
+        str     r12, [sp, #4]
+Ldbg_sb_ok:
+        ldr     r12, [sp, #0]
+        add     r12, r12, #1
+        str     r12, [sp, #0]
+        mrs     r12, spsr
+        str     lr, [sp, #32]
+        str     r12, [sp, #36]
+        ldr     r9, [sp, #0]
+        and     r9, r9, #7
+        add     r9, sp, r9, lsl #3
+        str     lr, [r9, #64]
+        str     r12, [r9, #68]
+        and     r9, r12, #0x1f
+        cmp     r9, #0x10
+        beq     Ldbg_u
+        cmp     r9, #0x13
+        beq     Ldbg_s
+        cmp     r9, #0x12
+        beq     Ldbg_i
+        cmp     r9, #0x11
+        beq     Ldbg_f
+        ldr     r9, [sp, #28]
+        add     r9, r9, #1
+        str     r9, [sp, #28]
+        b       Ldbg_path
+Ldbg_u:
+        ldr     r9, [sp, #8]
+        add     r9, r9, #1
+        str     r9, [sp, #8]
+        b       Ldbg_path
+Ldbg_s:
+        ldr     r9, [sp, #12]
+        add     r9, r9, #1
+        str     r9, [sp, #12]
+        b       Ldbg_path
+Ldbg_i:
+        ldr     r9, [sp, #16]
+        add     r9, r9, #1
+        str     r9, [sp, #16]
+        b       Ldbg_path
+Ldbg_f:
+        ldr     r9, [sp, #20]
+        add     r9, r9, #1
+        str     r9, [sp, #20]
+Ldbg_path:
+        tst     r12, #0x80
+        bne     Ldbg_p_i1
+        and     r9, r12, #0xf
+        cmp     r9, #0
+        beq     Ldbg_p_user
+        ldr     r9, [sp, #44]
+        add     r9, r9, #1
+        str     r9, [sp, #44]
+        b       Ldbg_done
+Ldbg_p_user:
+        ldr     r9, [sp, #40]
+        add     r9, r9, #1
+        str     r9, [sp, #40]
+        b       Ldbg_done
+Ldbg_p_i1:
+        ldr     r9, [sp, #48]
+        add     r9, r9, #1
+        str     r9, [sp, #48]
+Ldbg_done:
         mrc     p15, 0, r9, c0, c0, 5   @ MPIDR
         and     r9, r9, #3              @ cpu_id 0..3
         ldr     sp, =gicc
@@ -148,3 +223,11 @@ exy_fiq_sample:
         .global exy_fiq_id
 exy_fiq_id:
         .word   0
+        .global exy_fiq_dbg
+        .balign 32
+exy_fiq_dbg:
+        /* 0 total, 4 bad_sb, 8 cnt_user, 12 cnt_svc, 16 cnt_irq,
+         * 20 cnt_fiq, 24 cnt_abt, 28 cnt_other, 32 last_lr,
+         * 36 last_spsr, 40 path_user, 44 path_cd4(I=0 kernel),
+         * 48 path_p3(I=1), 52..60 spare, 64..127 ring of 8 (lr,spsr) */
+        .space  128

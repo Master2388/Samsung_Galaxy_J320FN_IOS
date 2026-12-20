@@ -607,10 +607,10 @@ def build_shim(text_va, data_va):
     with tempfile.TemporaryDirectory() as d:
         elf = os.path.join(d, "shim.elf")
         objs = []
-        for src in ("shim.c", "fb.c", "font8x8.c", "shim_hw.c", "emmc.c", "aks.c"):
+        for src in ("shim.c", "fb.c", "font8x8.c", "shim_hw.c", "emmc.c", "aks.c", "trace.S"):
             obj = os.path.join(d, src[:-2] + ".o")
             subprocess.run([CC, *cflags, "-c", "-o", obj, f"{SHIM_DIR}/{src}"], check=True)
-            if src in ("emmc.c", "aks.c"):
+            if src in ("emmc.c", "aks.c", "trace.S"):
                 subprocess.run([CROSS + "objcopy", "--prefix-alloc-sections=.drv", obj], check=True)
             objs.append(obj)
         # Everything executable must live in the kernel __TEXT padding:
@@ -622,7 +622,6 @@ def build_shim(text_va, data_va):
                         f"-Wl,--defsym=DRV_BASE={DRV_AREA[0]:#x}",
                         f"-Wl,-T,{SHIM_DIR}/shim.ld", "-Wl,-e,0", "-o", elf,
                         f"{SHIM_DIR}/fiq.S", f"{SHIM_DIR}/taps.S",
-                        f"{SHIM_DIR}/trace.S",
                         *objs, "-lgcc"], check=True)
         st = subprocess.run([READELF, "-sW", elf], capture_output=True, text=True, check=True).stdout
         syms = {}
