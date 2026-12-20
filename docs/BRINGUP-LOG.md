@@ -756,3 +756,11 @@ display/UI shim. Expected local file:
   (0, 12299..12300, 23561). Flashed those 4 blocks to `userdata` with
   `tools/j3flash_diff.py` (verified, new sha256 starts `9b2ea675...`).
   Kernel unchanged (Run 32 `out/xnu-boot.img`); awaiting boot result.
+
+* Run 33 result (IMG_0024.HEIC): same S0..S9/SDE with mount still stuck;
+  pre-seeded private dirs from macOS used four U+0000 prefix chars on
+  disk, while XNU kernel's `hfs_private_names` string is UTF-8 U+2400
+  (E2 90 80 x4) + "HFS+ Private Data". Patched the two catalog name
+  copies (folder record key + thread record data) in `out/var3.img`
+  from U+0000 x4 to U+2400 x4 (1 changed block, 12299) and sparse-
+  flashed it to userdata; verified.  Awaiting Run 34 boot.
