@@ -764,3 +764,12 @@ display/UI shim. Expected local file:
   copies (folder record key + thread record data) in `out/var3.img`
   from U+0000 x4 to U+2400 x4 (1 changed block, 12299) and sparse-
   flashed it to userdata; verified.  Awaiting Run 34 boot.
+
+* Run 34 result (IMG_0026.heic): mount now issued two **successful writes**
+  S10/S11 to the catalog B-tree header/leaf nodes (`cnt=8192`,
+  `fl=0x100`, `blk=98376/98392`, `LMKTOUB`, `SDE`), proving the md1
+  write path works too. It then stops (likely private-dir handling
+  depends on which on-disk prefix encoding XNU uses). Built `out/var4.img`
+  containing BOTH private-folder names (U+2400x4 from var3 and a fresh
+  NULx4 one created by macOS hardlink), sparse-flashed 5 blocks to
+  userdata (verified, sha starts `379b07c9...`).
