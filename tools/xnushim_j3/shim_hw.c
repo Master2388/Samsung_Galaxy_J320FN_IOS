@@ -170,6 +170,9 @@ void exy_diag_fill(void)
     exy_diag_buf[32] = exy_dbg[15];
     for (uint32_t i = 0; i < 24u; i++)
         exy_diag_buf[33u + i] = exy_fiq_dbg[i];
+    exy_diag_buf[46] = (uint32_t)gicd;
+    exy_diag_buf[47] = (uint32_t)gicc;
+    exy_diag_buf[48] = (uint32_t)gpt0;
     {
         uint32_t cpsr;
         __asm__ volatile("mrs %0, cpsr" : "=r"(cpsr));
@@ -379,6 +382,33 @@ static void fb_puthex(uint32_t v)
         fb_putc(hx[(v >> i) & 15u]);
 }
 
+/* Late re-map of low-address peripherals into the kernel high VA space.
+ * During __ARM_USER_PROTECT__ copyin/out, TTBR0 points at the user page
+ * table and only TTBR1 (kernel high VAs) stays accessible.  The FIQ
+ * handler must access GIC and GPTIMER0 through these high VAs or a timer
+ * FIQ inside copyin faults at the identity address. */
+void exy_remap_periph(void);
+void (*volatile exy_remap_periph_fn)(void);
+static uint32_t periph_remapped;
+
+void exy_remap_periph(void)
+{
+    if (periph_remapped)
+        return;
+    uintptr_t ngicd = ml_io_map(GICD_PA, 0x1000);
+    uintptr_t ngicc = ml_io_map(GICC_PA, 0x1000);
+    uintptr_t ngpt0 = ml_io_map(GPTIMER0_PA, 0x1000);
+    if (!ngicd || !ngicc || !ngpt0)
+        return;
+    gicd = ngicd;
+    gicc = ngicc;
+    gpt0 = ngpt0;
+    uint8_t *cpu = cpu_data_ptr();
+    if (cpu)
+        *(volatile uint32_t *)(cpu + 0x84) = (uint32_t)gpt0;
+    periph_remapped = 1;
+}
+
 /* ---- timer / GIC init (replaces pe_arm_init_timer AIC setup) ---- */
 uintptr_t exy_timer_init(uintptr_t aic_unused)
 {
@@ -460,6 +490,7 @@ uintptr_t exy_timer_init(uintptr_t aic_unused)
 
     last_feed = timer_now();
     exy_diag_fill_fn = exy_diag_fill;
+    exy_remap_periph_fn = exy_remap_periph;
     wdt_feed();
     return gpt0;
 }

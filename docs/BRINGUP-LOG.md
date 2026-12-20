@@ -1169,3 +1169,19 @@ display/UI shim. Expected local file:
   the exact Run 64 memory layout (top/rootdisk 0x81274000) while keeping
   the direct panic snapshot hook.  New `out/xnu-boot.img` sha256
   `96cdcc836cef92b71cdc4617c933bf4e445cf779935145eea1545f20b07d31ae`.
+
+* Run 67 result (diag67): snapshot seq=2 showed the last FIQ entering at
+  `lr=0x800c8758` / `spsr=0x20000013` (copyin loop, SVC/ARM), with sample
+  count 267 vs diagnostic count 268 (handler faulted before sample update).
+  Root cause identified: `__ARM_USER_PROTECT__` switches TTBR0 to the user
+  page table inside copyin; the FIQ handler still used low identity-mapped
+  peripheral VAs (GICC 0x12002000), so a timer FIQ during copyin took a
+  data abort in FIQ mode, was redirected through `thread->recover`
+  (0x800c8894) while still in FIQ mode, popped r4/r5/r6 from GICC_CTLR/PMR
+  (`0xf`/`0xf0`/`2`), set r0=0xe and returned via `bx lr` to the copyin
+  loop, producing the `ldm r0=0xe` FIQ-mode panic.  Run 68 maps GICD/GICC/
+  GPTIMER0 into kernel high VAs with `ml_io_map` at first md strategy,
+  updates `cpu_data+0x84`, and makes `exy_fiq` load the current `gpt0` VA
+  into r10 each entry so all FIQ/IRQ peripheral accesses stay in TTBR1
+  during user-protected copyin.  New `out/xnu-boot.img` sha256
+  `08cc98c446ca552d23fbd9d4a4b95c8dfe9464a180a356e3279edcfe5f19fe3f`.

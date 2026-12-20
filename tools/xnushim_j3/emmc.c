@@ -179,6 +179,7 @@ extern void exy_putc(char c);
 extern uint32_t exy_diag_buf[64];
 extern void (*volatile exy_diag_fill_fn)(void);
 extern void (*volatile exy_panic_snap_fn)(void);
+extern void (*volatile exy_remap_periph_fn)(void);
 static void emmc_snapshot(void);
 static void exy_panic_snapshot(void);
 static void log_init(void)
@@ -187,6 +188,8 @@ static void log_init(void)
         emmc_putc = (void (*)(char))((uintptr_t)exy_putc | 1u);
     if (!exy_panic_snap_fn)
         exy_panic_snap_fn = exy_panic_snapshot;
+    if (exy_remap_periph_fn)
+        exy_remap_periph_fn();
 }
 static void puts_(const char *s)
 {

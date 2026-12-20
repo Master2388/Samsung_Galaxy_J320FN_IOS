@@ -87,6 +87,8 @@ Ldbg_p_i1:
         add     r9, r9, #1
         str     r9, [sp, #48]
 Ldbg_done:
+        ldr     sp, =gpt0               @ use current (possibly remapped) timer VA
+        ldr     r10, [sp]
         mrc     p15, 0, r9, c0, c0, 5   @ MPIDR
         and     r9, r9, #3              @ cpu_id 0..3
         ldr     sp, =gicc
