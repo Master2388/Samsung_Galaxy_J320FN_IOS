@@ -917,3 +917,15 @@ display/UI shim. Expected local file:
   overhead/flood and pinpoints the next HFS milestone reached or missed.
 * Run 48 image `out/xnu-boot.img`: sha256
   `eacd60464e39ec366174f3253d4adcc91b5ca0f63d215ff424c352caba7ada09`.
+
+* Run 48 result (IMG_1133.HEIC): markers `<1><2><3>` appear after S8
+  before S9, then `<4><5><6><7><8><9>` after watch armed/SDE; marker `<a>`
+  is not expected because 1 GiB non-journaled var has no metadata zone.
+  Screen then stays at `P=800c54d4 n=49` (fbcon_putc during marker
+  printing) with no HorizonSetup mount status.  Run 49 adds after-return
+  markers `<e>` for buf_invalidateblks and `<i>` for
+  hfs_erase_unused_nodes, `<b>/<c>` around the final mount lock/unlock
+  after erase, and a `<j>..<k>/<z>` wrapper around the
+  hfs_MountHFSPlusVolume call in hfs_mountfs (success/error return).
+* Run 49 image `out/xnu-boot.img`: sha256
+  `0c5599f7f63cb00bcf0ca3e97638958e55d31fac8957bd4db5986adec697d951`.

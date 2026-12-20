@@ -131,6 +131,30 @@ void exy_debug_poll(void)
     fb_status(b);
 }
 
+extern void exy_mark_char(char c);
+static void (*volatile mark_fn)(char);
+static void trace_mark(char c)
+{
+    if (!mark_fn)
+        mark_fn = (void (*)(char))((uintptr_t)exy_mark_char | 1u);
+    mark_fn(c);
+}
+
+/* Wraps hfs_MountHFSPlusVolume call in hfs_mountfs: <j> before, <k> on
+ * success / <z> on error after.  Exact 7-arg ABI matches the caller. */
+typedef int (*hfs_mountvol_fn_t)(void *, void *, int64_t, uint64_t,
+                                 void *, void *, void *);
+int exy_trace_mountvol(void *a, void *b, int64_t c, uint64_t d,
+                       void *e, void *f, void *g)
+{
+    trace_mark('j');
+    hfs_mountvol_fn_t fn =
+        (hfs_mountvol_fn_t)(uintptr_t)0x8025af89u;
+    int r = fn(a, b, c, d, e, f, g);
+    trace_mark(r == 0 ? 'k' : 'z');
+    return r;
+}
+
 /* Patched by mkxnu_j3.py at build time. */
 uint32_t exy_emmc_lba;               /* SYSTEM first LBA (0: disabled) */
 uint32_t exy_var_lba, exy_var_sectors;

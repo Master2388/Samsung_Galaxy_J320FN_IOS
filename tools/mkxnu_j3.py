@@ -80,18 +80,20 @@ HOOKS = {
     0x80364390: (bytes.fromhex("f0b503af2de9000d"), "exy_halt_restart"),
 }
 
-# Run 48 targeted HFS mount milestone call-site hooks (trace.S wrappers).
+# Run 49 targeted HFS mount milestone call-site hooks (trace.S wrappers).
 CALL_HOOKS = {
     0x8025bbaa: (bytes.fromhex("e7f533f8"), "exy_call_1"),  # kernel_thread_start
     0x802581aa: (bytes.fromhex("05f0fffa"), "exy_call_2"),  # hfs_systemfile_lock
     0x802581e2: (bytes.fromhex("1df04bff"), "exy_call_3"),  # ScanUnmapBlocks
     0x802581fe: (bytes.fromhex("d4f507fc"), "exy_call_4"),  # wakeup COMPLETED
-    0x80258210: (bytes.fromhex("83f6eefd"), "exy_call_5"),  # buf_invalidateblks
+    0x80258210: (bytes.fromhex("83f6eefd"), "exy_call_5a"), # buf_invalidateblks
     0x8025beec: (bytes.fromhex("e8f7f0fb"), "exy_call_6"),  # privatedir FILE
     0x8025bef4: (bytes.fromhex("e8f7ecfb"), "exy_call_7"),  # privatedir DIR
     0x8025bf06: (bytes.fromhex("00f0bbfe"), "exy_call_8"),  # hfs_remove_orphans
-    0x8025bf18: (bytes.fromhex("01f07cf9"), "exy_call_9"),  # hfs_erase_unused_nodes
-    0x8025bf82: (bytes.fromhex("e2f715fd"), "exy_call_a"),  # hfs_recording_init
+    0x8025bf18: (bytes.fromhex("01f07cf9"), "exy_call_9a"), # hfs_erase_unused_nodes
+    0x8025bf90: (bytes.fromhex("66f6aafd"), "exy_call_b"),  # lck_mtx_lock after erase
+    0x8025bf9e: (bytes.fromhex("66f6ebfd"), "exy_call_c"),  # lck_mtx_unlock after erase
+    0x80255ee4: (bytes.fromhex("05f050f8"), "exy_trace_mountvol"), # hfs_MountHFSPlusVolume
 }
 
 VTABLE_HOOKS = {
