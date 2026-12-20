@@ -160,7 +160,7 @@ for _c in range(4):
                "function-enable_core"):
         DT_RENAME[(f"cpu{_c}", _p)] = "x-" + _p
 
-ARM_IO_KEEP = {"aic", "uart0"}
+ARM_IO_KEEP = {"aic", "uart0", "clcd"}
 TOP_OFF = {"buttons", "dock", "charger", "baseband", "backlight", "sacm"}
 
 
@@ -595,10 +595,10 @@ def build_shim(text_va, data_va):
     with tempfile.TemporaryDirectory() as d:
         elf = os.path.join(d, "shim.elf")
         objs = []
-        for src in ("shim.c", "fb.c", "font8x8.c", "shim_hw.c", "emmc.c", "aks.c"):
+        for src in ("shim.c", "fb.c", "font8x8.c", "shim_hw.c", "emmc.c", "aks.c", "disp.c"):
             obj = os.path.join(d, src[:-2] + ".o")
             subprocess.run([CC, *cflags, "-c", "-o", obj, f"{SHIM_DIR}/{src}"], check=True)
-            if src in ("emmc.c", "aks.c"):
+            if src in ("emmc.c", "aks.c", "disp.c"):
                 subprocess.run([CROSS + "objcopy", "--prefix-alloc-sections=.drv", obj], check=True)
             objs.append(obj)
         # Everything executable must live in the kernel __TEXT padding:
@@ -710,6 +710,30 @@ def build(cmdline, emmc_root=False, emmc_var=False, trust_cache=()):
         o = va - start
         assert struct.unpack_from("<I", img, o)[0] == orig, f"VT {va:#x} ({sym}) mismatch"
         struct.pack_into("<I", img, o, syms[sym])
+    # AppleCLCD / AppleMobileCLCD vtable hooks (same n94 13G36 layout as
+    # m0xnu): restore the hardware-touching slots to IOMobileFramebuffer
+    # base methods and plug in the SC9830 DISPC0 framebuffer hooks.
+    iomfb_vt = 0x80d43700
+    for vt_va, s270_orig in ((0x80d6a2f0, 0x80d4beb5),
+                             (0x80d6a9e4, 0x80d4d959)):
+        clcd_vt = vt_va - start
+        assert struct.unpack_from("<I", img, clcd_vt + 270 * 4)[0] == s270_orig, \
+            f"AppleCLCD vtable {vt_va:#x} slot270 mismatch"
+        for slot in (43, 122, 139, 211, 221, *range(236, 312)):
+            src = iomfb_vt - start + slot * 4
+            dst = clcd_vt + slot * 4
+            img[dst:dst + 4] = img[src:src + 4]
+        for slot, val in (
+                (90, syms["exy_clcd_start"]),
+                (146, 0x80d37099),      # IOMobileFramebuffer::newUserClient
+                (262, 0x80d3ceb9),
+                (263, 0x80d3ceb9),
+                (270, syms["exy_clcd_start_hardware"]),
+                (272, syms["exy_clcd_swap_begin"]),
+                (275, syms["exy_clcd_verify_swap"]),
+                (278, syms["exy_clcd_s278"]),
+                (312, syms["exy_clcd_noop"])):
+            struct.pack_into("<I", img, clcd_vt + slot * 4, val)
     # Resolve original Thumb BL targets of the checkpoint sites from the
     # untouched kernel bytes, then assemble all entry/MMU/checkpoint stubs.
     resolved = []

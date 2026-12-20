@@ -1,0 +1,298 @@
+/*
+ * Minimal SC9830 DISPC0 OSD backend for IOMobileFramebuffer.
+ *
+ * Reuses the stock iOS 9.3.5 n94 IOMobileFramebuffer / AppleMobileCLCD
+ * classes, but replaces AppleCLCD's hardware-touching vtable slots with
+ * the small set of hooks below.  The bootloader already configured
+ * DISPC0 OSD layer 0 to scan out 720x1280x32 from 0x9eb74000; we simply
+ * copy each IOSurface swap into that same buffer, so the panel updates as
+ * soon as DISPC0 scans the new pixels.  No Exynos CLCD/DSIM registers are
+ * touched.
+ *
+ * VSYNC completion / VBL delivery uses an XNU thread_call timer scheduled
+ * at 60 Hz (timebase on this port is 32.768 kHz: 546 ticks/frame).
+ */
+#include <stdint.h>
+
+#define PHYS_TO_KV_OFF   0u          /* SC9830 XNU identity map (phys == virt) */
+#define XNU_RAM_END_PA   0x87800000u /* PHYS + MEMSIZE (120 MiB) */
+#define DISP_FB_PA       0x9eb74000u /* loader / DISPC0 OSD base buffer */
+#define DISP_W           720u
+#define DISP_H           1280u
+#define DISP_STRIDE      (DISP_W * 4u)
+#define FOURCC_BGRA      0x42475241u
+#define FRAME_TICKS      546ull      /* 32768 / 60 */
+#define FRAME_NS         16666667u
+
+/* XNU helpers (same n94 13G36 kernelcache addresses used by m0xnu). */
+typedef void *(*tc_alloc_t)(void (*)(void *, void *), void *);
+#define tc_alloc ((tc_alloc_t)0x800456e9)
+typedef int (*tc_enter_delayed_int_t)(void *, uint32_t, uint32_t, uint32_t,
+                                      uint32_t, uint32_t, uint32_t, uint32_t, uint32_t);
+#define tc_enter_delayed_int ((tc_enter_delayed_int_t)0x800465e9)
+#define tc_enter_delayed(tc, dl) \
+    tc_enter_delayed_int((tc), 0u, 0u, 0u, (uint32_t)(dl), (uint32_t)((dl) >> 32), 0u, 0u, 1u)
+#define clk_int_deadline ((void (*)(uint32_t, uint32_t, uint64_t *))0x8001edbd)
+
+typedef void (*iomfb_swap_complete_t)(void *self, int completed);
+#define iomfb_swap_complete ((iomfb_swap_complete_t)0x80d39a55)
+typedef void (*iomfb_vbl_notify_t)(void *self, uint32_t period_ns);
+#define iomfb_vbl_notify ((iomfb_vbl_notify_t)0x80d3a375)
+typedef int (*iomfb_start_t)(void *self, void *provider);
+#define iomfb_start ((iomfb_start_t)0x80d360b9)
+typedef void (*iomfb_vbl_clients_t)(void *self, uint32_t, uint32_t, uint32_t,
+                                    uint32_t, uint32_t, uint32_t);
+#define iomfb_vbl_clients ((iomfb_vbl_clients_t)0x80d376ed)
+
+extern void exy_putc(char c);
+extern volatile uint32_t exy_dbg_watch;
+extern volatile uint32_t exy_display_active;
+
+static void *vsync_tc;
+static uint64_t vsync_next_dl;
+static volatile uint32_t disp_swaps;
+
+static void dputs(const char *s)
+{
+    while (*s)
+        exy_putc(*s++);
+}
+
+static void dputdec(uint32_t v)
+{
+    char b[12];
+    int i = 0;
+    if (!v) {
+        exy_putc('0');
+        return;
+    }
+    while (v) {
+        b[i++] = (char)('0' + (v % 10u));
+        v /= 10u;
+    }
+    while (i--)
+        exy_putc(b[i]);
+}
+
+static void copy_row(uint8_t *dst, const uint8_t *src, uint32_t nbytes)
+{
+    uint32_t n = nbytes >> 2;
+    uint32_t *d = (uint32_t *)(void *)dst;
+    const uint32_t *s = (const uint32_t *)(const void *)src;
+    while (n >= 8u) {
+        d[0] = s[0]; d[1] = s[1]; d[2] = s[2]; d[3] = s[3];
+        d[4] = s[4]; d[5] = s[5]; d[6] = s[6]; d[7] = s[7];
+        d += 8; s += 8; n -= 8u;
+    }
+    while (n--)
+        *d++ = *s++;
+}
+
+/* Extract physical memory segments from an IOMobileFramebuffer IOSurface
+ * and copy them into the fixed DISPC0 OSD framebuffer at 0x9eb74000. */
+static uint32_t blit_surface(void *surf)
+{
+    typedef void *(*get_md_t)(void *surf, uint32_t plane);
+    typedef uint32_t (*get_off_t)(void *surf, uint32_t plane);
+    typedef uint32_t (*get_phys_t)(void *md, uint32_t off, uint32_t *len);
+
+    if (!surf)
+        return 0;
+    void **svt = *(void ***)surf;
+    if (!svt)
+        return 0;
+    void *md = ((get_md_t)svt[0x64 / 4])(surf, 0);
+    if (!md)
+        return 0;
+    uint32_t base_off = ((get_off_t)svt[0x6c / 4])(surf, 0);
+    uint32_t src_stride = *(const uint32_t *)((const uint8_t *)surf + 0x68);
+    if (src_stride < DISP_STRIDE || src_stride > DISP_STRIDE * 4u ||
+        (src_stride & 3u) != 0u)
+        src_stride = DISP_STRIDE;
+
+    void **mvt = *(void ***)md;
+    if (!mvt)
+        return 0;
+    get_phys_t get_phys = (get_phys_t)mvt[0x84 / 4];
+    if (!get_phys)
+        return 0;
+
+    uint8_t *dst = (uint8_t *)(uintptr_t)DISP_FB_PA;
+    uint32_t total_src = DISP_H * src_stride;
+    uint32_t seg_off = 0, seg_pa = 0, seg_end = 0;
+    uint32_t rows_done = 0;
+
+    for (uint32_t y = 0; y < DISP_H; y++) {
+        uint32_t row_off = y * src_stride;
+        uint32_t row_dst = y * DISP_STRIDE;
+        uint32_t x = 0;
+        while (x < DISP_STRIDE) {
+            uint32_t cur = row_off + x;
+            if (cur >= seg_end) {
+                uint32_t sl = 0;
+                uint32_t p = get_phys(md, base_off + cur, &sl);
+                if (!p || !sl || (p & 3u) || p < 0x80000000u ||
+                    p >= XNU_RAM_END_PA)
+                    goto done;
+                uint32_t rem = total_src - cur;
+                if (sl > rem)
+                    sl = rem;
+                if (sl > XNU_RAM_END_PA - p)
+                    sl = XNU_RAM_END_PA - p;
+                seg_off = cur;
+                seg_pa = p;
+                seg_end = cur + sl;
+            }
+            uint32_t chunk = DISP_STRIDE - x;
+            uint32_t avail = seg_end - cur;
+            if (avail < chunk)
+                chunk = avail;
+            uintptr_t src_va = (uintptr_t)(seg_pa + (cur - seg_off) +
+                                           PHYS_TO_KV_OFF);
+            copy_row(dst + row_dst + x, (const uint8_t *)src_va, chunk);
+            x += chunk;
+        }
+        rows_done++;
+    }
+done:
+    __asm__ volatile("dsb sy" ::: "memory");
+    return rows_done;
+}
+
+void exy_clcd_swap_begin(uint8_t *self);
+
+static int vbl_gated_action(void *owner, void *a0, void *a1, void *a2, void *a3)
+{
+    (void)a0; (void)a1; (void)a2; (void)a3;
+    uint8_t *s = (uint8_t *)owner;
+    if (*(void **)(s + 0x918))
+        iomfb_swap_complete(owner, 1);
+    iomfb_vbl_notify(owner, FRAME_NS);
+    if (*(uint32_t *)(s + 0x92c))
+        iomfb_vbl_clients(owner, *(uint32_t *)(s + 0x58),
+                          *(uint32_t *)(s + 0x5c), *(uint32_t *)(s + 0x60),
+                          *(uint32_t *)(s + 0x64), *(uint32_t *)(s + 0x68),
+                          *(uint32_t *)(s + 0x6c));
+    if (!*(void **)(s + 0x918) && *(void **)(s + 0x91c))
+        exy_clcd_swap_begin(s);
+    return 0;
+}
+
+static void exy_vsync_tick(void *p0, void *p1)
+{
+    (void)p1;
+    uint8_t *self = (uint8_t *)p0;
+    uint64_t now = 0;
+    clk_int_deadline(0, 1000, &now);
+    vsync_next_dl = now + FRAME_TICKS;
+    if (vsync_tc)
+        tc_enter_delayed(vsync_tc, vsync_next_dl);
+    if (!self)
+        return;
+    void *gate = *(void **)(self + 0x970);
+    if (gate) {
+        typedef int (*run_action_t)(void *g,
+                                    int (*fn)(void *, void *, void *, void *, void *),
+                                    void *, void *, void *, void *);
+        void **gvt = *(void ***)gate;
+        if (gvt)
+            ((run_action_t)gvt[0x70 / 4])(gate, vbl_gated_action, 0, 0, 0, 0);
+    } else {
+        vbl_gated_action(self, 0, 0, 0, 0);
+    }
+}
+
+int exy_clcd_start(void *self, void *provider)
+{
+    int r = iomfb_start(self, provider);
+    if (r && !vsync_tc) {
+        vsync_tc = tc_alloc(exy_vsync_tick, self);
+        if (vsync_tc) {
+            uint64_t dl = 0;
+            clk_int_deadline(100, 1000000, &dl);
+            tc_enter_delayed(vsync_tc, dl);
+        }
+    }
+    return r;
+}
+
+void exy_clcd_s278(uint8_t *self)
+{
+    /* Mirror IOMobileFramebuffer slot 278 init without the PurpleGfxMem
+     * default-surface lookup that would sleep forever without Apple VRAM. */
+    for (uint32_t i = 0; i < 0x220u; i += 4u)
+        *(uint32_t *)(self + 0x88u + i) = 0;
+    for (uint32_t i = 0; i < 0x224u; i += 4u)
+        *(uint32_t *)(self + 0x6f0u + i) = 0;
+    *(uint32_t *)(self + 0xa6cu) = 0;
+    *(uint32_t *)(self + 0x138u) = 0;
+    *(uint32_t *)(self + 0x128u) = ~0u;
+    *(uint32_t *)(self + 0x12cu) = ~0u;
+}
+
+int exy_clcd_start_hardware(uint8_t *self, void *provider)
+{
+    (void)provider;
+    *(uint32_t *)(self + 0x998u) = DISP_W;
+    *(uint32_t *)(self + 0x99cu) = DISP_H;
+    *(uint32_t *)(self + 0x9bcu) = 1;          /* current power state on */
+    *(uint32_t *)(self + 0x9c0u) = 1;          /* target power state on */
+    *(uint32_t *)(self + 0x9e4u) = FOURCC_BGRA;
+    *(uint32_t *)(self + 0x9e8u) = 1;
+    *(uint32_t *)(self + 0x9ecu) = 4;
+    *(uint32_t *)(self + 0x9f4u) = DISP_STRIDE;
+    *(uint32_t *)(self + 0xa04u) = DISP_STRIDE;
+    *(uint8_t *)(self + 0xa18u) = 1;           /* isMainDisplay */
+    *(uint8_t *)(self + 0xa1au) = 1;
+    return 1;
+}
+
+int exy_clcd_verify_swap(void *self, uint8_t *req)
+{
+    (void)self;
+    return req ? 1 : 0;
+}
+
+void exy_clcd_noop(void)
+{
+}
+
+void exy_clcd_swap_begin(uint8_t *self)
+{
+    if (*(void **)(self + 0x918))
+        return;
+    uint8_t *req = *(uint8_t **)(self + 0x91c);
+    if (!req)
+        return;
+
+    /* Pop req from TAILQ (tqh_first +0x91c, tqh_last +0x920, next +12, prev +16). */
+    void *next = *(void **)(req + 12);
+    void **prev = *(void ***)(req + 16);
+    if (next)
+        *(void ***)((uint8_t *)next + 16) = prev;
+    else
+        *(void ***)(self + 0x920) = prev;
+    *prev = next;
+    *(void **)(self + 0x918) = req;
+
+    void *s0 = *(void **)(req + 20);
+    void *s1 = *(void **)(req + 24);
+    void *s2 = *(void **)(req + 28);
+    void *surf0 = s0 ? s0 : (s1 ? s1 : s2);
+    uint32_t nz = surf0 ? blit_surface(surf0) : 0;
+
+    if (!disp_swaps) {
+        /* Stop the FIQ status strip and timer heartbeat from drawing over
+         * the UI; keep the text console for kernel panic diagnostics. */
+        exy_dbg_watch = 0;
+        exy_display_active = 1;
+    }
+    disp_swaps++;
+    if (disp_swaps <= 4u) {
+        dputs("FDISP swap=");
+        dputdec(disp_swaps);
+        dputs(" rows=");
+        dputdec(nz);
+        dputs("\n");
+    }
+}

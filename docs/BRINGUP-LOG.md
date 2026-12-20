@@ -1212,3 +1212,28 @@ display/UI shim. Expected local file:
   `docs/M3D-MINIMAL-LAUNCHD.md`.  Rootfs sparse diff is 777 4 KiB blocks
   (~3.2 MiB); rootfs sha256 starts `afac264ad0d74e3b`.  Kernel unchanged
   (Run 69 `out/xnu-boot.img`).
+
+* Run 70 result (IMG_1190.HEIC + diag70.bin): the LaunchDaemons whitelist
+  removed the mediaserverd/nsurlsessiond/sandbox flood.  HorizonSetup ran
+  and mounted /private/var, launchd parsed SpringBoard/backboardd/keybagd/
+  securityd/assertiond/powerd and stayed alive.  The lone trailing
+  `launchd + 85529 ...: 0x3` line is a non-fatal `__os_assumes_log` from
+  launchd's XPC path (`kpersona_pidinfo` -> ESRCH when the target process
+  has no persona), not a panic.  The screen remains the kernel console
+  because the DT fixup disables the `clcd` node, so backboardd has no
+  IOMobileFramebuffer service to attach to.
+
+* Run 71: display/framebuffer bring-up, adapted from m0xnu's proven
+  AppleMobileCLCD hook layout (same n94 kernelcache): DT keeps `clcd`
+  enabled; `mkxnu_j3.py` restores AppleCLCD/AppleMobileCLCD hardware
+  vtable slots to IOMobileFramebuffer base methods and installs new
+  `tools/xnushim_j3/disp.c` hooks (`exy_clcd_start`,
+  `exy_clcd_start_hardware`, `exy_clcd_swap_begin`,
+  `exy_clcd_verify_swap`, `exy_clcd_s278`, `exy_clcd_noop`).
+  `exy_clcd_swap_begin` copies each IOSurface swap into the bootloader's
+  fixed DISPC0 OSD framebuffer at 0x9eb74000; swap completion/VBL uses a
+  60 Hz XNU thread_call timer (546 ticks at 32.768 kHz).  On first swap
+  the FIQ status strip and moving heartbeat are disabled so they do not
+  overwrite the UI.  New `out/xnu-boot.img` sha256
+  `5cf31a2ef954b530998e27ecc3414bf9686fc87261bc289d7b0ed3c120da619e`;
+  rootfs unchanged (Run 70 whitelist).

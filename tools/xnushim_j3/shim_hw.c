@@ -138,6 +138,7 @@ extern void fbcon_putc(char c);
 
 uintptr_t gicd, gicc, gpt0, wdt_ap, wdt_ca7, adi_ctl, adi_slave, fb_va;
 volatile uint32_t exy_dbg_watch;
+volatile uint32_t exy_display_active;
 uint8_t exy_fiq_stack[2048] __attribute__((aligned(8)));
 uint64_t exy_deadline[4] __attribute__((aligned(8)));
 uint32_t exy_dbg[16];
@@ -500,6 +501,8 @@ static uint32_t hb_count;
 static uint32_t hb_x = 60u;
 static void hb_tick(void)
 {
+    if (exy_display_active)
+        return;
     /* Moving 4x4 green block on row 1268..1271: if it keeps moving while
      * logs are stopped, XNU timer/FIQ ticks are alive. */
     hb_count++;
