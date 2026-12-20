@@ -1663,3 +1663,24 @@ display/UI shim. Expected local file:
   before the 02:48:33 stop.  Rootfs backup `out/rootfs-j3-run94.hfsx`,
   diff 28 4 KiB blocks / 11 runs; kernel unchanged (Run 92 `e6da1884...`),
   var unchanged.
+
+* Run 95 result (var95 + diag95): two boots were captured.  The `ps` log
+  segments show both boots reaching securityd late (PID98 in boot 1, PID100
+  in boot 2) and stopping around 02:48:31-33.  The fast spindump
+  `securityd_98` (02:48:29) caught that process starting up (main thread in
+  dyld/dlopen; another thread in securityd +0xaa690), and `taskinfo`
+  captured the next securityd PID100 with its
+  `/Library/Keychains/keychain-2.db` queue thread RUNNING at 32% CPU just
+  before the freeze; the following `securityd_100` spindump is 0 bytes.
+  Inspection of `keychain-2.db` without its WAL shows it is only a 4096-byte
+  file with no tables: the entire keychain schema/data lives in the stale
+  1,825,192-byte `keychain-2.db-wal` (443 frames) plus `-shm`, which
+  securityd's SQLite path must recover/access.  Run 96 tests this directly:
+  a sparse `userdata` update (`var95.img` -> `var96var.img`, 10 4 KiB blocks)
+  deletes `Keychains/keychain-2.db`, `-wal` and `-shm` (directory stays
+  64:64/0755) so securityd creates a fresh keychain DB, and the rootfs
+  diagnostics switch back to the proven targeted spindump on lockdownd +
+  SpringBoard + backboardd (`1 200`, every 2 s), taskinfo lockdownd, and
+  `/bin/ps` every 1 s to catch the next blocker after securityd.  Rootfs
+  backup `out/rootfs-j3-run95.hfsx`, diff 31 4 KiB blocks / 14 runs; kernel
+  unchanged (Run 92 `e6da1884...`).
