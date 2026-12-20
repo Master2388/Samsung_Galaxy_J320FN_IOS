@@ -24,12 +24,37 @@ void (*volatile exy_ramlog_putc)(char);
 extern volatile uint32_t exy_dbg_watch;
 void exy_putc(char c);
 
-/* Called by trace.S core trampolines (safe before .drv is executable). */
-void exy_trace_char(char c)
+struct trace_slot { uint32_t caller; uint8_t marker; uint8_t count; uint16_t pad; };
+static struct trace_slot trace_seen[16];
+
+/* Called by trace.S core trampolines (safe before .drv is executable).
+ * Print the first few occurrences of each distinct (caller, marker) pair
+ * as "\n<c> <hex8>", so loops are visible without flooding the console. */
+void exy_trace_char(char c, uint32_t caller)
 {
     if (!exy_dbg_watch)
         return;
+    static const char hx[] = "0123456789abcdef";
+    for (int i = 0; i < 16; i++) {
+        if (trace_seen[i].caller == caller && trace_seen[i].marker == (uint8_t)c) {
+            if (trace_seen[i].count >= 4u)
+                return;
+            trace_seen[i].count++;
+            break;
+        }
+        if (!trace_seen[i].caller) {
+            trace_seen[i].caller = caller;
+            trace_seen[i].marker = (uint8_t)c;
+            trace_seen[i].count = 1u;
+            break;
+        }
+    }
+    exy_putc('\n');
     exy_putc(c);
+    exy_putc(' ');
+    for (int i = 28; i >= 0; i -= 4)
+        exy_putc(hx[(caller >> i) & 15u]);
+    exy_putc('\n');
 }
 
 void exy_putc(char c)

@@ -14,6 +14,8 @@
 exy_trace_buf_biowait:
         push    {r0-r3, r9, lr}
         movs    r0, #0x57               @ 'W'
+
+        mov     r1, lr                  @ caller return address
         bl      exy_trace_char
         pop     {r0-r3, r9, lr}
         push    {r4-r7, lr}             @ displaced 0x800dc48c
@@ -28,6 +30,8 @@ exy_trace_buf_biowait:
 exy_trace_buf_brelse:
         push    {r0-r3, r9, lr}
         movs    r0, #0x42               @ 'B'
+
+        mov     r1, lr                  @ caller return address
         bl      exy_trace_char
         pop     {r0-r3, r9, lr}
         push    {r4-r7, lr}             @ displaced 0x800db6a8
@@ -42,6 +46,8 @@ exy_trace_buf_brelse:
 exy_trace_buf_invalidateblks:
         push    {r0-r3, r9, lr}
         movs    r0, #0x49               @ 'I'
+
+        mov     r1, lr                  @ caller return address
         bl      exy_trace_char
         pop     {r0-r3, r9, lr}
         push    {r4-r7, lr}             @ displaced 0x800dbdf0
@@ -56,6 +62,8 @@ exy_trace_buf_invalidateblks:
 exy_trace_msleep:
         push    {r0-r3, r9, lr}
         movs    r0, #0x53               @ 'S'
+
+        mov     r1, lr                  @ caller return address
         bl      exy_trace_char
         pop     {r0-r3, r9, lr}
         push    {r4-r7, lr}             @ displaced 0x802b0d14
@@ -70,6 +78,8 @@ exy_trace_msleep:
 exy_trace_wakeup:
         push    {r0-r3, r9, lr}
         movs    r0, #0x4b               @ 'K'
+
+        mov     r1, lr                  @ caller return address
         bl      exy_trace_char
         pop     {r0-r3, r9, lr}
         movs    r1, #0                  @ displaced 0x802b0ebc
@@ -83,6 +93,8 @@ exy_trace_wakeup:
 exy_trace_lck_mtx_lock:
         push    {r0-r3, r9, lr}
         movs    r0, #0x6d               @ 'm'
+
+        mov     r1, lr                  @ caller return address
         bl      exy_trace_char
         pop     {r0-r3, r9, lr}
         str.w   r7, [sp, #-4]!          @ displaced 0x800c2ae8
@@ -97,6 +109,8 @@ exy_trace_lck_mtx_lock:
 exy_trace_lck_mtx_unlock:
         push    {r0-r3, r9, lr}
         movs    r0, #0x75               @ 'u'
+
+        mov     r1, lr                  @ caller return address
         bl      exy_trace_char
         pop     {r0-r3, r9, lr}
         str.w   r7, [sp, #-4]!          @ displaced 0x800c2b78
@@ -111,6 +125,8 @@ exy_trace_lck_mtx_unlock:
 exy_trace_lck_rw_done:
         push    {r0-r3, r9, lr}
         movs    r0, #0x44               @ 'D'
+
+        mov     r1, lr                  @ caller return address
         bl      exy_trace_char
         pop     {r0-r3, r9, lr}
         push    {r4, r7, lr}            @ displaced 0x800c2774
@@ -125,6 +141,8 @@ exy_trace_lck_rw_done:
 exy_trace_lck_rw_lock_shared:
         push    {r0-r3, r9, lr}
         movs    r0, #0x6c               @ 'l'
+
+        mov     r1, lr                  @ caller return address
         bl      exy_trace_char
         pop     {r0-r3, r9, lr}
         mrc     p15, 0, r1, c13, c0, 4  @ displaced 0x800c21c4
@@ -138,6 +156,8 @@ exy_trace_lck_rw_lock_shared:
 exy_trace_lck_rw_lock_exclusive:
         push    {r0-r3, r9, lr}
         movs    r0, #0x78               @ 'x'
+
+        mov     r1, lr                  @ caller return address
         bl      exy_trace_char
         pop     {r0-r3, r9, lr}
         mrc     p15, 0, r1, c13, c0, 4  @ displaced 0x800c2208
@@ -151,6 +171,8 @@ exy_trace_lck_rw_lock_exclusive:
 exy_trace_thread_block:
         push    {r0-r3, r9, lr}
         movs    r0, #0x74               @ 't'
+
+        mov     r1, lr                  @ caller return address
         bl      exy_trace_char
         pop     {r0-r3, r9, lr}
         movs    r1, #0                  @ displaced 0x8002c8d8

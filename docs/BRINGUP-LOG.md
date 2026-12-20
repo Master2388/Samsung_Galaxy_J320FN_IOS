@@ -893,3 +893,13 @@ display/UI shim. Expected local file:
   `thread_block` ('t').
 * Run 46 image `out/xnu-boot.img`: sha256
   `e634e1bcd91ce42d05ee3d34812d45d12689cac88d4b719c9c62eb8b1cdfe8b8`.
+
+* Run 46 result (IMG_1127.HEIC): trace hooks active; huge repeated
+  `mu` (lck_mtx_lock/unlock) and occasional `S`/`D`/`W`/`B`/`I` markers
+  after S9.  Status strip P=800c5530 (inside core shim trace/console
+  code), n=93 then frozen.  Run 47 passes caller LR to `exy_trace_char`
+  for every hook and prints at most 4 occurrences of each distinct
+  (marker, caller) pair as `\n<marker> <caller hex>` so the looping
+  call sites are identified without flooding the console.
+* Run 47 image `out/xnu-boot.img`: sha256
+  `a9f37312d32134c7ba4ff84e2f268ab1caabbc1c488b4a292e978fc98bec9c00`.
