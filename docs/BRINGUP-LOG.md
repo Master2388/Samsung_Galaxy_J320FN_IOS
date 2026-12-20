@@ -1087,3 +1087,18 @@ display/UI shim. Expected local file:
   palette pixel count, checksum) to distinguish normal console text
   from overwritten framebuffer data.  New `out/xnu-boot.img` sha256
   `ff59b15dcbca48bb0580ad4f8beb32eafab00bd4e3dea5474cbbdbbfeac9123e`.
+
+* Run 60 diagnostic result (TWRP dump): header seq=4 timer=1,285,248
+  ticks (~39.2 s), font checksum still `0xf49f06ef` (matches source),
+  framebuffer margins black, sampled text-grid probe `nb=148 bad=0` and
+  checksum `0x34e59180`: the framebuffer contains ONLY normal console
+  glyphs (white/black palette), not noise.  RAM log ends at `PPTP domain
+  init` (~39 s), before fsck/HorizonSetup/launchd; the board wedges at
+  varying early-boot points and the panel noise is a symptom of the
+  stall/reset, not framebuffer corruption.  Run 61 replaces the heavy
+  128 KiB strategy dump with a 4 KiB snapshot (diag header + last 3584
+  bytes of the ring) triggered from `exy_putc` on newlines / every 256
+  bytes, skipping while `emmc_in_strategy` is set, so console progress is
+  captured through launchd without disturbing HFS I/O.  New
+  `out/xnu-boot.img` sha256
+  `5f4b328ae592733b6b5906ea3d81622ab11df2e11fac6255a281f324619861a4`.

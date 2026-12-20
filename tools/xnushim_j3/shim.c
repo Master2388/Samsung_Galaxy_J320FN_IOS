@@ -20,6 +20,7 @@ extern void fbcon_attach(uint32_t *va);
 extern void fbcon_putc(char c);
 extern void j3_ramlog_putc(char c);
 void (*volatile exy_ramlog_putc)(char);
+void (*volatile exy_console_dump_fn)(char);
 
 void exy_putc(char c);
 
@@ -59,5 +60,7 @@ void exy_putc(char c)
             exy_early_len = p + 1u;
         }
     }
+    if (exy_console_dump_fn)
+        exy_console_dump_fn(c);
     __asm__ volatile("msr cpsr_c, %0" :: "r"(cpsr) : "memory");
 }

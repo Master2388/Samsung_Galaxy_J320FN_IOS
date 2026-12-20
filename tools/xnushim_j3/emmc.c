@@ -176,17 +176,16 @@ static void delay_ms(uint32_t ms) { delay_ticks(ms * 33u + 1u); }
 /* Console logging via the core shim's exy_putc; go through a function
  * pointer because .drv and the core shim are >16 MiB apart. */
 extern void exy_putc(char c);
-typedef void (*exy_dump_fn_t)(uint32_t *diag, const void *ring, uint32_t ring_len);
-extern volatile exy_dump_fn_t exy_emmc_dump_fn;
-static void exy_emmc_debug_dump(uint32_t *diag, const void *ring, uint32_t ring_len);
+extern void (*volatile exy_console_dump_fn)(char);
+static void exy_emmc_console_dump(char c);
 extern uint32_t exy_diag_buf[64];
 extern void (*volatile exy_diag_fill_fn)(void);
 static void log_init(void)
 {
     if (!emmc_putc)
         emmc_putc = (void (*)(char))((uintptr_t)exy_putc | 1u);
-    if (!exy_emmc_dump_fn)
-        exy_emmc_dump_fn = exy_emmc_debug_dump;
+    if (!exy_console_dump_fn)
+        exy_console_dump_fn = exy_emmc_console_dump;
 }
 static void puts_(const char *s)
 {
@@ -775,39 +774,50 @@ static int emmc_write_blocks(uint32_t lba, uint32_t count, const void *src)
     return 0;
 }
 
-/* Periodic raw-eMMC diagnostic checkpoint (Run 57): write a 512-byte
- * diagnostic header at LBA (userdata + 1 GiB + 1 MiB) and the 128 KiB
- * persistent RAM log ring at the following 256 sectors.  TWRP can read
- * this area directly over adb without touching the HFS volume. */
+/* Console-driven raw-eMMC diagnostic snapshot (Run 61): after each
+ * console newline (or every 256 bytes) write a 512-byte diagnostic
+ * header + the last 3584 bytes of the J3LG ring to raw userdata at
+ * 1 GiB + 1 MiB.  TWRP reads this single 4 KiB block directly. */
+#define EMMC_DBG_SCRATCH 0x9ff30000u
 static volatile uint32_t emmc_io_busy;
-static int debug_write_blocks(uint32_t lba, uint32_t count, const void *src)
+static volatile uint32_t emmc_in_strategy;
+static volatile uint32_t dbg_last_wpos;
+static void exy_emmc_console_dump(char c)
 {
-    const uint8_t *p = (const uint8_t *)src;
-    while (count) {
-        uint32_t n = count > EMMC_DMA_MAX_BLOCKS ? EMMC_DMA_MAX_BLOCKS : count;
-        uint32_t err = 0;
-        int rc = sdhost_xfer(1, (uint8_t)(n > 1 ? 25 : 24), lba, n,
-                             (void *)p, &err);
-        if (rc != 0)
-            return rc;
-        lba += n;
-        p += n * 512u;
-        count -= n;
-    }
-    return 0;
-}
-
-static void exy_emmc_debug_dump(uint32_t *diag, const void *ring, uint32_t ring_len)
-{
-    if (!card_ready || emmc_io_busy || !exy_var_lba)
+    if (!card_ready || emmc_io_busy || emmc_in_strategy || !exy_var_lba)
         return;
+    uint32_t wpos = *(volatile uint32_t *)(uintptr_t)0x9ff00004u;
+    if (c != '\n' && (wpos & 0xffu) != 0u)
+        return;
+    if (wpos == dbg_last_wpos)
+        return;
+    dbg_last_wpos = wpos;
     emmc_io_busy = 1;
-    uint32_t base = exy_var_lba + exy_var_sectors + 2048u;
-    (void)debug_write_blocks(base + 1u, ring_len >> 9, ring);
-    (void)debug_write_blocks(base, 1u, diag);
+    if (exy_diag_fill_fn)
+        exy_diag_fill_fn();
+    uint8_t *scratch = (uint8_t *)EMMC_DBG_SCRATCH;
+    for (uint32_t i = 0; i < 512u; i++)
+        scratch[i] = ((const uint8_t *)exy_diag_buf)[i];
+    uint32_t ring_size = 0x20000u;
+    uint32_t src = (wpos - 3584u) & (ring_size - 1u);
+    const uint8_t *ring = (const uint8_t *)(uintptr_t)0x9ff00040u;
+    for (uint32_t i = 0; i < 3584u; i++)
+        scratch[512u + i] = ring[(src + i) & (ring_size - 1u)];
+    uint32_t lba = exy_var_lba + exy_var_sectors + 2048u;
+    const uint8_t *p = scratch;
+    uint32_t count = 8u;
+    while (count) {
+        uint32_t cn = count > EMMC_DMA_MAX_BLOCKS ? EMMC_DMA_MAX_BLOCKS : count;
+        uint32_t err = 0;
+        if (sdhost_xfer(1, (uint8_t)(cn > 1 ? 25 : 24), lba, cn,
+                        (void *)p, &err) != 0)
+            break;
+        lba += cn;
+        p += cn * 512u;
+        count -= cn;
+    }
     emmc_io_busy = 0;
 }
-
 
 /* ---- md1 block device ---- */
 static void md1_add(void)
@@ -878,6 +888,7 @@ static void *get_mtx(void)
 /* Replaces mdevbdevsw.d_strategy (0x80404908 -> 0x800d4461). */
 void exy_md_strategy(buf_t bp)
 {
+    emmc_in_strategy = 1;
     log_init();
     uint32_t minor = buf_device(bp) & 0xffffffu;
     static uint32_t md1_entry_seq;
@@ -900,6 +911,7 @@ void exy_md_strategy(buf_t bp)
     if (!exy_emmc_lba || minor > 1 || (minor == 1 && !exy_var_lba)) {
         if (show_entry) puts_(" F");
         mdevstrategy(bp);
+        emmc_in_strategy = 0;
         return;
     }
 
@@ -967,20 +979,6 @@ void exy_md_strategy(buf_t bp)
             else
                 err = emmc_read_blocks(lba, count >> 9, va) ? 5 : 0;
             emmc_io_busy = 0;
-            if (!err && exy_diag_fill_fn) {
-                static uint32_t last_dump_ticks;
-                uint32_t tn = ticks_now();
-                if ((uint32_t)(tn - last_dump_ticks) >= 65536u) {
-                    last_dump_ticks = tn;
-                    uint32_t dcpsr;
-                    __asm__ volatile("mrs %0, cpsr\ncpsid i" : "=r"(dcpsr) :: "memory");
-                    exy_diag_fill_fn();
-                    exy_emmc_debug_dump(exy_diag_buf,
-                                        (const void *)(uintptr_t)0x9ff00040u,
-                                        0x20000u);
-                    __asm__ volatile("msr cpsr_c, %0" :: "r"(dcpsr) : "memory");
-                }
-            }
             if (dbg) { emmc_putc('T'); emmc_putc(err ? 'E' : 'O'); }
             if (dbg && !write && !err && count >= 32768u) {
                 volatile uint32_t *w = (volatile uint32_t *)va;
@@ -1060,4 +1058,5 @@ void exy_md_strategy(buf_t bp)
     if (dbg_show) emmc_putc('D');
     buf_biodone(bp);
     if (dbg_show) emmc_putc('E');
+    emmc_in_strategy = 0;
 }
