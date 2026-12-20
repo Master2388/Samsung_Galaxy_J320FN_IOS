@@ -176,16 +176,12 @@ static void delay_ms(uint32_t ms) { delay_ticks(ms * 33u + 1u); }
 /* Console logging via the core shim's exy_putc; go through a function
  * pointer because .drv and the core shim are >16 MiB apart. */
 extern void exy_putc(char c);
-extern void (*volatile exy_console_dump_fn)(char);
-static void exy_emmc_console_dump(char c);
 extern uint32_t exy_diag_buf[64];
 extern void (*volatile exy_diag_fill_fn)(void);
 static void log_init(void)
 {
     if (!emmc_putc)
         emmc_putc = (void (*)(char))((uintptr_t)exy_putc | 1u);
-    if (!exy_console_dump_fn)
-        exy_console_dump_fn = exy_emmc_console_dump;
 }
 static void puts_(const char *s)
 {
@@ -823,17 +819,6 @@ static void emmc_snapshot(void)
     emmc_io_busy = 0;
 }
 
-static void exy_emmc_console_dump(char c)
-{
-    if (!card_ready || emmc_io_busy || emmc_in_strategy || !exy_var_lba)
-        return;
-    uint32_t wpos = *(volatile uint32_t *)(uintptr_t)0x9ff0000cu;
-    if (c != '\n' && (wpos & 0xffu) != 0u)
-        return;
-    if (wpos == dbg_last_wpos)
-        return;
-    emmc_snapshot();
-}
 
 /* ---- md1 block device ---- */
 static void md1_add(void)

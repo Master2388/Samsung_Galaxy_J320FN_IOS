@@ -1120,3 +1120,14 @@ display/UI shim. Expected local file:
   2 s) so we can tell whether the kernel keeps running after the console
   goes quiet or has wedged.  New `out/xnu-boot.img` sha256
   `66a0cd98ae2b9c9acf5d93a8aa732cc4b59b8f9a4afc5fcb0e904a88ffb686b6`.
+
+* Run 63 diagnostic result: strategy+console snapshots reached seq=60,
+  logpos=7495: fsck ran (`fsck status=0x0`), `/dev/md1` mounted, and
+  HorizonSetup finished (`mount status=0x0`, `HorizonSetup done`).
+  Framebuffer probes still clean (nb=244 bad=0, font ok); var image
+  differs from Run 62 only in block 0 (mount/HFS header update).
+  Run 64 disables the console-hook eMMC snapshots (leaving only the
+  post-strategy snapshot every 2 s, after locks are released and IRQ
+  masked) to see whether console-context eMMC writes are what stalls
+  launchd right after user-space console writes.  New `out/xnu-boot.img`
+  sha256 `c2f1a13e7404bb4cc8fb5229786041f045cc0b3dc976bffd1bc954bbd7e0c190`.
