@@ -945,3 +945,21 @@ display/UI shim. Expected local file:
   hfs_flushvolumeheader, `<s>` kfree at hfs_mountfs exit.
 * Run 50 image `out/xnu-boot.img`: sha256
   `2f2108c3d12315f4c5611185ea48a1eff3f2ad7b1e6b238313df47e36860dbf6`.
+
+* Run 50 result (IMG_1136.HEIC/IMG_1151.HEIC): `/private/var` RW mount
+  and HorizonSetup succeeded!  TWRP inspection of userdata showed
+  block0 attrs 0x80000100→0x80000000 (mounted rw), catalog blocks
+  12297–12304 changed, and plist data blocks 23561–23569 containing
+  HorizonSetup's disabled/GlobalPreferences/SpringBoard/migration/
+  activation plists.  Later screen shows launchd starting SpringBoard
+  services (`com.apple.SpringBoard`, backgroundappservices,
+  processinvalidation, UserEventAgent-System, adid, aggregated,
+  askpermissiond, etc.), then after a while hardware WDT resets to the
+  Samsung logo (kernel likely stuck/rebooting after userspace services).
+  Run 51 ports m0xnu's AppleKeyStore software backend (device_state=no
+  passcode/unlocked, empty config plist, Speck-CBC SW AES,
+  wrap/unwrap keys), AKS lock/effaceable bypass patches, non-CPROTECT
+  HFS+ cprotect ENOTSUP→0 patches, and IOSurface VRAM-region skip
+  patches.  This is the next M3d blocker after mount.
+* Run 51 image `out/xnu-boot.img`: sha256
+  `1c070a393c78942d1085008e82d437bc66393fceadfbfa798e2afee5a897138d`.

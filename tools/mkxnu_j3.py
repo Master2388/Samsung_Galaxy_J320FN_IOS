@@ -67,6 +67,31 @@ KPATCH = {
     # hfs_mountfs: force skip IOBSDIsMediaEjectable block (non-root var mount).
     # Internal eMMC is never ejectable; avoids IOService waitForMatchingService.
     0x80256378: (bytes.fromhex("1798"), bytes.fromhex("0020")),
+    # AppleKeyStore userspace bypasses (ported from m0xnu):
+    # no software effaceable/AES accelerator wait, bypass systembag wait and
+    # lock-state queries so keybagd/securityd/container manager don't deadlock.
+    0x80fa0986: (bytes.fromhex("00f0f9fc"), bytes.fromhex("002000bf")),
+    0x80fa125c: (bytes.fromhex("15f002fc"), bytes.fromhex("002000bf")),
+    0x80fa1b10: (bytes.fromhex("90b5"), bytes.fromhex("7047")),
+    0x80fa24b4: (bytes.fromhex("0020"), bytes.fromhex("0420")),
+    0x80fa2504: (bytes.fromhex("fdf7a0ff"), bytes.fromhex("002000bf")),
+    0x80fa36be: (bytes.fromhex("58b9"), bytes.fromhex("0be0")),
+    0x80fa36d4: (bytes.fromhex("f4d0"), bytes.fromhex("00bf")),
+    0x80fa374c: (bytes.fromhex("f4d0"), bytes.fromhex("00bf")),
+    0x80fa37d2: (bytes.fromhex("f4d0"), bytes.fromhex("00bf")),
+    0x80fa38b0: (bytes.fromhex("f4d0"), bytes.fromhex("00bf")),
+    0x80fa3ecc: (bytes.fromhex("72d0"), bytes.fromhex("00bf")),
+    0x80fa3fca: (bytes.fromhex("f4d0"), bytes.fromhex("00bf")),
+    # Non-CPROTECT HFS+ /private/var: return 0 instead of ENOTSUP(45) on
+    # cprotect class/protection queries used by containermanagerd/SpringBoard.
+    0x8026bfa6: (bytes.fromhex("2d26"), bytes.fromhex("0026")),
+    0x8026c0d4: (bytes.fromhex("2d25"), bytes.fromhex("0025")),
+    0x8028d554: (bytes.fromhex("2d20"), bytes.fromhex("0020")),
+    0x8028d616: (bytes.fromhex("2d20"), bytes.fromhex("0020")),
+    # IOSurfaceRoot::start: skip nonexistent Apple /vram & /arm-io/edram
+    # regions so IOSurfaceCreate falls back to system RAM.
+    0x80616806: (bytes.fromhex("d0b1"), bytes.fromhex("1ae0")),
+    0x80616850: (bytes.fromhex("e0b1"), bytes.fromhex("1ce0")),
 }
 
 HOOKS = {
@@ -81,6 +106,12 @@ HOOKS = {
     0x80551938: (bytes.fromhex("b0b502af87b01748"), "exy_set_utc_time"),
     0x800ce390: (bytes.fromhex("b0b502af48f24e10"), "exy_cons_putc"),
     0x80364390: (bytes.fromhex("f0b503af2de9000d"), "exy_halt_restart"),
+    0x80f9fef0: (bytes.fromhex("b0b502af83b0bd68"), "exy_aks_get_device_state"),
+    0x80faf5a4: (bytes.fromhex("f0b503af82b01546"), "exy_aks_get_config"),
+    0x80fa1234: (bytes.fromhex("f0b503af05462c46"), "exy_aks_find_aes"),
+    0x80f9f35c: (bytes.fromhex("f0b503af2de9000d"), "exy_aks_hw_aes"),
+    0x80fa0dec: (bytes.fromhex("f0b503af2de90005"), "exy_aks_wrap_key"),
+    0x80fa0ffc: (bytes.fromhex("f0b503af2de90005"), "exy_aks_unwrap_key"),
 }
 
 # Run 49 targeted HFS mount milestone call-site hooks (trace.S wrappers).
@@ -576,10 +607,10 @@ def build_shim(text_va, data_va):
     with tempfile.TemporaryDirectory() as d:
         elf = os.path.join(d, "shim.elf")
         objs = []
-        for src in ("shim.c", "fb.c", "font8x8.c", "shim_hw.c", "emmc.c"):
+        for src in ("shim.c", "fb.c", "font8x8.c", "shim_hw.c", "emmc.c", "aks.c"):
             obj = os.path.join(d, src[:-2] + ".o")
             subprocess.run([CC, *cflags, "-c", "-o", obj, f"{SHIM_DIR}/{src}"], check=True)
-            if src in ("emmc.c", "font8x8.c"):
+            if src in ("emmc.c", "font8x8.c", "aks.c"):
                 subprocess.run([CROSS + "objcopy", "--prefix-alloc-sections=.drv", obj], check=True)
             objs.append(obj)
         # Everything executable must live in the kernel __TEXT padding:
