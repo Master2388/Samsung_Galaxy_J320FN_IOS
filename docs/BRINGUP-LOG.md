@@ -1586,3 +1586,30 @@ display/UI shim. Expected local file:
   SpringBoard, backboardd, lsd and installd.  Rootfs backup
   `out/rootfs-j3-run91.hfsx`, sparse diff 51 4 KiB blocks / 17 runs; var
   unchanged.
+
+* Run 92 result (var92 + diag92): the lockdownd patch worked as intended.
+  Lockdownd no longer regenerated/stored the keypair; it logged through
+  `_pairing_keypair_worker: destroying old pair records`,
+  `data_ark_remove_extended`, `migrateChaperoneValues`, `ping_configd`,
+  `notify_configd`, `allow_usb_on_bus`, `MAEGate_GetActivationState` and
+  `__notification_worker_block_invoke_3` by 02:48:28 (80-line startup
+  section vs 43 lines in Run 90/91).  The keychain WAL was not rewritten
+  this boot; only `Keychains/keychain-2.db-shm` changed at 02:48:29.
+  Lockdownd then went quiet and the system stopped making progress around
+  02:48:29-30 (diag92 timer 110.6 s, matching the ~30 s saved by skipping
+  keygen; backboardd log stopped at the apple-logo image load 02:48:27;
+  SpringBoard/backboardd/lockdownd taskinfo snapshots last wrote at
+  02:48:23, showing SpringBoard main thread waiting, backboardd waiting,
+  lockdownd main+ARSupportQueue running).  So the keypair-store stop is
+  gone; the next blocker is at/just after lockdownd startup completion,
+  coincident with a keychain shm access at 02:48:29 (probably SpringBoard
+  resuming and querying securityd/keychain or the next FrontBoard/lsd
+  dependency).  The six 3 s taskinfo jobs were too coarse (launchd respawn
+  throttled them to ~10 s) and added contention.  Run 93 keeps the patched
+  lockdownd and switches to targeted lightweight diagnostics: a
+  `spindump lockdownd 1 200 -wait -onlyTarget -proc SpringBoard -proc
+  backboardd` job every 2 s (ThrottleInterval 1), `taskinfo --threads --dq
+  lockdownd` every 2 s, and `/bin/ps -A -o pid,stat,command` every 1 s
+  (other taskinfo jobs disabled).  Rootfs backup
+  `out/rootfs-j3-run92.hfsx`, diff 32 4 KiB blocks / 12 runs; kernel
+  unchanged (Run 92 `e6da1884...`), var unchanged.
