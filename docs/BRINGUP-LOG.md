@@ -1849,3 +1849,33 @@ display/UI shim. Expected local file:
   (re-enabled ReportCrash.Jetsam slot), and `/bin/ps` every 1 s.  Rootfs
   backup `out/rootfs-j3-run101.hfsx`, diff 69 4 KiB blocks / 22 runs; kernel
   and userdata unchanged.
+
+* Run 102 result (var102 + diag102): still Apple logo.  The
+  `RunAtLoad=true` mobileactivationd plist did load, but launchd spawned it
+  as `xpcproxy com.apple.mobileactivationd` (PID18) and never exec'd the
+  target: `j3activation.log` was absent and `taskinfo mobileactivationd`
+  produced 0 bytes.  The same was true for the other boot-time Adaptive
+  jobs: `xpcproxy com.apple.mobile.installd`, `com.apple.powerd` and
+  `com.apple.assertiond` remained xpcproxy placeholders for the entire boot
+  (while Interactive/App jobs ran their real binaries).  Lockdownd PID12
+  stayed alive and advanced to 02:48:39 (through pair-record cleanup,
+  chaperone migration, configd/USB notification), but the 1 s lockdownd-only
+  spindump added enough CPU contention to slow startup: `lockdownd_12.43`
+  (02:48:37) still shows its main thread blocked in the Security framework
+  XPC path, taskinfo at rt70 (~02:48:39) shows all lockdownd threads waiting,
+  and securityd PID148 only appeared in the last two ps snapshots before
+  the system silenced at ~02:48:40 (keychain `-shm` mtime 02:48:40).
+  SpringBoard PID14 taskinfo was waiting throughout; backboardd only logged
+  Apple-logo progress; no new SpringBoard.log lines, no crash report, no
+  diag exception/restart.  So the identity crash did not recur, but the
+  heavy spindump made lockdownd miss the securityd reply window.  Run 103
+  drops activation work (mobileactivationd disabled again — user direction:
+  activation is not a priority; focus on userspace / Setup screen), cuts
+  diagnostic load (spindump back to 1 s/3-process every 10 s; taskinfo
+  securityd, lockdownd and SpringBoard every 2 s; `/bin/ps` every 1 s), and
+  converts every enabled `POSIXSpawnType=Adaptive` LaunchDaemon plist
+  (UIKit.pasteboardd, assertiond, cfprefsd.xpc.daemon, containermanagerd,
+  lsd, mobile.installd, mobilegestalt.xpc, powerd, tccd) to `Interactive`
+  so launchd launches the real targets directly instead of through the
+  xpcproxy trampoline.  Rootfs backup `out/rootfs-j3-run102.hfsx`, diff 147
+  4 KiB blocks / 40 runs; kernel and userdata unchanged.
