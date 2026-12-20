@@ -1386,3 +1386,22 @@ display/UI shim. Expected local file:
   {ExecuteAllowed: True}` to that jetsam plist (ownership 0:0 preserved).
   Rootfs-only: backup `out/rootfs-j3-run81.hfsx`, sparse diff 47 4 KiB
   blocks / 14 runs; kernel unchanged (Run 75 `18e272dc...`).
+
+* Run 82 result (var82 + diag82): psdump was accepted by launchd (no
+  ownership/ExecuteAllowed denial in console) but produced no
+  `/var/log/j3ps.log`.  `SpringBoard.log` stayed unchanged at 1148 bytes and
+  the new `backboardd` log block stopped after loading the Apple logo
+  (02:48:25..26); `lockdownd` stopped at 02:48:37, i.e. before Backboardd's
+  HID/monitoring lines (02:48:39..41) and SpringBoard's logger lines
+  (02:48:43..45) seen in Run 81.  Likely the `/bin/ps` diagnostic job stalled
+  launchd/system before SpringBoard or the boot was cut short; remove the
+  diagnostic job instead of relying on `/bin/ps`.  Run 83 reverts rootfs to
+  the Run 79 baseline (removes `com.j3.psdump`, restores
+  `bootps.plist.disabled` and original jetsam plist) and edits the var image
+  (`var83.img` from `var82.img`) to enable SpringBoard's loggers
+  (`SBLogging`, `SBVisibleWorkspaceLogs`, `FBLoggingTypes =
+  [default, workspace]`, SBIcon/SBAlarm/SBBanner/SBSound/SBSoftwareUpdate/
+  SBUserSession logging) and truncate `SpringBoard.log`/`backboardd.log` for
+  a clean capture.  Rootfs backup `out/rootfs-j3-run82.hfsx`, sparse diff
+  245 4 KiB blocks / 26 runs; var diff 10 4 KiB blocks / 7 runs; kernel
+  unchanged (Run 75 `18e272dc...`).
