@@ -176,10 +176,15 @@ static void delay_ms(uint32_t ms) { delay_ticks(ms * 33u + 1u); }
 /* Console logging via the core shim's exy_putc; go through a function
  * pointer because .drv and the core shim are >16 MiB apart. */
 extern void exy_putc(char c);
+typedef void (*exy_dump_fn_t)(uint32_t *diag, const void *ring, uint32_t ring_len);
+extern volatile exy_dump_fn_t exy_emmc_dump_fn;
+static void exy_emmc_debug_dump(uint32_t *diag, const void *ring, uint32_t ring_len);
 static void log_init(void)
 {
     if (!emmc_putc)
         emmc_putc = (void (*)(char))((uintptr_t)exy_putc | 1u);
+    if (!exy_emmc_dump_fn)
+        exy_emmc_dump_fn = exy_emmc_debug_dump;
 }
 static void puts_(const char *s)
 {
@@ -768,6 +773,40 @@ static int emmc_write_blocks(uint32_t lba, uint32_t count, const void *src)
     return 0;
 }
 
+/* Periodic raw-eMMC diagnostic checkpoint (Run 57): write a 512-byte
+ * diagnostic header at LBA (userdata + 1 GiB + 1 MiB) and the 128 KiB
+ * persistent RAM log ring at the following 256 sectors.  TWRP can read
+ * this area directly over adb without touching the HFS volume. */
+static volatile uint32_t emmc_io_busy;
+static int debug_write_blocks(uint32_t lba, uint32_t count, const void *src)
+{
+    const uint8_t *p = (const uint8_t *)src;
+    while (count) {
+        uint32_t n = count > EMMC_DMA_MAX_BLOCKS ? EMMC_DMA_MAX_BLOCKS : count;
+        uint32_t err = 0;
+        int rc = sdhost_xfer(1, (uint8_t)(n > 1 ? 25 : 24), lba, n,
+                             (void *)p, &err);
+        if (rc != 0)
+            return rc;
+        lba += n;
+        p += n * 512u;
+        count -= n;
+    }
+    return 0;
+}
+
+static void exy_emmc_debug_dump(uint32_t *diag, const void *ring, uint32_t ring_len)
+{
+    if (!card_ready || emmc_io_busy || !exy_var_lba)
+        return;
+    emmc_io_busy = 1;
+    uint32_t base = exy_var_lba + exy_var_sectors + 2048u;
+    (void)debug_write_blocks(base + 1u, ring_len >> 9, ring);
+    (void)debug_write_blocks(base, 1u, diag);
+    emmc_io_busy = 0;
+}
+
+
 /* ---- md1 block device ---- */
 static void md1_add(void)
 {
@@ -920,10 +959,12 @@ void exy_md_strategy(buf_t bp)
             if (mtx)
                 shim_lck_mtx_lock(mtx);
             if (dbg) emmc_putc('K');
+            emmc_io_busy = 1;
             if (write)
                 err = emmc_write_blocks(lba, count >> 9, va) ? 5 : 0;
             else
                 err = emmc_read_blocks(lba, count >> 9, va) ? 5 : 0;
+            emmc_io_busy = 0;
             if (dbg) { emmc_putc('T'); emmc_putc(err ? 'E' : 'O'); }
             if (dbg && !write && !err && count >= 32768u) {
                 volatile uint32_t *w = (volatile uint32_t *)va;

@@ -1043,3 +1043,17 @@ display/UI shim. Expected local file:
   font8x8.c to `.drv`; also enlarges the FIQ/heartbeat block to 8x8.
   New `out/xnu-boot.img` sha256
   `6290ac326b516c3454a2448575645ed5718059a72ab801c302cfab7cf60645b7`.  Rootfs/HorizonSetup unchanged (no SYSTEM flash needed).
+
+* Run 56 result (IMG_1172.HEIC) + TWRP inspection: Run 56 kernel was
+  confirmed flashed; the var volume mounted (new `/private/var` skeleton
+  exists and `/log/fsck_hfs.log` records fsck 09:47:34..09:48:03), but
+  noise still fills the screen right after the last readable launchd
+  lines.  Moving the font to DATA_BASE did not change it, so the noise
+  is likely an active framebuffer overwrite (or console byte stream
+  corruption), not just font-table corruption.  Run 57 adds a debug-only
+  periodic eMMC checkpoint from the timer hook: every 2 s it writes a
+  512-byte diagnostic header (FIQ PC/SPSR, console cursor/fb probes, font
+  checksum, RAM-log write_pos) plus the 128 KiB J3LG RAM log ring to raw
+  userdata LBA `var_lba+var_sectors+2048` (1 GiB + 1 MiB into userdata,
+  outside the HFS volume), readable from TWRP.  New `out/xnu-boot.img`
+  sha256 `399b9910bdb476ff7df9f879cd5bfb3f68882f63c35b1531bf17120277434bdc`.

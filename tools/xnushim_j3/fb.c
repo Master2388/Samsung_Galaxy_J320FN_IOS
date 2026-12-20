@@ -119,3 +119,26 @@ void fbcon_putc(char c)
         }
     }
 }
+
+/* Debug snapshot for the eMMC-checkpoint dump (Run 57 diagnostics). */
+void fb_debug_state(uint32_t *out)
+{
+    uint32_t sum = 0;
+    for (uint32_t i = 0; i < 95u * 8u; i++)
+        sum = (sum * 33u) + j3_font8x8[i >> 3][i & 7u];
+    out[0] = (uint32_t)(uintptr_t)fb;
+    out[1] = cur_col;
+    out[2] = cur_row;
+    out[3] = pending_clear;
+    out[4] = sum;
+    if (fb) {
+        out[5] = fb[0];
+        out[6] = fb[600u * 720u];
+        out[7] = fb[600u * 720u + 719u];
+        out[8] = fb[1268u * 720u + 100u];
+    } else {
+        out[5] = out[6] = out[7] = out[8] = 0;
+    }
+    for (uint32_t i = 0; i < 8u; i++)
+        out[9u + i] = j3_font8x8[0][i];
+}
