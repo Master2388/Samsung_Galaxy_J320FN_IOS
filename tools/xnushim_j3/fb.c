@@ -139,6 +139,23 @@ void fb_debug_state(uint32_t *out)
     } else {
         out[5] = out[6] = out[7] = out[8] = 0;
     }
-    for (uint32_t i = 0; i < 8u; i++)
-        out[9u + i] = j3_font8x8[0][i];
+    uint32_t nb = 0, bad = 0, psum = 0;
+    if (fb) {
+        for (uint32_t r = 0; r < ROWS; r += 2u) {
+            for (uint32_t c = 0; c < COLS; c += 2u) {
+                uint32_t w = fb[(MARGIN_Y + r * CELL_H + 8u) * FB_W +
+                                MARGIN_X + c * CELL_W + 8u];
+                psum = psum * 33u + w;
+                if (w != 0xff000000u)
+                    nb++;
+                if (w != 0xff000000u && w != 0xffe0e0e0u &&
+                    w != 0xff00ff00u)
+                    bad++;
+            }
+        }
+    }
+    out[9] = nb;
+    out[10] = bad;
+    out[11] = psum;
+    out[12] = 0;
 }

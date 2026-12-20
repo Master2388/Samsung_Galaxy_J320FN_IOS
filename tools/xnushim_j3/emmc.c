@@ -972,10 +972,13 @@ void exy_md_strategy(buf_t bp)
                 uint32_t tn = ticks_now();
                 if ((uint32_t)(tn - last_dump_ticks) >= 65536u) {
                     last_dump_ticks = tn;
+                    uint32_t dcpsr;
+                    __asm__ volatile("mrs %0, cpsr\ncpsid i" : "=r"(dcpsr) :: "memory");
                     exy_diag_fill_fn();
                     exy_emmc_debug_dump(exy_diag_buf,
                                         (const void *)(uintptr_t)0x9ff00040u,
                                         0x20000u);
+                    __asm__ volatile("msr cpsr_c, %0" :: "r"(dcpsr) : "memory");
                 }
             }
             if (dbg) { emmc_putc('T'); emmc_putc(err ? 'E' : 'O'); }

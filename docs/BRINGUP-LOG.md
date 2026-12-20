@@ -1075,3 +1075,15 @@ display/UI shim. Expected local file:
   core `exy_diag_fill`), so every 2 s of real eMMC I/O refreshes header +
   ring while boot/rootfs reads continue.  New `out/xnu-boot.img` sha256
   `122fcc9317cbecb35ff39e6520d09483cef816c1446cbc05e3c41970be792233`.
+
+* Run 59 diagnostic result: header seq=3 at timer 1,218,418 ticks (37 s)
+  with valid font checksum `0xf49f06ef`, fb margins black, cur_row=59,
+  and the 3 KB RAM log ending at `AppleInterruptController::start`.
+  The 2 s strategy checkpoint fired, but the 128 KiB raw-eMMC write was
+  done with IRQs enabled while holding an XNU mutex, so preemption during
+  the dump could collide with another eMMC transfer and stop boot at
+  varying points.  Run 60 masks IRQ+FIQ around the strategy checkpoint
+  dump and adds framebuffer text-grid probes (non-black count, non-
+  palette pixel count, checksum) to distinguish normal console text
+  from overwritten framebuffer data.  New `out/xnu-boot.img` sha256
+  `ff59b15dcbca48bb0580ad4f8beb32eafab00bd4e3dea5474cbbdbbfeac9123e`.
