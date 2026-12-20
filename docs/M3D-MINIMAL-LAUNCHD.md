@@ -196,3 +196,9 @@ a file directly in the rootfs image from the host gives it the host UID
 (501:20) and launchd rejects it; reuse/rename an existing root-owned plist
 inode or set the owner inside TWRP.
 
+iOS 9 launchd also checks the `ExecuteAllowed` flag for the job label in
+`/System/Library/LaunchDaemons/com.apple.jetsamproperties.N94.plist`
+(`Version4/Daemon/Default/<Label>`).  A new diagnostic job label must have
+an `ExecuteAllowed: true` entry there or launchd logs `This daemon is not
+allowed to execute.` even when the plist is root-owned.
+

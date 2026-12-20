@@ -1370,3 +1370,19 @@ display/UI shim. Expected local file:
   the psdump plist, so launchd accepts it.  Rootfs-only: backup
   `out/rootfs-j3-run80.hfsx`, sparse diff 98 4 KiB blocks / 16 runs;
   kernel unchanged (Run 75 `18e272dc...`).
+
+* Run 81 result (var81 + diag81): **SpringBoard.log is now non-zero** —
+  SpringBoard started and loaded its 13 FB/SB loggers (02:48:43..45) before
+  going quiet.  `backboardd` also runs and logs `SUPER BAD no
+  multitouchHIDService` / `Couldn't find the digitizer HID service` (expected;
+  touch driver not implemented), starts monitoring `com.apple.springboard`
+  (02:48:40..41), and logs `Migration complete ... (Elapsed time: 5.00
+  seconds)` (02:48:44).  No new crash reports and no fatal assertion.  The
+  psdump job was accepted (owner 0:0) but launchd denied execution:
+  `com.j3.psdump: This daemon is not allowed to execute.` because iOS 9
+  launchd consults `ExecuteAllowed` for the job label in
+  `com.apple.jetsamproperties.N94.plist` (only stock daemon labels/flags are
+  present).  Run 82 adds `Version4/Daemon/Default/com.j3.psdump =
+  {ExecuteAllowed: True}` to that jetsam plist (ownership 0:0 preserved).
+  Rootfs-only: backup `out/rootfs-j3-run81.hfsx`, sparse diff 47 4 KiB
+  blocks / 14 runs; kernel unchanged (Run 75 `18e272dc...`).
