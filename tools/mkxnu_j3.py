@@ -80,20 +80,18 @@ HOOKS = {
     0x80364390: (bytes.fromhex("f0b503af2de9000d"), "exy_halt_restart"),
 }
 
-# Run 45 kernel progress trace hooks: overwrite first 8 bytes with ldr.w pc,
-# [pc] + address; trampolines in trace.S replay the displaced instructions.
-TRACE_HOOKS = {
-    0x800dc48c: (bytes.fromhex("f0b503af4df8048d"), "exy_trace_buf_biowait"),
-    0x800db6a8: (bytes.fromhex("f0b503af2de90005"), "exy_trace_buf_brelse"),
-    0x800dbdf0: (bytes.fromhex("f0b503af2de9000d"), "exy_trace_buf_invalidateblks"),
-    0x802b0d14: (bytes.fromhex("f0b503af2de9000d"), "exy_trace_msleep"),
-    0x802b0ebc: (bytes.fromhex("002100227bf5a6bd"), "exy_trace_wakeup"),
-    0x800c2ae8: (bytes.fromhex("4df8047d6f460246"), "exy_trace_lck_mtx_lock"),
-    0x800c2b78: (bytes.fromhex("4df8047d6f460246"), "exy_trace_lck_mtx_unlock"),
-    0x800c2774: (bytes.fromhex("90b501afbff35b8f"), "exy_trace_lck_rw_done"),
-    0x800c21c4: (bytes.fromhex("1dee901fd1f88820"), "exy_trace_lck_rw_lock_shared"),
-    0x800c2208: (bytes.fromhex("1dee901fd1f88820"), "exy_trace_lck_rw_lock_exclusive"),
-    0x8002c8d8: (bytes.fromhex("0021002200f072be"), "exy_trace_thread_block"),
+# Run 48 targeted HFS mount milestone call-site hooks (trace.S wrappers).
+CALL_HOOKS = {
+    0x8025bbaa: (bytes.fromhex("e7f533f8"), "exy_call_1"),  # kernel_thread_start
+    0x802581aa: (bytes.fromhex("05f0fffa"), "exy_call_2"),  # hfs_systemfile_lock
+    0x802581e2: (bytes.fromhex("1df04bff"), "exy_call_3"),  # ScanUnmapBlocks
+    0x802581fe: (bytes.fromhex("d4f507fc"), "exy_call_4"),  # wakeup COMPLETED
+    0x80258210: (bytes.fromhex("83f6eefd"), "exy_call_5"),  # buf_invalidateblks
+    0x8025beec: (bytes.fromhex("e8f7f0fb"), "exy_call_6"),  # privatedir FILE
+    0x8025bef4: (bytes.fromhex("e8f7ecfb"), "exy_call_7"),  # privatedir DIR
+    0x8025bf06: (bytes.fromhex("00f0bbfe"), "exy_call_8"),  # hfs_remove_orphans
+    0x8025bf18: (bytes.fromhex("01f07cf9"), "exy_call_9"),  # hfs_erase_unused_nodes
+    0x8025bf82: (bytes.fromhex("e2f715fd"), "exy_call_a"),  # hfs_recording_init
 }
 
 VTABLE_HOOKS = {
@@ -677,11 +675,10 @@ def build(cmdline, emmc_root=False, emmc_var=False, trust_cache=()):
         o = va - start
         assert img[o:o + len(orig)] == orig, f"HOOK {va:#x} ({sym}) mismatch: {img[o:o+8].hex()}"
         img[o:o + 8] = bytes.fromhex("dff800f0") + struct.pack("<I", syms[sym])
-    for va, (orig, sym) in TRACE_HOOKS.items():
-        assert va % 4 == 0, f"TRACE_HOOK {va:#x} ({sym}) not 4-byte aligned"
-        o = va - start
-        assert img[o:o + len(orig)] == orig, f"TRACE_HOOK {va:#x} ({sym}) mismatch: {img[o:o+8].hex()}"
-        img[o:o + len(orig)] = bytes.fromhex("dff800f0") + struct.pack("<I", syms[sym])
+    for site, (orig, sym) in CALL_HOOKS.items():
+        o = site - start
+        assert img[o:o + len(orig)] == orig, f"CALL_HOOK {site:#x} ({sym}) mismatch: {img[o:o+4].hex()}"
+        img[o:o + len(orig)] = struct.pack("<HH", *thumb_bl(site, syms[sym]))
     for va, (orig, sym) in VTABLE_HOOKS.items():
         o = va - start
         assert struct.unpack_from("<I", img, o)[0] == orig, f"VT {va:#x} ({sym}) mismatch"

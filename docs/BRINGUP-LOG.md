@@ -903,3 +903,17 @@ display/UI shim. Expected local file:
   call sites are identified without flooding the console.
 * Run 47 image `out/xnu-boot.img`: sha256
   `a9f37312d32134c7ba4ff84e2f268ab1caabbc1c488b4a292e978fc98bec9c00`.
+
+* Run 47 result (IMG_1128..1131.HEIC): status `n` continuously rises
+  (169→266→434→592), so the kernel is NOT hung and SYSCNT FIQ works;
+  trace flood was mostly unrelated threads (kauth cred locks, IPv6,
+  scheduler/lck sleep).  Removed all generic function-entry trace hooks
+  and replaced them with 10 targeted HFS mount milestone call-site
+  wrappers (`trace.S` `exy_call_1..a`), printing `<1>`..`<a>`:
+  1 kernel_thread_start(scanner), 2 hfs_systemfile_lock(bitmap),
+  3 ScanUnmapBlocks entry, 4 wakeup(COMPLETED), 5 buf_invalidateblks,
+  6 privatedir FILE, 7 privatedir DIR, 8 hfs_remove_orphans,
+  9 hfs_erase_unused_nodes, a hfs_recording_init.  This removes all trace
+  overhead/flood and pinpoints the next HFS milestone reached or missed.
+* Run 48 image `out/xnu-boot.img`: sha256
+  `eacd60464e39ec366174f3253d4adcc91b5ca0f63d215ff424c352caba7ada09`.
