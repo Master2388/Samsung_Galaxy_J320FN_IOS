@@ -1310,3 +1310,13 @@ display/UI shim. Expected local file:
   `out/xnu-boot.img` sha256
   `18e272dc5de193ce86feb476918bb724183a27042516c6e20f782573cf13d4dd`);
   rootfs backup `out/rootfs-j3-run74.hfsx`, sparse diff 44 4 KiB blocks.
+
+* Run 76 result (IMG_1203 + var76): Apple logo/FDISP swap=2 restored;
+  backboardd log shows display 720x1280, Apple-logo overlay loaded, but
+  SpringBoard.log is empty and SpringBoard created no files (stuck early).
+  Re-enable `com.apple.mobile.lockdown` (SBLockdownManager/SBUserAgent
+  connect to lockdown at startup) and `com.apple.mediaserverd` (SpringBoard
+  audio/media controller connects at startup) — both were present in the
+  pre-whitelist Run 68 process list.  Run 77: rootfs backup
+  `out/rootfs-j3-run76.hfsx`, sparse diff 71 4 KiB blocks; kernel unchanged
+  (Run 75 `18e272dc...`).
