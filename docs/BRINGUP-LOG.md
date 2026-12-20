@@ -773,3 +773,13 @@ display/UI shim. Expected local file:
   containing BOTH private-folder names (U+2400x4 from var3 and a fresh
   NULx4 one created by macOS hardlink), sparse-flashed 5 blocks to
   userdata (verified, sha starts `379b07c9...`).
+
+* Run 35 result (IMG_0029.HEIC): with both private-dir names present,
+  catalog writes S10/S11 disappeared, so XNU found the directories; mount
+  still stops after S9 with no further I/O. Run 36 adds a light PC sampler
+  in shim_hw/emmc: once the 32 KiB md1 scan read completes, every ~2 s it
+  prints `[j3xnu] PC <fiq_lr> n=<count>` via exy_set_decrementer using
+  the existing exy_fiq_sample[0]/[2] and a core->drv function pointer;
+  kernel flashed on device (TWRP connected) for next boot.
+* Run 36 image `out/xnu-boot.img`: sha256
+  `d82c48d12338afff37337f8acc65c0ccde236022e3b96e08e3c42abc9cc59d80`.

@@ -42,6 +42,36 @@ static const char md_node_fmt[] = "md%d";
 #define shim_lck_mtx_lock   ((void (*)(void *))0x800c2ae9)
 #define shim_lck_mtx_unlock ((void (*)(void *))0x800c2b79)
 
+extern volatile uint32_t exy_fiq_sample[8];
+extern void (*volatile exy_dbg_poll)(void);
+static volatile uint32_t dbg_watch;
+static void (*volatile emmc_putc)(char);
+static void puts_(const char *s);
+static void puthex_(uint32_t v);
+static void putdec_(uint32_t v);
+
+void exy_debug_poll(void)
+{
+    if (!dbg_watch)
+        return;
+    uint32_t raw = exy_fiq_sample[2];
+    static uint32_t last_raw;
+    if (!last_raw) {
+        last_raw = raw;
+        return;
+    }
+    if ((uint32_t)(last_raw - raw) < 65536u)  /* ~2 s at 32.768 kHz */
+        return;
+    last_raw = raw;
+    if (emmc_putc) {
+        puts_("\n[j3xnu] PC ");
+        puthex_(exy_fiq_sample[0]);
+        puts_(" n=");
+        putdec_(exy_fiq_sample[1]);
+        emmc_putc('\n');
+    }
+}
+
 /* Patched by mkxnu_j3.py at build time. */
 uint32_t exy_emmc_lba;               /* SYSTEM first LBA (0: disabled) */
 uint32_t exy_var_lba, exy_var_sectors;
@@ -63,7 +93,6 @@ static void delay_ms(uint32_t ms) { delay_ticks(ms * 33u + 1u); }
 /* Console logging via the core shim's exy_putc; go through a function
  * pointer because .drv and the core shim are >16 MiB apart. */
 extern void exy_putc(char c);
-static void (*volatile emmc_putc)(char);
 static void log_init(void)
 {
     if (!emmc_putc)
@@ -726,6 +755,8 @@ static void *get_mtx(void)
 void exy_md_strategy(buf_t bp)
 {
     log_init();
+    if (!exy_dbg_poll)
+        exy_dbg_poll = exy_debug_poll;
     uint32_t minor = buf_device(bp) & 0xffffffu;
     static uint32_t md1_entry_seq;
     int show_entry = (minor == 1u && md1_entry_seq < 30u);
@@ -842,6 +873,8 @@ void exy_md_strategy(buf_t bp)
         } else if (dbg) {
             emmc_putc('\n');
         }
+        if (minor == 1u && !write && count >= 32768u && !err)
+            dbg_watch = 1;
     } else if (count) {
         err = 5;
         log_err("md buf_map fail ", (uint32_t)map_err);
