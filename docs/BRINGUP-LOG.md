@@ -854,3 +854,14 @@ display/UI shim. Expected local file:
   once per second, so the first post-SDE line will be the stalled kernel PC.
 * Run 43 image `out/xnu-boot.img`: sha256
   `2ee663e3e557a2999c9197a0bf7f1a1f69d1f4eaf8204d486d67ab8278c63f80`.
+
+* Run 43 result (IMG_1123.HEIC): no PC lines after SDE because the sampler
+  skipped console PCs and no kernel sample was printed; console output
+  itself masked IRQ via `exy_putc` (CPSR.I=1 in Run 42 samples), explaining
+  the `cp=0x800000b3` values.  Run 44 replaces FIQ console sampling with a
+  fixed non-scrolling status strip at y=1250 (`P=<fiq_lr> n=<count>
+  i=<irq> c=<spsr>`), drawn directly to the framebuffer from FIQ without
+  using `exy_putc`/`fbcon_putc`, updated every 100 ms by SYSCNT ID63.
+  This gives a live interrupted PC even while the console is busy.
+* Run 44 image `out/xnu-boot.img`: sha256
+  `643ddc9fabc40cc63e87f2991934c6c3b769bb6b71fef65335b614d2917c23aa`.

@@ -13,6 +13,7 @@
  * D-cache maintenance is needed.  Uses GPTIMER0 timer1 for timeouts.
  */
 #include <stdint.h>
+#include "font8x8.h"
 
 /* ---- XNU kernel KPI addresses (iPhone4,1 9.3.5 13G36 n94) ---- */
 typedef void *buf_t;
@@ -50,6 +51,58 @@ static void puts_(const char *s);
 static void puthex_(uint32_t v);
 static void putdec_(uint32_t v);
 
+/* Draw a fixed non-scrolling status strip (y=1250..1265, between the
+ * text console rows and the heartbeat block at y=1268) directly from FIQ.
+ * No console scrolling / shared cursor state, so no recursion. */
+static void fb_status(const char *s)
+{
+    volatile uint32_t *fb = (volatile uint32_t *)0x9eb74000u;
+    volatile uint32_t *base = fb + 1250u * 720u;
+    for (uint32_t y = 0; y < 16u; y++)
+        for (uint32_t x = 14u; x < 706u; x++)
+            base[y * 720u + x] = 0xff000000u;
+    for (uint32_t i = 0; i < 38u && s[i]; i++) {
+        char ch = s[i];
+        if (ch < 0x20 || ch > 0x7e)
+            ch = '?';
+        const uint8_t *g = j3_font8x8[(int)ch - 0x20];
+        uint32_t x0 = 14u + i * 18u;
+        for (uint32_t gy = 0; gy < 8u; gy++) {
+            uint8_t bits = g[gy];
+            for (uint32_t gx = 0; gx < 8u; gx++) {
+                uint32_t color = (bits & (1u << gx)) ? 0xffe0e0e0u : 0xff000000u;
+                for (uint32_t sy = 0; sy < 2u; sy++) {
+                    volatile uint32_t *p = base + (gy * 2u + sy) * 720u + x0 + gx * 2u;
+                    p[0] = color;
+                    p[1] = color;
+                }
+            }
+        }
+    }
+}
+
+static void status_hex(char *b, uint32_t *p, uint32_t v, int digits)
+{
+    static const char hx[] = "0123456789abcdef";
+    for (int i = (digits - 1) * 4; i >= 0; i -= 4)
+        b[(*p)++] = hx[(v >> i) & 15u];
+}
+static void status_dec(char *b, uint32_t *p, uint32_t v)
+{
+    char t[10];
+    int n = 0;
+    if (!v) {
+        b[(*p)++] = '0';
+        return;
+    }
+    while (v && n < 10) {
+        t[n++] = (char)('0' + (v % 10u));
+        v /= 10u;
+    }
+    while (n && *p < 37u)
+        b[(*p)++] = t[--n];
+}
+
 /* Called from the FIQ handler (fiq.S) with a private stack. */
 void exy_debug_poll(void)
 {
@@ -57,34 +110,24 @@ void exy_debug_poll(void)
         return;
     /* Use the independent AP system timer (SYSCNT, 1 kHz, GIC ID 63)
      * so debug sampling never disturbs XNU's GPTIMER0 timer0 decrementer. */
-    if (exy_fiq_id == 63u) {
-        volatile uint32_t *sc = (volatile uint32_t *)0x40230000u;
-        sc[0] = sc[3] + 100u;   /* SYSCNT_ALARM = SHADOW_CNT + 100 ms */
-        sc[2] = 1u;             /* SYSCNT_CTL enable */
-    }
-    uint32_t lr = exy_fiq_sample[0];
-    /* Never sample/re-enter our own console printing (or the .drv strategy):
-     * otherwise the 100 ms sampler just catches fbcon_putc over and over and
-     * recursively prints from the FIQ.  We only want kernel PCs. */
-    if ((lr >= 0x800c5110u && lr < 0x800c6004u) ||
-        (lr >= 0x81100a48u && lr < 0x81124ef8u))
+    if (exy_fiq_id != 63u)
         return;
-    uint32_t raw = exy_fiq_sample[2];
-    static uint32_t last_raw;
-    if (last_raw && (uint32_t)(last_raw - raw) < 32768u)
-        return;                 /* ~1 s between printed kernel samples */
-    last_raw = raw;
-    if (emmc_putc) {
-        puts_("\n[j3xnu] PC ");
-        puthex_(lr);
-        puts_(" n=");
-        putdec_(exy_fiq_sample[1]);
-        puts_(" i=");
-        putdec_(exy_fiq_id);
-        puts_(" cp=");
-        puthex_(exy_fiq_sample[3]);
-        emmc_putc('\n');
-    }
+    volatile uint32_t *sc = (volatile uint32_t *)0x40230000u;
+    sc[0] = sc[3] + 100u;   /* SYSCNT_ALARM = SHADOW_CNT + 100 ms */
+    sc[2] = 1u;             /* SYSCNT_CTL enable */
+
+    char b[40];
+    uint32_t p = 0;
+    b[p++] = 'P'; b[p++] = '=';
+    status_hex(b, &p, exy_fiq_sample[0], 8);
+    b[p++] = ' '; b[p++] = 'n'; b[p++] = '=';
+    status_dec(b, &p, exy_fiq_sample[1]);
+    b[p++] = ' '; b[p++] = 'i'; b[p++] = '=';
+    status_dec(b, &p, exy_fiq_id);
+    b[p++] = ' '; b[p++] = 'c'; b[p++] = '=';
+    status_hex(b, &p, exy_fiq_sample[3], 8);
+    b[p] = 0;
+    fb_status(b);
 }
 
 /* Patched by mkxnu_j3.py at build time. */
