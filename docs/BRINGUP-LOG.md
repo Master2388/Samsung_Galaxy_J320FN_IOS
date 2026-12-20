@@ -1613,3 +1613,28 @@ display/UI shim. Expected local file:
   (other taskinfo jobs disabled).  Rootfs backup
   `out/rootfs-j3-run92.hfsx`, diff 32 4 KiB blocks / 12 runs; kernel
   unchanged (Run 92 `e6da1884...`), var unchanged.
+
+* Run 93 result (var93 + diag93): high-rate ps/taskinfo/spindump worked and
+  pinpointed the next blocker.  `/bin/ps` snapshots (42) continued to
+  02:48:35; securityd PID88 appeared at ~02:48:30, containermanagerd PID86
+  and MobileGestaltHelper PID83 were present, while `xpcproxy
+  com.apple.mobile.installd` (PID13) was still pending (lsd/installd not
+  launched yet).  Targeted spindump `lockdownd_12.6` (02:48:30) shows
+  lockdownd main thread blocked in the Security framework XPC path
+  (`lockdownd -> Security + 170373 ... + 105913 -> libxpc + 22067 ->
+  libdispatch -> mach_msg_trap`), i.e. waiting for a securityd/keychain
+  reply; SpringBoard main thread is blocked in
+  `FrontBoard -> BackBoardServices -> BaseBoard -> libdispatch -> mach_msg`,
+  and backboardd main is busy in ProgressUI drawing the Apple logo plus a
+  containermanagerd XPC wait.  Lockdownd's latest log section (70 lines)
+  ends at 02:48:36 at `notify_configd: we've pinged configd - usb is now
+  up`; the next spindump file `lockdownd_12.7` is 0 bytes and ps stops at
+  02:48:35, so the system silences at ~02:48:36 while lockdownd is waiting
+  on securityd, coincident with securityd touching the keychain DB
+  (`keychain-2.db`/`-shm` mtime 02:48:36).  This is the next blocker:
+  securityd/keychain access.  Run 94 targets diagnostics at securityd:
+  `spindump securityd 1 400 -wait -onlyTarget -proc lockdownd` every 1 s
+  (ThrottleInterval 1), `taskinfo --threads --dq securityd` every 2 s, and
+  `/bin/ps` every 1 s; other diagnostics remain disabled.  Rootfs backup
+  `out/rootfs-j3-run93.hfsx`, diff 29 4 KiB blocks / 11 runs; kernel
+  unchanged (Run 92 `e6da1884...`), var unchanged.
