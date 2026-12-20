@@ -1042,4 +1042,4 @@ display/UI shim. Expected local file:
   topOfKernelData) via a `.drv.data` section and stops prefixing
   font8x8.c to `.drv`; also enlarges the FIQ/heartbeat block to 8x8.
   New `out/xnu-boot.img` sha256
-  `8e0b4ea31ef97e7b32c666b33f42f787c4d52885cca238e6f8b7db7951a96db6`.  Rootfs/HorizonSetup unchanged (no SYSTEM flash needed).
+  `6290ac326b516c3454a2448575645ed5718059a72ab801c302cfab7cf60645b7`.  Rootfs/HorizonSetup unchanged (no SYSTEM flash needed).
