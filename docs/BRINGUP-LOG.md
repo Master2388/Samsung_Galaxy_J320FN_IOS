@@ -1815,3 +1815,37 @@ display/UI shim. Expected local file:
   `out/rootfs-j3-run100.hfsx`, diff 80 4 KiB blocks / 23 runs; sparse
   userdata update `var100.img` -> `var101var.img`, 9 blocks / 5 runs; kernel
   unchanged (Run 92 `e6da18843b76e2cc603f129269edda2d273566de0e834313ef90917ff692710e`).
+
+* Run 101 result (var101 + diag101): still Apple logo.  The keychain DB
+  remained intact (163,840 B main DB with genp/keys rows, sqlite integrity
+  ok, WAL 0 B, shm touched 02:48:32) and securityd PID109 again did its
+  one-time keychain queue work then drained (taskinfo rt3 waiting).  However
+  `mobileactivationd` never appeared in `j3ps.log` and
+  `/var/log/j3activation.log` was never created, so the enabled plist was
+  not exercised/started.  Lockdownd PID8 progressed through pair-record
+  cleanup, chaperone migration, `__rollme_block_invoke` and CI/USB
+  notification, then logged `__check_on_identity_block_invoke: identity
+  check` at 02:48:30 — and disappeared immediately, with launchd starting a
+  fresh lockdownd PID118 at 02:48:30 (55 startup lines through
+  `resetPairingState`/notify_configd before the system stopped at ~02:48:32).
+  Unlike Run 100, PID8 never emitted the `MAEGate_GetActivationState:
+  function entry` line; the prior completed report `lockdownd_8.22`
+  (02:48:27) still showed lockdownd main waiting in Security XPC, SpringBoard
+  waiting in FrontBoard/BackBoardServices/BaseBoard mach_msg, and backboardd
+  actively rendering the Apple logo in ProgressUI/QuartzCore/CoreGraphics.
+  No new CrashReporter files, no diag exception/restart, and no new
+  SpringBoard.log lines.  This indicates lockdownd died/respawned at the
+  identity-check/activation-state call (or was idle-exited), before the
+  enabled mobileactivationd was requested.  Two confounders are removed in
+  Run 102: set `RunAtLoad=true` on the stock `com.apple.mobileactivationd`
+  plist so launchd must launch it at boot (and its stdout/stderr goes to
+  `/var/log/j3activation.log`, directly proving load/disable state), and
+  replace the host-created `/private/etc/j3-disabled.plist` with a root:0
+  0644 inode (reusing the disabled adid plist inode) in case launchd
+  ignores non-root override files.  Diagnostics focus on the identity crash:
+  fast lockdownd-only spindump (`lockdownd 1 100 -wait -onlyTarget`, 1 s)
+  to catch the exact stack before respawn, taskinfo mobileactivationd every
+  2 s, taskinfo lockdownd every 2 s, taskinfo SpringBoard every 2 s
+  (re-enabled ReportCrash.Jetsam slot), and `/bin/ps` every 1 s.  Rootfs
+  backup `out/rootfs-j3-run101.hfsx`, diff 69 4 KiB blocks / 22 runs; kernel
+  and userdata unchanged.
