@@ -144,7 +144,7 @@ uint32_t exy_dbg[16];
 void *exy_tc_head;
 extern void fb_debug_state(uint32_t *out);
 extern volatile uint32_t exy_fiq_sample[8];
-extern volatile uint32_t exy_fiq_dbg[32];
+extern volatile uint32_t exy_fiq_dbg[24];
 typedef void (*exy_dump_fn_t)(uint32_t *diag, const void *ring, uint32_t ring_len);
 volatile exy_dump_fn_t exy_emmc_dump_fn;
 void (*volatile exy_diag_fill_fn)(void);
@@ -168,7 +168,7 @@ void exy_diag_fill(void)
     exy_diag_buf[30] = exy_fb_ready;
     exy_diag_buf[31] = exy_dbg_watch;
     exy_diag_buf[32] = exy_dbg[15];
-    for (uint32_t i = 0; i < 30u; i++)
+    for (uint32_t i = 0; i < 24u; i++)
         exy_diag_buf[33u + i] = exy_fiq_dbg[i];
     {
         uint32_t cpsr;

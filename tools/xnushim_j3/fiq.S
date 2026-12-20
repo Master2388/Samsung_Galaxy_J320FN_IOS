@@ -31,7 +31,7 @@ Ldbg_sb_ok:
         str     lr, [sp, #32]
         str     r12, [sp, #36]
         ldr     r9, [sp, #0]
-        and     r9, r9, #7
+        and     r9, r9, #3
         add     r9, sp, r9, lsl #3
         str     lr, [r9, #64]
         str     r12, [r9, #68]
@@ -230,4 +230,4 @@ exy_fiq_dbg:
          * 20 cnt_fiq, 24 cnt_abt, 28 cnt_other, 32 last_lr,
          * 36 last_spsr, 40 path_user, 44 path_cd4(I=0 kernel),
          * 48 path_p3(I=1), 52..60 spare, 64..127 ring of 8 (lr,spsr) */
-        .space  128
+        .space  96

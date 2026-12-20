@@ -1158,3 +1158,14 @@ display/UI shim. Expected local file:
   snapshot containing the FIQ entry diagnostics at the fault instant.
   New `out/xnu-boot.img` sha256
   `7d7b55daf6f0cf61c58bef0ed8c43c347da3340ebe65fe07b62c7b1581a248c3`.
+
+* Run 66 result (IMG_1177-like / diag66): same stop at `PPTP domain init`
+  with no panic and no panic snapshot.  Root cause found in the diagnostic
+  build itself: `shim_data` grew from 0x4f68 to 0x5010 bytes, pushing the
+  trust-cache page and DT RAMDisk from 0x81273000/0x81274000 to
+  0x81274000/0x81275000 while `topOfKernelData` moved to 0x81278000, so
+  the RAMDisk range began inside kernel data.  Run 67 shrinks the FIQ
+  diagnostic array/ring to 96 bytes so `shim_data` is 0x4ff0, restoring
+  the exact Run 64 memory layout (top/rootdisk 0x81274000) while keeping
+  the direct panic snapshot hook.  New `out/xnu-boot.img` sha256
+  `96cdcc836cef92b71cdc4617c933bf4e445cf779935145eea1545f20b07d31ae`.
