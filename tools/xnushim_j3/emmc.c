@@ -782,22 +782,20 @@ static int emmc_write_blocks(uint32_t lba, uint32_t count, const void *src)
 static volatile uint32_t emmc_io_busy;
 static volatile uint32_t emmc_in_strategy;
 static volatile uint32_t dbg_last_wpos;
-static void exy_emmc_console_dump(char c)
+static void emmc_snapshot(void)
 {
-    if (!card_ready || emmc_io_busy || emmc_in_strategy || !exy_var_lba)
+    if (!card_ready || emmc_io_busy || !exy_var_lba)
         return;
     uint32_t wpos = *(volatile uint32_t *)(uintptr_t)0x9ff0000cu;
-    if (c != '\n' && (wpos & 0xffu) != 0u)
-        return;
-    if (wpos == dbg_last_wpos)
-        return;
     dbg_last_wpos = wpos;
     emmc_io_busy = 1;
     if (exy_diag_fill_fn)
         exy_diag_fill_fn();
     uint8_t *scratch = (uint8_t *)EMMC_DBG_SCRATCH;
-    for (uint32_t i = 0; i < 512u; i++)
+    for (uint32_t i = 0; i < 256u; i++)
         scratch[i] = ((const uint8_t *)exy_diag_buf)[i];
+    for (uint32_t i = 256u; i < 512u; i++)
+        scratch[i] = 0;
     uint32_t ring_size = 0x20000u;
     uint32_t total = wpos;
     if (total > ring_size)
@@ -823,6 +821,18 @@ static void exy_emmc_console_dump(char c)
         count -= cn;
     }
     emmc_io_busy = 0;
+}
+
+static void exy_emmc_console_dump(char c)
+{
+    if (!card_ready || emmc_io_busy || emmc_in_strategy || !exy_var_lba)
+        return;
+    uint32_t wpos = *(volatile uint32_t *)(uintptr_t)0x9ff0000cu;
+    if (c != '\n' && (wpos & 0xffu) != 0u)
+        return;
+    if (wpos == dbg_last_wpos)
+        return;
+    emmc_snapshot();
 }
 
 /* ---- md1 block device ---- */
@@ -1065,4 +1075,15 @@ void exy_md_strategy(buf_t bp)
     buf_biodone(bp);
     if (dbg_show) emmc_putc('E');
     emmc_in_strategy = 0;
+    if (exy_diag_fill_fn && card_ready && !emmc_io_busy) {
+        static uint32_t last_snap_ticks;
+        uint32_t stn = ticks_now();
+        if ((uint32_t)(stn - last_snap_ticks) >= 65536u) {
+            last_snap_ticks = stn;
+            uint32_t scpsr;
+            __asm__ volatile("mrs %0, cpsr\ncpsid i" : "=r"(scpsr) :: "memory");
+            emmc_snapshot();
+            __asm__ volatile("msr cpsr_c, %0" :: "r"(scpsr) : "memory");
+        }
+    }
 }

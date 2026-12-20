@@ -1110,3 +1110,13 @@ display/UI shim. Expected local file:
   palette pixels (nb=20, bad=0, font ok) at that point.  Run 62 fixes
   the write_pos offset and zero-pads short logs.  New `out/xnu-boot.img`
   sha256 `e170fbd2570bc4677caeb0a42be7dbbf25d26f281bb000e12f89b378ea2fd8aa`.
+
+* Run 62 diagnostic result: snapshot seq=36 at timer 1,326,781 ticks
+  (~40.5 s), logpos 3222, last console line is launchd's
+  `boot-args = ...`, framebuffer probes still clean (nb=17 bad=0, font
+  ok), and TWRP var image is byte-identical to Run 56 (no HorizonSetup /
+  fsck writes).  Run 63 adds an additional 4 KiB snapshot refresh from
+  the end of `exy_md_strategy` (after locks released, IRQ masked, every
+  2 s) so we can tell whether the kernel keeps running after the console
+  goes quiet or has wedged.  New `out/xnu-boot.img` sha256
+  `66a0cd98ae2b9c9acf5d93a8aa732cc4b59b8f9a4afc5fcb0e904a88ffb686b6`.
