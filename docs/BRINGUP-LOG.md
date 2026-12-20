@@ -1299,3 +1299,14 @@ display/UI shim. Expected local file:
   `out/xnu-boot.img` sha256
   `18e272dc5de193ce86feb476918bb724183a27042516c6e20f782573cf13d4dd`;
   rootfs unchanged (Run 74 image).
+
+* Run 75 result (IMG_1202): HorizonSetup now runs (time Pacific, /var
+  mounted) but launchd reports `Service could not initialize: xpcproxy +
+  9435 ...: 0xd` for both SpringBoard and backboardd.  Code 0xd is EACCES:
+  StandardOutPath/ErrorPath pointed at `/var/log/*.log`, owned root 0755,
+  but xpcproxy opens them as the job user `mobile` (uid 501).  Run 76
+  moves the two log paths to `/var/mobile/Library/Logs/{backboardd,
+  SpringBoard}.log` (directory owned 501:501).  Kernel unchanged (Run 75
+  `out/xnu-boot.img` sha256
+  `18e272dc5de193ce86feb476918bb724183a27042516c6e20f782573cf13d4dd`);
+  rootfs backup `out/rootfs-j3-run74.hfsx`, sparse diff 44 4 KiB blocks.
