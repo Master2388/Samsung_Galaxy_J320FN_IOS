@@ -1474,3 +1474,25 @@ display/UI shim. Expected local file:
   Rootfs backup `out/rootfs-j3-run86.hfsx`, diff 134 4 KiB blocks / 20 runs;
   var diff 8 blocks / 5 runs; kernel unchanged (Run 86
   `034ef9a4343f11a56224da53acb4e17c4acb68f73a9e48189fbb353f1060c5c7`).
+
+* Run 87 result (var87boot + diag87): the single spindump report captured
+  the exact wait chain before freeze: SpringBoard PID10 main thread 0x10c
+  blocked in `FrontBoard -> BackBoardServices -> BaseBoard -> mach_msg_trap`;
+  backboardd PID12 main thread 0x10e blocked in
+  `BaseBoard -> libsystem_containermanager -> mach_msg_trap` waiting on
+  containermanagerd; containermanagerd PID22 main thread 0x147 is active/spinning
+  in `rebootContainerManagerCleanup -> _cleanupOrphanedDataForUser:containerClass:
+  -> itemDoesNotExistAtURL: -> lstat64` (libsystem_kernel +0x23d8, syscall 340),
+  60/85 samples in kernel, 50 running.  No lsd/installd spawned yet; only one
+  diagnostic cycle ran before system stopped making progress (no reset due
+  3600 s watchdog margin).  Run 88 patches containermanagerd's
+  `_cleanupOrphanedDataForUser:containerClass:` entry (file offset 0x1a138)
+  to `bx lr` (skip orphan cleanup), re-signs with original entitlements via
+  tools/codesign.py (CDHash
+  `c394bc89be53e722b9035c8462f4a2172123d007`), adds that CDHash to
+  `tools/iosbin/compat-trust-cache.txt`, and rebuilds kernel with the new
+  trust-cache node.  Rootfs backup `out/rootfs-j3-run87.hfsx`; rootfs diff
+  129 4 KiB blocks / 7 runs; new kernel `out/xnu-boot.img` sha256
+  `9f5b7521f655dec7a10a8237ccf84e83d7792e4a31374acc774a1f4e80fa3382`
+  (old Run86 backed up as `out/xnu-boot-run86.img`).  Diagnostics remain
+  active in the rootfs; var unchanged.
