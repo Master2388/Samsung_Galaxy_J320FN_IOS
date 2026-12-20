@@ -1442,3 +1442,16 @@ display/UI shim. Expected local file:
   19-job rootfs baseline) so the CPU is free, then boots and waits longer
   for lsd/installd to finish.  Rootfs backup `out/rootfs-j3-run84.hfsx`,
   diff vs baseline ~106 blocks; kernel unchanged (Run 75 `18e272dc...`).
+
+* Run 85 / watchdog finding: the device auto-reboots to the Samsung logo
+  roughly 2 minutes after the Apple logo; this matches the SC9830 hardware
+  watchdog margin (`WDT_MARGIN_S = 120` in `shim_hw.c`) and explains the
+  earlier multiple backboardd/logger instances seen in single pulled var
+  images (the board had silently WDT-reset and rebooted again).  Run 86
+  raises the shim watchdog margin to 3600 s (1 h), records a `wdt_feeds`
+  counter in diag word 49 so we can verify feeding, and removes one
+  nonessential early console print to stay inside the 3.8 KiB core-shim
+  budget.  New `out/xnu-boot.img` sha256
+  `034ef9a4343f11a56224da53acb4e17c4acb68f73a9e48189fbb353f1060c5c7`
+  (old kernel backed up as `out/xnu-boot-run75.img`); rootfs/var unchanged
+  from Run 85 baseline.

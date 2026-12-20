@@ -117,7 +117,7 @@ void j3_ramlog_putc(char c)
 #define WDT_IRQ_HIGH   0x30u
 #define WDT_LOAD_BUSY  (1u << 4)
 #define WDT_UNLOCK     0xe551u
-#define WDT_MARGIN_S   120u
+#define WDT_MARGIN_S   3600u   /* keep bring-up alive even if feed is delayed */
 #define WDT_TICKS      (WDT_MARGIN_S * 32768u)
 
 #define CPU_DATA_FROM_THREAD 0x5acu
@@ -151,6 +151,8 @@ volatile exy_dump_fn_t exy_emmc_dump_fn;
 void (*volatile exy_diag_fill_fn)(void);
 static inline uint32_t timer_now(void);
 static uint32_t exy_diag_seq;
+static uint32_t last_feed;
+static volatile uint32_t wdt_feeds;
 uint32_t exy_diag_buf[64] __attribute__((aligned(32)));
 
 void exy_diag_fill(void)
@@ -174,14 +176,13 @@ void exy_diag_fill(void)
     exy_diag_buf[46] = (uint32_t)gicd;
     exy_diag_buf[47] = (uint32_t)gicc;
     exy_diag_buf[48] = (uint32_t)gpt0;
+    exy_diag_buf[49] = wdt_feeds;
     {
         uint32_t cpsr;
         __asm__ volatile("mrs %0, cpsr" : "=r"(cpsr));
         exy_diag_buf[63] = cpsr;
     }
 }
-
-static uint32_t last_feed;
 
 static inline uint32_t rd(uintptr_t a) { return *(volatile uint32_t *)a; }
 static inline void wr(uintptr_t a, uint32_t v) { *(volatile uint32_t *)a = v; }
@@ -253,6 +254,7 @@ static void wdt_feed(void)
     adi_wr(WDT_LOAD_LOW + 0x40u, WDT_TICKS & 0xffffu);
     wdt_load_ap(WDT_TICKS);
     wdt_load_ca7(WDT_TICKS);
+    wdt_feeds++;
 }
 
 /* ---- AIC-over-GICv2 translation ---- */
@@ -441,7 +443,6 @@ uintptr_t exy_timer_init(uintptr_t aic_unused)
     wdt_ca7 = WDT_CA7_PA;
     adi_ctl = ADI_CTL_PA;
     adi_slave = ADISLAVE_PA;
-    fb_puts(" watchdog+adi mapped\n");
 
     /* timer1: free-running 32.768 kHz timebase (loader may have started it) */
     if (!(rd(gpt0 + TMR_CTL(1)) & 0x80u)) {
