@@ -844,3 +844,13 @@ display/UI shim. Expected local file:
   AIC emulation also protects ID63 from mask/target writes.
 * Run 42 image `out/xnu-boot.img`: sha256
   `484021e6c2c7b3af5f1d2206219d239e0880d245bf4e1c5e418e6923f109da77`.
+
+* Run 42 result (IMG_1122.HEIC): SYSCNT FIQ works (`i=63`, `isr1=0x90000000`,
+  `sys=0x0000fdf9`), but every printed PC was `0x800c53c8` inside our own
+  `fbcon_putc` newline path: the 500 ms sampler kept interrupting slow
+  console output and recursively printing from the FIQ.  Run 43 skips
+  samples with LR in the core shim (`0x800c5110..0x800c6004`) or `.drv`
+  strategy (`0x81100a48..0x81124ef8`) and prints kernel PC samples at most
+  once per second, so the first post-SDE line will be the stalled kernel PC.
+* Run 43 image `out/xnu-boot.img`: sha256
+  `2ee663e3e557a2999c9197a0bf7f1a1f69d1f4eaf8204d486d67ab8278c63f80`.

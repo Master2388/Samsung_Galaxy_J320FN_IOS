@@ -62,15 +62,21 @@ void exy_debug_poll(void)
         sc[0] = sc[3] + 100u;   /* SYSCNT_ALARM = SHADOW_CNT + 100 ms */
         sc[2] = 1u;             /* SYSCNT_CTL enable */
     }
+    uint32_t lr = exy_fiq_sample[0];
+    /* Never sample/re-enter our own console printing (or the .drv strategy):
+     * otherwise the 100 ms sampler just catches fbcon_putc over and over and
+     * recursively prints from the FIQ.  We only want kernel PCs. */
+    if ((lr >= 0x800c5110u && lr < 0x800c6004u) ||
+        (lr >= 0x81100a48u && lr < 0x81124ef8u))
+        return;
     uint32_t raw = exy_fiq_sample[2];
-    static uint32_t last_raw, calls;
-    calls++;
-    if (calls > 4u && last_raw && (uint32_t)(last_raw - raw) < 16384u)
-        return;                 /* ~500 ms */
+    static uint32_t last_raw;
+    if (last_raw && (uint32_t)(last_raw - raw) < 32768u)
+        return;                 /* ~1 s between printed kernel samples */
     last_raw = raw;
     if (emmc_putc) {
         puts_("\n[j3xnu] PC ");
-        puthex_(exy_fiq_sample[0]);
+        puthex_(lr);
         puts_(" n=");
         putdec_(exy_fiq_sample[1]);
         puts_(" i=");
