@@ -64,6 +64,9 @@ KPATCH = {
                  bytes.fromhex("44f240210546c0f20f010022")),
     # AppleARMCPU::start: pmgr is disabled so function-enable_core is NULL
     0x8054c5c2: (bytes.fromhex("59d0"), bytes.fromhex("00bf")),
+    # hfs_mountfs: force skip IOBSDIsMediaEjectable block (non-root var mount).
+    # Internal eMMC is never ejectable; avoids IOService waitForMatchingService.
+    0x80256378: (bytes.fromhex("1798"), bytes.fromhex("0020")),
 }
 
 HOOKS = {
@@ -94,6 +97,10 @@ CALL_HOOKS = {
     0x8025bf90: (bytes.fromhex("66f6aafd"), "exy_call_b"),  # lck_mtx_lock after erase
     0x8025bf9e: (bytes.fromhex("66f6ebfd"), "exy_call_c"),  # lck_mtx_unlock after erase
     0x80255ee4: (bytes.fromhex("05f050f8"), "exy_trace_mountvol"), # hfs_MountHFSPlusVolume
+    0x80256360: (bytes.fromhex("aef644f8"), "exy_call_l"),  # VNOP_IOCTL DKIOCISVIRTUAL
+    0x802564a4: (bytes.fromhex("eff776fa"), "exy_call_q4"), # hfs_generate_volume_notifications
+    0x802564b0: (bytes.fromhex("00f08aff"), "exy_call_r4"), # hfs_flushvolumeheader
+    0x802564ba: (bytes.fromhex("cef5b5fd"), "exy_call_s"),  # kfree at hfs_mountfs exit
 }
 
 VTABLE_HOOKS = {

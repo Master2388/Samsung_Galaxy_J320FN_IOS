@@ -929,3 +929,19 @@ display/UI shim. Expected local file:
   hfs_MountHFSPlusVolume call in hfs_mountfs (success/error return).
 * Run 49 image `out/xnu-boot.img`: sha256
   `0c5599f7f63cb00bcf0ca3e97638958e55d31fac8957bd4db5986adec697d951`.
+
+* Run 49 result (IMG_1135.HEIC, after verifying device had Run48 and
+  reflashing): markers now `<j>` before hfs_MountHFSPlusVolume (after S1)
+  and `<4><5><e><6><7><8><9><i><b><c><k>` after S9.  All HFS mount
+  milestones including buf_invalidateblks return, hfs_erase_unused_nodes
+  return, and hfs_MountHFSPlusVolume return success (0) are reached.
+  Stall is after `<k>` in hfs_mountfs: non-root path enters inlined
+  IOBSDIsMediaEjectable (IOService::serviceMatching / withCString /
+  waitForMatchingService) which can wait for a matching IOMedia service.
+  Run 50 patches 0x80256378 (`ldr r0,[sp,#92]`) to `movs r0,#0` to force
+  the `beq` skip of the ejectable check (internal eMMC is never
+  ejectable), and adds markers `<l>` VNOP_IOCTL(DKIOCISVIRTUAL),
+  `<q>/<Q>` hfs_generate_volume_notifications, `<r>/<R>`
+  hfs_flushvolumeheader, `<s>` kfree at hfs_mountfs exit.
+* Run 50 image `out/xnu-boot.img`: sha256
+  `2f2108c3d12315f4c5611185ea48a1eff3f2ad7b1e6b238313df47e36860dbf6`.

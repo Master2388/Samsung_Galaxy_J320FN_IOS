@@ -52,3 +52,8 @@
         CALLWRAP4_BOTH exy_call_9a, 0x39, 0x69, 0x8025d215 @ 9 .. i: hfs_erase_unused_nodes
         CALLWRAP exy_call_b, 0x62, 0x800c2ae9  @ b: lck_mtx_lock before mount return
         CALLWRAP exy_call_c, 0x63, 0x800c2b79  @ c: lck_mtx_unlock before mount return
+
+        CALLWRAP exy_call_l, 0x6c, 0x801043ed  @ l: VNOP_IOCTL DKIOCISVIRTUAL
+        CALLWRAP4_BOTH exy_call_q4, 0x71, 0x51, 0x80245995 @ q/Q: hfs_generate_volume_notifications
+        CALLWRAP4_BOTH exy_call_r4, 0x72, 0x52, 0x802573c9 @ r/R: hfs_flushvolumeheader
+        CALLWRAP exy_call_s, 0x73, 0x80025029  @ s: kfree (end of hfs_mountfs)
