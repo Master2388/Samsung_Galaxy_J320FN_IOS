@@ -1344,3 +1344,16 @@ display/UI shim. Expected local file:
   assertiond, powerd, tccd, UIKit.pasteboardd, TextInput.kbd,
   security.swcagent.
 
+
+* Run 79 result (IMG_1204/var79/diag79): minimal baseline boots to Apple
+  logo with `FDISP swap=1/2 rows=1280` and **no** launchd assertion,
+  `EXC_RESOURCE`, or `mediaserverd` abort in the console snapshot.  var79
+  diff vs var77 shows no new crash reports and no new SpringBoard files;
+  `SpringBoard.log` stays 0 bytes.  `backboardd` ran (two boots) and loaded
+  the Apple-logo overlay; `configd` initialized SystemConfiguration prefs;
+  `lockdownd` runs but its log stops at keypair storage.  Next blocker is
+  whether SpringBoard is running/blocked; Run 80 adds temporary diagnostic
+  LaunchDaemon `com.j3.psdump.plist` (`/bin/ps` every 10 s to
+  `/var/log/j3ps.log`, template `tools/com.j3.psdump.plist`).  Rootfs-only:
+  backup `out/rootfs-j3-run79.hfsx`, sparse diff 68 4 KiB blocks / 8 runs;
+  kernel unchanged (Run 75 `18e272dc...`).

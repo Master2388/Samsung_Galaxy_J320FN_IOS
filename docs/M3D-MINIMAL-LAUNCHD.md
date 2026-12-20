@@ -181,3 +181,13 @@ revert; avoid broad "disable all asserts" patches.
   logs `Couldn't find framebuffer service`; display shows iOS content.
 * Stage 4: visible Lock Screen; then wire real touch and re-enable
   services incrementally.
+
+### Run 80 temporary diagnostic job
+
+`tools/com.j3.psdump.plist` is copied into the rootfs as
+`com.j3.psdump.plist` for Run 80 only.  It runs `/bin/ps -ax -o
+pid,ppid,uid,state,time,command` at boot and every 10 s, appending to
+`/var/log/j3ps.log`, to determine whether `backboardd` stays alive and
+whether `SpringBoard` is running, blocked, or respawning.  Disable/remove
+this job once the Lock Screen is reached; it is not part of the baseline.
+
