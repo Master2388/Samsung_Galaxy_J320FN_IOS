@@ -93,7 +93,7 @@ static void mk_dir_mode(const char *path, unsigned int uid, unsigned int gid,
  * diagnostics + timer, SpringBoard/containers need mobile/Library subtrees. */
 static void seed_var_skeleton(void)
 {
-    mk_dir_mode("/private/var/Keychains", 0, 0, 0755);
+    mk_dir_mode("/private/var/Keychains", 64, 64, 0755);
     mk_dir_mode("/private/var/Managed Preferences", 0, 0, 0755);
     mk_dir_mode("/private/var/Managed Preferences/mobile", 0, 0, 0755);
     mk_dir_mode("/private/var/MobileDevice", 0, 0, 0755);
@@ -110,7 +110,7 @@ static void seed_var_skeleton(void)
     mk_dir_mode("/private/var/db/timezone", 0, 0, 0755);
     mk_dir_mode("/private/var/empty", 0, 0, 0755);
     mk_dir_mode("/private/var/folders", 0, 0, 0755);
-    mk_dir_mode("/private/var/installd", 0, 0, 0755);
+    mk_dir_mode("/private/var/installd", 33, 33, 0755);
     mk_dir_mode("/private/var/keybags", 0, 0, 0700);
     mk_dir_mode("/private/var/log", 0, 0, 0755);
     mk_dir_mode("/private/var/log/asl", 0, 0, 0755);

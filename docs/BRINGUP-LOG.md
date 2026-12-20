@@ -1267,3 +1267,20 @@ display/UI shim. Expected local file:
   `out/rootfs-j3-run70.hfsx`; sparse diff vs that backup is 164 4 KiB
   blocks.  After boot, pull the 1 GiB var image from userdata under TWRP to
   read `/log/debug.log`.
+
+* Run 73 result (var73 debug.log): ASL-to-file module captured only
+  syslogd's own startup/config notices; no SpringBoard/backboardd logs.
+  Enabling syslogd correlated with hanging ~2 s after its startup (before
+  Apple logo), so disable it again and use launchd Standard{Out,Error}Path
+  files instead.  Inspection of var also showed `/private/var/Keychains`
+  was created root:wheel 0755, leaving securityd (uid 64 `_securityd`)
+  unable to create `/Library/Keychains/keychain-2.db`, and
+  `/private/var/installd` similarly root:wheel instead of `_installd`
+  (uid 33).  Run 74 fixes HorizonSetup `seed_var_skeleton()` to chown
+  Keychains 64:64 and installd 33:33, updates HorizonSetup CDHash
+  `7e582fb16fa863ec4e752dbcb95f641a04be0989`, disables syslogd, removes
+  ASL debug modules, and sends backboardd/SpringBoard stdout/stderr to
+  `/var/log/backboardd.log` and `/var/log/SpringBoard.log`.  New kernel
+  `out/xnu-boot.img` sha256
+  `e8f6a30fe7c3355e6a91c21cfabedce34082ea7b69ddc0617800e98db16b5fbd`;
+  rootfs backup `out/rootfs-j3-run73.hfsx`, sparse diff 96 4 KiB blocks.
