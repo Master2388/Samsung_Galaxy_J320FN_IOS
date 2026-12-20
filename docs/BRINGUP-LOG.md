@@ -1357,3 +1357,16 @@ display/UI shim. Expected local file:
   `/var/log/j3ps.log`, template `tools/com.j3.psdump.plist`).  Rootfs-only:
   backup `out/rootfs-j3-run79.hfsx`, sparse diff 68 4 KiB blocks / 8 runs;
   kernel unchanged (Run 75 `18e272dc...`).
+
+* Run 80 result (IMG_1207 + var80 + diag80): launchd rejected the new
+  diagnostic plist with `Caller specified a plist with bad
+  ownership/permissions: path = /System/Library/LaunchDaemons/
+  com.j3.psdump.plist` — the host-created file was 501:20, not root:0.
+  No `j3ps.log` was produced.  Console also shows the known non-fatal
+  launchd `+85529 ... 0x3` assume lines printed over the Apple-logo frame;
+  no fatal assertion.  Run 81 fixes the plist ownership by reusing the
+  root-owned inode of `bootps.plist.disabled` (content saved to
+  `/tmp/bootps.plist.disabled.orig` for restoration) and overwrites it with
+  the psdump plist, so launchd accepts it.  Rootfs-only: backup
+  `out/rootfs-j3-run80.hfsx`, sparse diff 98 4 KiB blocks / 16 runs;
+  kernel unchanged (Run 75 `18e272dc...`).

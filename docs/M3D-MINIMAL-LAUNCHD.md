@@ -191,3 +191,8 @@ pid,ppid,uid,state,time,command` at boot and every 10 s, appending to
 whether `SpringBoard` is running, blocked, or respawning.  Disable/remove
 this job once the Lock Screen is reached; it is not part of the baseline.
 
+Note: new launchd plists must be owned by root:0 with 0644 mode.  Creating
+a file directly in the rootfs image from the host gives it the host UID
+(501:20) and launchd rejects it; reuse/rename an existing root-owned plist
+inode or set the owner inside TWRP.
+
