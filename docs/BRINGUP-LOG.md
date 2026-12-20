@@ -997,3 +997,23 @@ display/UI shim. Expected local file:
   via `--trust-cache`; new `out/xnu-boot.img` sha256
   `14e4bfae1c8974de81b480bc7c2724d1140118ea6a3f1e712ff72d1050bd31d8`.
   Rootfs update (backup rootfs-j3-run52.hfsx) is 122 4 KiB blocks.
+
+* Run 53 result (IMG_1162.HEIC): same launchd tail and logd exit 1.
+  TWRP userdata dump (gzip over adb, 47 s) was byte-identical to Run 52
+  and still had no `seed_var_skeleton()` dirs.  Root cause found: Run 50
+  ended in a WDT reset while `/private/var` was mounted rw, leaving the
+  HFS+ volume header attributes `0x80000000` (kHFSVolumeUnmountedBit
+  cleared = kHFSVolumeInconsistentMask) and corrupt bitmap/counts (macOS
+  fsck_hfs: "volume header needs minor repair").  XNU `hfs_mountfs`
+  refuses a non-root rw mount of an inconsistent HFS+ volume with
+  EINVAL, so md1 mount failed; `/private/var` fell back to the rootfs
+  read-only skeleton, HorizonSetup could not write anything, and logd
+  still exited 1.
+* Run 54: HorizonSetup runs `/sbin/fsck_hfs -fy /dev/md1` and retries the
+  mount if the first mount fails, so repeated WDT resets self-heal the
+  var volume.  Repaired the current var image locally into
+  `out/var6.img` (volume attrs restored to `0x80000100`; differs from
+  device in 3 blocks: 0, 1, 262143).  New HorizonSetup CDHash
+  `21787672ae02e6c3a00ce523745c4c0bf593ed4c`; new `out/xnu-boot.img`
+  sha256 `44cba7d1f19ca36217d922083e14653f4e19d37de59f581bb7423377c362f1ed`.
+  Rootfs update (backup rootfs-j3-run53.hfsx) is 112 4 KiB blocks.

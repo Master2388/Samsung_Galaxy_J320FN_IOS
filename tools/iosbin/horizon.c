@@ -433,6 +433,25 @@ static void wifi_log_to_console(void)
     }
 }
 
+static int run_wait(const char *path, char *const argv[])
+{
+    int pid = fork();
+    if (pid == 0) {
+        execv(path, argv);
+        _exit(1);
+    }
+    int st = -1;
+    if (pid > 0)
+        waitpid(pid, &st, 0);
+    return st;
+}
+
+static int mount_var(void)
+{
+    char *margv[] = { "mount", "-v", "-t", "hfs", "/dev/md1", "/private/var", 0 };
+    return run_wait("/sbin/mount", margv);
+}
+
 int main(int argc, char **argv)
 {
     (void)argc; (void)argv;
@@ -443,15 +462,23 @@ int main(int argc, char **argv)
     chmod("/dev/console", 0666);
     (void)sem_open("lsd.firstboot_check", 0x0200 /* O_CREAT */, 0666, 1);
 
-    int pid = fork();
-    if (pid == 0) {
-        char *margv[] = { "mount", "-v", "-t", "hfs", "/dev/md1", "/private/var", 0 };
-        execv("/sbin/mount", margv);
-        _exit(1);
+    int st = mount_var();
+    if (st != 0) {
+        /* After a forced reboot / WDT reset, the var volume is left with
+         * kHFSVolumeInconsistentMask set; XNU refuses a non-root rw mount
+         * of an inconsistent HFS+ volume.  Repair it and retry. */
+        con_puts("[J3] HorizonSetup var mount failed, running fsck_hfs\n");
+        char *fargv[] = { "fsck_hfs", "-fy", "/dev/md1", 0 };
+        int fst = run_wait("/sbin/fsck_hfs", fargv);
+        char fbuf[80];
+        int fn = snprintf(fbuf, sizeof(fbuf), "[J3] HorizonSetup fsck status=0x%x\n", fst);
+        if (fn > 0) {
+            if ((unsigned long)fn >= sizeof(fbuf)) fn = (int)sizeof(fbuf) - 1;
+            fbuf[fn] = 0;
+            con_puts(fbuf);
+        }
+        st = mount_var();
     }
-    int st = 0;
-    if (pid > 0)
-        waitpid(pid, &st, 0);
     {
         char mbuf[80];
         int n = snprintf(mbuf, sizeof(mbuf), "[J3] HorizonSetup mount status=0x%x\n", st);
