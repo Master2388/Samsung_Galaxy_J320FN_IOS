@@ -1455,3 +1455,22 @@ display/UI shim. Expected local file:
   `034ef9a4343f11a56224da53acb4e17c4acb68f73a9e48189fbb353f1060c5c7`
   (old kernel backed up as `out/xnu-boot-run75.img`); rootfs/var unchanged
   from Run 85 baseline.
+
+* Run 86 result (var86 + diag86): the 3600 s watchdog margin prevented any
+  reset; device stayed on Apple logo for 10 min.  var86 shows 3 boots since
+  the last pull (the earlier auto-reset loop plus the final stuck boot), all
+  stopping after lockdownd keypair (`_store_keypair`) with no new installd
+  fetch log, no SpringBoard logger output, and backboardd stopping after the
+  Apple-logo image load (log buffering/progress stopped).  diag86 `wdt_feeds`
+  word 49 = 170 at the last disk-I/O snapshot; diag sequence stopped at
+  timer ~118.8 s, i.e. no eMMC I/O after ~119 s.  This is either a kernel
+  idle/timer deadlock or the same `SpringBoard -> lsd -> installd` user-space
+  wait with no periodic timers left to generate disk I/O.  Run 87 restores
+  diagnostics on the 19-job rootfs (repurposes `com.apple.hangreporter`,
+  `com.apple.diagnosticd`, `com.apple.ReportCrash.SafetyNet`,
+  `com.apple.ReportCrash.DirectoryService`, `com.apple.ReportCrash.StackShot`
+  for taskinfo SpringBoard/backboardd/lsd/installd + spindump SpringBoard
+  every 40 s) and truncates var logs in `var87.img` (from `var86.img`).
+  Rootfs backup `out/rootfs-j3-run86.hfsx`, diff 134 4 KiB blocks / 20 runs;
+  var diff 8 blocks / 5 runs; kernel unchanged (Run 86
+  `034ef9a4343f11a56224da53acb4e17c4acb68f73a9e48189fbb353f1060c5c7`).
