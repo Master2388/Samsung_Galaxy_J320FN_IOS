@@ -114,24 +114,11 @@ HOOKS = {
     0x80fa0ffc: (bytes.fromhex("f0b503af2de90005"), "exy_aks_unwrap_key"),
 }
 
-# Run 49 targeted HFS mount milestone call-site hooks (trace.S wrappers).
+# Run 66 direct panic hook: the unaligned-kernel-data-access panic call
+# site in fleh_synchronous is redirected through a tiny core-shim wrapper
+# that takes the raw-eMMC diagnostic snapshot before entering panic.
 CALL_HOOKS = {
-    0x8025bbaa: (bytes.fromhex("e7f533f8"), "exy_call_1"),  # kernel_thread_start
-    0x802581aa: (bytes.fromhex("05f0fffa"), "exy_call_2"),  # hfs_systemfile_lock
-    0x802581e2: (bytes.fromhex("1df04bff"), "exy_call_3"),  # ScanUnmapBlocks
-    0x802581fe: (bytes.fromhex("d4f507fc"), "exy_call_4"),  # wakeup COMPLETED
-    0x80258210: (bytes.fromhex("83f6eefd"), "exy_call_5a"), # buf_invalidateblks
-    0x8025beec: (bytes.fromhex("e8f7f0fb"), "exy_call_6"),  # privatedir FILE
-    0x8025bef4: (bytes.fromhex("e8f7ecfb"), "exy_call_7"),  # privatedir DIR
-    0x8025bf06: (bytes.fromhex("00f0bbfe"), "exy_call_8"),  # hfs_remove_orphans
-    0x8025bf18: (bytes.fromhex("01f07cf9"), "exy_call_9a"), # hfs_erase_unused_nodes
-    0x8025bf90: (bytes.fromhex("66f6aafd"), "exy_call_b"),  # lck_mtx_lock after erase
-    0x8025bf9e: (bytes.fromhex("66f6ebfd"), "exy_call_c"),  # lck_mtx_unlock after erase
-    0x80255ee4: (bytes.fromhex("05f050f8"), "exy_trace_mountvol"), # hfs_MountHFSPlusVolume
-    0x80256360: (bytes.fromhex("aef644f8"), "exy_call_l"),  # VNOP_IOCTL DKIOCISVIRTUAL
-    0x802564a4: (bytes.fromhex("eff776fa"), "exy_call_q4"), # hfs_generate_volume_notifications
-    0x802564b0: (bytes.fromhex("00f08aff"), "exy_call_r4"), # hfs_flushvolumeheader
-    0x802564ba: (bytes.fromhex("cef5b5fd"), "exy_call_s"),  # kfree at hfs_mountfs exit
+    0x800cca2c: (bytes.fromhex("54f79efa"), "exy_call_panic"),
 }
 
 VTABLE_HOOKS = {
@@ -607,10 +594,10 @@ def build_shim(text_va, data_va):
     with tempfile.TemporaryDirectory() as d:
         elf = os.path.join(d, "shim.elf")
         objs = []
-        for src in ("shim.c", "fb.c", "font8x8.c", "shim_hw.c", "emmc.c", "aks.c", "trace.S"):
+        for src in ("shim.c", "fb.c", "font8x8.c", "shim_hw.c", "emmc.c", "aks.c"):
             obj = os.path.join(d, src[:-2] + ".o")
             subprocess.run([CC, *cflags, "-c", "-o", obj, f"{SHIM_DIR}/{src}"], check=True)
-            if src in ("emmc.c", "aks.c", "trace.S"):
+            if src in ("emmc.c", "aks.c"):
                 subprocess.run([CROSS + "objcopy", "--prefix-alloc-sections=.drv", obj], check=True)
             objs.append(obj)
         # Everything executable must live in the kernel __TEXT padding:

@@ -21,6 +21,7 @@ extern void fbcon_putc(char c);
 extern void j3_ramlog_putc(char c);
 void (*volatile exy_ramlog_putc)(char);
 void (*volatile exy_console_dump_fn)(char);
+void (*volatile exy_panic_snap_fn)(void);
 
 void exy_putc(char c);
 

@@ -178,15 +178,15 @@ static void delay_ms(uint32_t ms) { delay_ticks(ms * 33u + 1u); }
 extern void exy_putc(char c);
 extern uint32_t exy_diag_buf[64];
 extern void (*volatile exy_diag_fill_fn)(void);
-extern void (*volatile exy_console_dump_fn)(char);
+extern void (*volatile exy_panic_snap_fn)(void);
 static void emmc_snapshot(void);
-static void exy_emmc_console_dump(char c);
+static void exy_panic_snapshot(void);
 static void log_init(void)
 {
     if (!emmc_putc)
         emmc_putc = (void (*)(char))((uintptr_t)exy_putc | 1u);
-    if (!exy_console_dump_fn)
-        exy_console_dump_fn = exy_emmc_console_dump;
+    if (!exy_panic_snap_fn)
+        exy_panic_snap_fn = exy_panic_snapshot;
 }
 static void puts_(const char *s)
 {
@@ -783,26 +783,16 @@ static int emmc_write_blocks(uint32_t lba, uint32_t count, const void *src)
 static volatile uint32_t emmc_io_busy;
 static volatile uint32_t emmc_in_strategy;
 static volatile uint32_t dbg_last_wpos;
-static uint32_t panic_match_idx;
 static uint32_t panic_snap_sent;
 
-/* Called for every kernel console byte (via shim core exy_putc), but only
- * reacts once to the panic banner: records the FIQ diagnostic header and
- * RAM log tail to raw userdata so TWRP can read them after reset. */
-static void exy_emmc_console_dump(char c)
+/* Called from the core-shim wrapper on the unaligned-data-access panic
+ * call site, before panic() runs, so header/log capture the fault state. */
+static void exy_panic_snapshot(void)
 {
-    static const char key[] = "unaligned kernel data access";
     if (panic_snap_sent || !card_ready || !exy_var_lba)
         return;
-    if (c == key[panic_match_idx]) {
-        panic_match_idx++;
-        if (key[panic_match_idx] == 0) {
-            panic_snap_sent = 1;
-            emmc_snapshot();
-        }
-    } else {
-        panic_match_idx = (c == key[0]) ? 1u : 0u;
-    }
+    panic_snap_sent = 1;
+    emmc_snapshot();
 }
 static void emmc_snapshot(void)
 {

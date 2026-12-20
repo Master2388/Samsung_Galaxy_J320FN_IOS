@@ -1144,3 +1144,17 @@ display/UI shim. Expected local file:
   padding budget, `trace.S` milestone wrappers move to the `.drv`
   region (already executable by HFS mount time).  New `out/xnu-boot.img`
   sha256 `e9161db5dc88afd0d608575c8f63ebdbf3b8be05db1ed77f66c8dc18ab35b53f`.
+
+* Run 65 result (IMG_1177.HEIC): boot stopped at `PPTP domain init` with a
+  healthy framebuffer and green heartbeat, then WDT noise; no panic screen
+  and the snapshot stayed at seq=2 (~35 s).  FIQ diagnostics up to that
+  point: 358 FIQs, all entered from SVC (`bad_sb=0`), 0 nested FIQ,
+  354 I=0 path / 4 I=1 path, so nested FIQ is ruled out.  Run 66 drops the
+  per-character `.drv` console callback and the old HFS milestone markers
+  (also moving `trace.S` out of the build to avoid out-of-range Thumb
+  branches), and hooks the unaligned-data-access panic call site
+  (`0x800cca2c`) directly with a core-shim wrapper that takes the raw-eMMC
+  diagnostic snapshot before entering panic.  This guarantees a panic-time
+  snapshot containing the FIQ entry diagnostics at the fault instant.
+  New `out/xnu-boot.img` sha256
+  `7d7b55daf6f0cf61c58bef0ed8c43c347da3340ebe65fe07b62c7b1581a248c3`.
