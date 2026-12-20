@@ -1749,3 +1749,20 @@ display/UI shim. Expected local file:
   in place preserving 64:64/0600.  Sparse `userdata` update `var98.img` ->
   `var99var.img`, 48 4 KiB blocks / 7 runs.  Rootfs (patched lockdownd +
   lockdownd/SpringBoard/backboardd diagnostics) and kernel unchanged.
+
+* Run 99 result (var99 + diag99): the checkpointed keychain main DB
+  (163,840 B with keypair/schema) was preserved, and securityd/SQLite
+  created a 0-byte `keychain-2.db-wal` plus fresh `-shm` (mtime 02:48:33),
+  but the system still silenced around 02:48:30-33 on multiple boots.
+  Lockdownd (patched skip-keygen) again stopped around
+  `resetPairingState`/`_pairing_keypair_worker` before replying to
+  SpringBoard; one boot progressed to `__check_on_identity_block_invoke`
+  with securityd PID88 present, then froze.  SpringBoard.log gained no new
+  lines; keychain `-shm`/WAL open activity still coincides with the stop,
+  so the securityd keychain-open path remains the blocker (checkpointing
+  the DB did not remove it).  Run 100 targets diagnostics specifically at
+  securityd + lockdownd: fast `spindump securityd 1 1000 -wait -onlyTarget
+  -proc lockdownd` every 1 s, `taskinfo securityd` every 2 s,
+  `taskinfo lockdownd` every 2 s, and `/bin/ps` every 1 s.  Rootfs backup
+  `out/rootfs-j3-run99.hfsx`, diff 34 4 KiB blocks / 12 runs; kernel and
+  var unchanged from Run 99.
