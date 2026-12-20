@@ -146,8 +146,28 @@ extern void fb_debug_state(uint32_t *out);
 extern volatile uint32_t exy_fiq_sample[8];
 typedef void (*exy_dump_fn_t)(uint32_t *diag, const void *ring, uint32_t ring_len);
 volatile exy_dump_fn_t exy_emmc_dump_fn;
+void (*volatile exy_diag_fill_fn)(void);
+static inline uint32_t timer_now(void);
 static uint32_t exy_diag_seq;
 uint32_t exy_diag_buf[64] __attribute__((aligned(32)));
+
+void exy_diag_fill(void)
+{
+    for (uint32_t i = 0; i < 64u; i++)
+        exy_diag_buf[i] = 0;
+    exy_diag_buf[0] = 0x4a334447u; /* J3DG */
+    exy_diag_buf[1] = ++exy_diag_seq;
+    exy_diag_buf[2] = timer_now();
+    for (uint32_t i = 0; i < 8u; i++)
+        exy_diag_buf[3u + i] = exy_fiq_sample[i];
+    fb_debug_state(&exy_diag_buf[11]);
+    exy_diag_buf[27] = rl_hdr->write_pos;
+    exy_diag_buf[28] = rl_hdr->restarts;
+    exy_diag_buf[29] = rl_hdr->last_exc;
+    exy_diag_buf[30] = exy_fb_ready;
+    exy_diag_buf[31] = exy_dbg_watch;
+    exy_diag_buf[32] = exy_dbg[15];
+}
 
 static uint32_t last_feed;
 
@@ -431,6 +451,7 @@ uintptr_t exy_timer_init(uintptr_t aic_unused)
     }
 
     last_feed = timer_now();
+    exy_diag_fill_fn = exy_diag_fill;
     wdt_feed();
     return gpt0;
 }
@@ -489,31 +510,7 @@ void exy_set_decrementer(uint32_t v, uint32_t b, uint32_t c, uint8_t *cpu)
         wdt_feed();
     }
     hb_tick();
-    if (exy_emmc_dump_fn) {
-        static uint32_t last_dump;
-        uint32_t dn = timer_now();
-        if ((uint32_t)(dn - last_dump) >= 65536u) {
-            last_dump = dn;
-            for (uint32_t i = 0; i < 64u; i++)
-                exy_diag_buf[i] = 0;
-            exy_diag_buf[0] = 0x4a334447u; /* J3DG */
-            exy_diag_buf[1] = ++exy_diag_seq;
-            exy_diag_buf[2] = dn;
-            for (uint32_t i = 0; i < 8u; i++)
-                exy_diag_buf[3u + i] = exy_fiq_sample[i];
-            fb_debug_state(&exy_diag_buf[11]);
-            exy_diag_buf[27] = rl_hdr->write_pos;
-            exy_diag_buf[28] = rl_hdr->restarts;
-            exy_diag_buf[29] = rl_hdr->last_exc;
-            exy_diag_buf[30] = exy_fb_ready;
-            exy_diag_buf[31] = exy_dbg_watch;
-            exy_diag_buf[32] = exy_dbg[15];
-            uint32_t cpsr;
-            __asm__ volatile("mrs %0, cpsr\ncpsid if" : "=r"(cpsr) :: "memory");
-            exy_emmc_dump_fn(exy_diag_buf, (const void *)rl_ring, RAMLOG_RING);
-            __asm__ volatile("msr cpsr_c, %0" :: "r"(cpsr) : "memory");
-        }
-    }
+
 }
 
 /* ---- CPU hooks (single core bring-up) ---- */

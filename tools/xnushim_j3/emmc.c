@@ -180,6 +180,7 @@ typedef void (*exy_dump_fn_t)(uint32_t *diag, const void *ring, uint32_t ring_le
 extern volatile exy_dump_fn_t exy_emmc_dump_fn;
 static void exy_emmc_debug_dump(uint32_t *diag, const void *ring, uint32_t ring_len);
 extern uint32_t exy_diag_buf[64];
+extern void (*volatile exy_diag_fill_fn)(void);
 static void log_init(void)
 {
     if (!emmc_putc)
@@ -966,15 +967,12 @@ void exy_md_strategy(buf_t bp)
             else
                 err = emmc_read_blocks(lba, count >> 9, va) ? 5 : 0;
             emmc_io_busy = 0;
-            if (minor == 0u && !err) {
-                static uint32_t first_dump_done;
-                if (!first_dump_done) {
-                    first_dump_done = 1;
-                    for (uint32_t di = 0; di < 64u; di++)
-                        exy_diag_buf[di] = 0;
-                    exy_diag_buf[0] = 0x4a334447u;
-                    exy_diag_buf[1] = 0xdead0001u;
-                    exy_diag_buf[2] = ticks_now();
+            if (!err && exy_diag_fill_fn) {
+                static uint32_t last_dump_ticks;
+                uint32_t tn = ticks_now();
+                if ((uint32_t)(tn - last_dump_ticks) >= 65536u) {
+                    last_dump_ticks = tn;
+                    exy_diag_fill_fn();
                     exy_emmc_debug_dump(exy_diag_buf,
                                         (const void *)(uintptr_t)0x9ff00040u,
                                         0x20000u);

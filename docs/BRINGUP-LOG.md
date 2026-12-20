@@ -1065,3 +1065,13 @@ display/UI shim. Expected local file:
   dump from the first successful md0 read, so we can verify the raw-write
   path and capture the RAM log.  New `out/xnu-boot.img` sha256
   `49b617262d5a701c675d96724f84eb54801a6df7862d035e8da74bcd69b807a0`.
+
+* Run 58 diagnostic result: the one-shot md0-strategy dump worked (header
+  `J3DG`, seq `0xdead0001`, ring data contains early-boot log through
+  `md0 R 671746+512`), proving the raw-eMMC write path and ring capture.
+  The periodic timer-hook dump never ran, so `exy_set_decrementer` is not
+  being called by XNU after eMMC init.  Run 59 moves the 2 s checkpoint
+  trigger into the successful `exy_md_strategy` path (function pointer to
+  core `exy_diag_fill`), so every 2 s of real eMMC I/O refreshes header +
+  ring while boot/rootfs reads continue.  New `out/xnu-boot.img` sha256
+  `122fcc9317cbecb35ff39e6520d09483cef816c1446cbc05e3c41970be792233`.
