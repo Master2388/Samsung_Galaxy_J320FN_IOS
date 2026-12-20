@@ -80,6 +80,19 @@ HOOKS = {
     0x80364390: (bytes.fromhex("f0b503af2de9000d"), "exy_halt_restart"),
 }
 
+# Run 45 kernel progress trace hooks: overwrite first 8 bytes with ldr.w pc,
+# [pc] + address; trampolines in trace.S replay the displaced instructions.
+TRACE_HOOKS = {
+    0x800dc48c: (bytes.fromhex("f0b503af4df8048d"), "exy_trace_buf_biowait"),
+    0x800db6a8: (bytes.fromhex("f0b503af2de90005"), "exy_trace_buf_brelse"),
+    0x800dbdf0: (bytes.fromhex("f0b503af2de9000d"), "exy_trace_buf_invalidateblks"),
+    0x802b0d14: (bytes.fromhex("f0b503af2de9000d"), "exy_trace_msleep"),
+    0x802b0ebc: (bytes.fromhex("002100227bf5a6bd"), "exy_trace_wakeup"),
+    0x800c2ae8: (bytes.fromhex("4df8047d6f460246"), "exy_trace_lck_mtx_lock"),
+    0x800c2b78: (bytes.fromhex("4df8047d6f460246"), "exy_trace_lck_mtx_unlock"),
+    0x800c2774: (bytes.fromhex("90b501afbff35b8f"), "exy_trace_lck_rw_done"),
+}
+
 VTABLE_HOOKS = {
     0x80f0c420: (0x80f0b5a9, "exy_aic_read"),
     0x80404908: (0x800d4461, "exy_md_strategy"),  # memdev mdevbdevsw.d_strategy
@@ -568,6 +581,7 @@ def build_shim(text_va, data_va):
                         f"-Wl,--defsym=DRV_BASE={DRV_AREA[0]:#x}",
                         f"-Wl,-T,{SHIM_DIR}/shim.ld", "-Wl,-e,0", "-o", elf,
                         f"{SHIM_DIR}/fiq.S", f"{SHIM_DIR}/taps.S",
+                        f"{SHIM_DIR}/trace.S",
                         *objs, "-lgcc"], check=True)
         st = subprocess.run([READELF, "-sW", elf], capture_output=True, text=True, check=True).stdout
         syms = {}
@@ -660,6 +674,11 @@ def build(cmdline, emmc_root=False, emmc_var=False, trust_cache=()):
         o = va - start
         assert img[o:o + len(orig)] == orig, f"HOOK {va:#x} ({sym}) mismatch: {img[o:o+8].hex()}"
         img[o:o + 8] = bytes.fromhex("dff800f0") + struct.pack("<I", syms[sym])
+    for va, (orig, sym) in TRACE_HOOKS.items():
+        assert va % 4 == 0, f"TRACE_HOOK {va:#x} ({sym}) not 4-byte aligned"
+        o = va - start
+        assert img[o:o + len(orig)] == orig, f"TRACE_HOOK {va:#x} ({sym}) mismatch: {img[o:o+8].hex()}"
+        img[o:o + len(orig)] = bytes.fromhex("dff800f0") + struct.pack("<I", syms[sym])
     for va, (orig, sym) in VTABLE_HOOKS.items():
         o = va - start
         assert struct.unpack_from("<I", img, o)[0] == orig, f"VT {va:#x} ({sym}) mismatch"

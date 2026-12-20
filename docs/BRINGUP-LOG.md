@@ -865,3 +865,18 @@ display/UI shim. Expected local file:
   This gives a live interrupted PC even while the console is busy.
 * Run 44 image `out/xnu-boot.img`: sha256
   `643ddc9fabc40cc63e87f2991934c6c3b769bb6b71fef65335b614d2917c23aa`.
+
+* Run 44 result (IMG_1124.HEIC): bottom strip showed P=800c53c8 (console
+  fbcon_putc), n~45, i=63, c=800000b3 but n did not change.  The strip
+  top rows were clipped by `scroll_up()` clearing to y=1253; Run 45
+  reduces console ROWS to 61 (scroll clear ends y=1233) so the strip is
+  readable.  More importantly, add kernel progress trace hooks after
+  S9: `buf_biowait` ('W'), `buf_brelse` ('B'), `buf_invalidateblks` ('I'),
+  `msleep` ('S'), `wakeup` ('K'), `lck_mtx_lock` ('m'), `lck_mtx_unlock`
+  ('u'), `lck_rw_done` ('D').  `trace.S` trampolines in .drv preserve
+  args, log a marker only when exy_dbg_watch is set, replay displaced
+  instructions, and resume; marker chars append after SDE even if FIQ is
+  masked.  This will show exactly how far HFS mount proceeds after the
+  S9 read completes.
+* Run 45 image `out/xnu-boot.img`: sha256
+  `f701267aa1ca8ace9df85369c902fd62b7685a7d1d06b280fedfa1de0305e2fb`.

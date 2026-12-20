@@ -16,7 +16,7 @@
 #define MARGIN_X 14u
 #define MARGIN_Y 14u
 #define COLS ((FB_W - 2u * MARGIN_X) / CELL_W)
-#define ROWS ((FB_H - 2u * MARGIN_Y) / CELL_H)
+#define ROWS 61u /* leave y>=1234 free for FIQ status strip */
 
 static volatile uint32_t *fb;
 static uint32_t cur_col, cur_row;
