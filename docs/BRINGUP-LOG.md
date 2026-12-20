@@ -963,3 +963,16 @@ display/UI shim. Expected local file:
   patches.  This is the next M3d blocker after mount.
 * Run 51 image `out/xnu-boot.img`: sha256
   `1c070a393c78942d1085008e82d437bc66393fceadfbfa798e2afee5a897138d`.
+
+* Run 51 result (IMG_1151/1156.HEIC): AKS/cprotect patches made it further;
+  launchd reached wifi services and /System/Library/NanoLaunchDaemons
+  diagnostics, then tried `com.apple.purplebuddy.budd`.  Stock rootfs has
+  `/System/Library/PrivateFrameworks/SetupAssistant.framework/budd` path
+  in dyld cache but no on-disk binary, and launchd logged "not allowed to
+  execute", fatal spawn error 16 (EBUSY), then launchd assertion failures
+  (0x10/0x9/0x2), stopped logging, and hardware WDT reset to Samsung logo.
+  Run 52 (rootfs-only update, kernel stays Run 51): disable the
+  `com.apple.purplebuddy.budd` launchd service by renaming its plist to
+  `.plist.disabled` in `out/rootfs-j3.hfsx` (backup
+  `out/rootfs-j3-run51.hfsx`), avoiding the launchd fatal spawn/assert.
+  Sparse SYSTEM diff is 131 4 KiB blocks.
