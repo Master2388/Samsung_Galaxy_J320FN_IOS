@@ -1766,3 +1766,52 @@ display/UI shim. Expected local file:
   `taskinfo lockdownd` every 2 s, and `/bin/ps` every 1 s.  Rootfs backup
   `out/rootfs-j3-run99.hfsx`, diff 34 4 KiB blocks / 12 runs; kernel and
   var unchanged from Run 99.
+
+* Run 100 result (var100 + diag100): the targeted securityd spindump
+  (`securityd_107.spindump.txt`, 02:48:31) shows securityd PID107 was not
+  deadlocked in the keychain open path.  Its
+  `/Library/Keychains/keychain-2.db` dispatch-queue thread was actively
+  running SQLite's one-time guarded-file API bootstrap:
+  `securityd DB open -> libsqlite3 + 0x817 -> +0x1d18 -> libdispatch
+  dispatch_once -> libsqlite3 + 0x60a84`, which loads
+  `/usr/lib/libSystem.dylib` and resolves `guarded_open_dprotected_np`,
+  `guarded_open_np`, `guarded_close_np`, `guarded_pwrite_np` and
+  `guarded_write_np`.  taskinfo showed that keychain queue thread RUNNING
+  at 9-13% CPU at runtime 2 s, then WAITING with the queue drained by
+  runtime 5 s.  Lockdownd PID12 then advanced well past the Run 99
+  `resetPairingState` stop: 02:48:33 `_pairing_keypair_worker: destroying
+  old pair records`, 02:48:34 `data_ark_remove_extended`, 02:48:35
+  `__rollme_block_invoke`, `migrateChaperoneValues`/configd notification,
+  `__check_on_identity_block_invoke: identity check`, then 02:48:36
+  `MAEGate_GetActivationState: function entry`; the following
+  `no activation state yet` line never appeared and SpringBoard.log gained
+  no new lines.  All launchd diagnostics stop at 02:48:36 (ps snapshot 422,
+  lockdownd taskinfo runtime 65 s, next spindump interrupted), keychain
+  `-shm` mtime 02:48:36, WAL stays 0 B; diag100 shows timer 117.0 s with no
+  restarts/exceptions, and no new CrashReporter files were created in Run
+  100 (the old securityd SQL-corruption IPS files pre-existed in var98/99).
+  So the checkpointed keychain DB fixed the securityd/keychain open wait;
+  the new stop is at lockdownd's identity check into
+  MobileActivation.framework.  `lockdownd` wraps `_MAEGetActivationState`
+  (`MAEGate_GetActivationState` tail-calls the framework's `MadGate` XPC
+  path to `com.apple.mobileactivationd.lockdown`), and that stock daemon is
+  currently disabled in the rootfs (`com.apple.mobileactivationd.plist.disabled`)
+  and in HorizonSetup's per-boot `/private/var/db/com.apple.xpc.launchd/disabled.plist`.
+  Earlier boots returned `no activation state yet` from this call
+  immediately; Run 100 stops at the wrapper entry before that reply.  Run
+  101 enables the real stock `com.apple.mobileactivationd` (adding a 20th
+  on-demand service, directly justified by the identity-check call) without
+  changing the trust-cached HorizonSetup/kernel: the rootfs renames the
+  plist back to `.plist`, adds an empty `/private/etc/j3-disabled.plist`,
+  and adds StandardOut/StandardError logging to `/var/log/j3activation.log`;
+  the sparse userdata update replaces
+  `/private/var/db/com.apple.xpc.launchd/disabled.plist` with a symlink to
+  `/private/etc/j3-disabled.plist` (md0 root is read-only, so HorizonSetup's
+  per-boot O_TRUNC write fails harmlessly and launchd sees an empty override).
+  Diagnostics keep taskinfo securityd (2 s), taskinfo lockdownd (2 s) and
+  `/bin/ps` (1 s), and switch the spindump job back to
+  `lockdownd 1 200 -wait -onlyTarget -proc SpringBoard -proc backboardd`
+  every 2 s to capture the next UI/lock-screen blocker.  Rootfs backup
+  `out/rootfs-j3-run100.hfsx`, diff 80 4 KiB blocks / 23 runs; sparse
+  userdata update `var100.img` -> `var101var.img`, 9 blocks / 5 runs; kernel
+  unchanged (Run 92 `e6da18843b76e2cc603f129269edda2d273566de0e834313ef90917ff692710e`).
