@@ -1709,3 +1709,24 @@ display/UI shim. Expected local file:
   lockdownd and `/bin/ps`.  Rootfs backup `out/rootfs-j3-run96.hfsx`,
   diff 23 4 KiB blocks / 10 runs; kernel unchanged (Run 92 `e6da1884...`),
   var unchanged from Run 96.
+
+* Run 97 result (var97 + diag97): stock lockdownd generated and stored the
+  missing keypair into the fresh keychain DB successfully at 02:49:00
+  (`lockcrypto_genenerate_keypair: checking after storing: 1`, key row
+  inserted; WAL grew to 370,832 B with valid schema/data).  lsd PID113 and
+  com.apple.datamigrator PID117 were now running (`ps`), SpringBoard PID14
+  was waiting in FrontBoard -> liblockdown recvfrom on lockdownd, and
+  backboardd reached `Now monitoring com.apple.springboard` (02:48:45).
+  Lockdownd then began a second boot keypair generation (worker thread in
+  libcorecrypto at 02:49:07) and at 02:49:11 logged a second
+  `_store_keypair: SecItemDelete`; the system went silent at ~02:49:12
+  immediately after the second keychain store (WAL/shm mtime 02:49:12,
+  diag timer 151.9 s, ps stops at 02:49:11).  The keychain now has a valid
+  stored keypair (rowid 2, cdat 02:49:11) so the Run 92 skip-keygen
+  lockdownd patch is safe again and avoids the second redundant
+  regeneration/store.  Run 98 replaces lockdownd with the Run 92 patched
+  binary (sha1 `a23f50d9...`, CDHash `2c45a2fb...`, already in the kernel
+  trust cache) while keeping the fresh keychain DB/keypair and the
+  lockdownd/SpringBoard/backboardd diagnostics.  Rootfs backup
+  `out/rootfs-j3-run97.hfsx`, diff 17 4 KiB blocks / 9 runs; kernel
+  unchanged (Run 92 `e6da1884...`), var unchanged from Run 97.
