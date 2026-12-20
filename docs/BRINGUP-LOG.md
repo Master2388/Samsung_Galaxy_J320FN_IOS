@@ -1638,3 +1638,28 @@ display/UI shim. Expected local file:
   `/bin/ps` every 1 s; other diagnostics remain disabled.  Rootfs backup
   `out/rootfs-j3-run93.hfsx`, diff 29 4 KiB blocks / 11 runs; kernel
   unchanged (Run 92 `e6da1884...`), var unchanged.
+
+* Run 94 result (var94 + diag94): `securityd` was captured.  Targeted
+  spindump `securityd_82.spindump.txt` at 02:48:27 shows securityd PID82
+  running its keychain DB work on the `/Library/Keychains/keychain-2.db`
+  dispatch queue: an active thread (`0x18a`, 0.178 s CPU) in
+  `securityd + 0x87965? -> libsqlite3.dylib + 2071 -> libsqlite3 + 7449 ->
+  libdispatch -> libsqlite3 + 395908 (running)` plus an ASL/logging stack.
+  `taskinfo` for securityd shows the keychain queue thread `0x18a` first
+  RUNNING (17% CPU) then WAITING; `/bin/ps` ran 82 snapshots through
+  02:48:32 (securityd PID82, installd PID13, containermanagerd PID78,
+  distnoted PID88, spindump PID18 all present, lockdownd eventually `Ss`).
+  lockdownd's log section ends at 02:48:31 at `notify_configd: we've
+  already told you that: eusb = 1, eremconn: 1`; keychain-2.db and -wal
+  content is unchanged vs Run 93, but `keychain-2.db-shm` mtime updates at
+  02:48:33, and the second spindump starts but never writes a report; the
+  system silences at ~02:48:33 while lockdownd is waiting on securityd and
+  securityd is inside the keychain SQLite path.  So the next blocker is
+  securityd's SQLite/keychain DB operation (likely a kernel/HFS stall or
+  WAL/shm handling).  Run 95 reduces diagnostics to a single fast
+  `spindump securityd 1 1000 -wait -onlyTarget` job every 1 s
+  (ThrottleInterval 1), `taskinfo --threads --dq securityd` every 1 s, and
+  `/bin/ps` every 1 s, to capture securityd's exact blocked leaf stack right
+  before the 02:48:33 stop.  Rootfs backup `out/rootfs-j3-run94.hfsx`,
+  diff 28 4 KiB blocks / 11 runs; kernel unchanged (Run 92 `e6da1884...`),
+  var unchanged.
