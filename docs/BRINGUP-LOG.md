@@ -1405,3 +1405,21 @@ display/UI shim. Expected local file:
   a clean capture.  Rootfs backup `out/rootfs-j3-run82.hfsx`, sparse diff
   245 4 KiB blocks / 26 runs; var diff 10 4 KiB blocks / 7 runs; kernel
   unchanged (Run 75 `18e272dc...`).
+
+* Run 83 result (var83boot + diag83): the SpringBoard logging preference
+  changes (`SBLogging` etc.) caused SpringBoard.log to remain 0 bytes (it
+  did not reach the logger lines seen in Run 81), and `backboardd` stopped
+  after `Now monitoring "com.apple.springboard"` (02:48:34), without the
+  `Migration complete` line.  Console shows launchd `+85529 ... 0x3` assume
+  lines at 02:48:34/49/50; no new crash reports.  Likely the logging prefs
+  stalled/aborted SpringBoard before logger output or altered startup.
+  Run 84 reverts SpringBoard prefs in var to the original keys and
+  truncates both logs again; rootfs reuses three stock ExecuteAllowed
+  daemon labels (`com.apple.hangreporter`, `com.apple.diagnosticd`,
+  `com.apple.ReportCrash.StackShot`) as temporary diagnostics running
+  `/usr/bin/taskinfo --threads --dq SpringBoard|backboardd` and
+  `/usr/sbin/spindump SpringBoard 1 10 -stdout` every 25 s into
+  `/var/log/j3task_sb.log`, `j3task_bb.log`, `j3sb.spindump.txt` (POSIXSpawnType
+  Interactive, root-owned inodes).  Rootfs backup `out/rootfs-j3-run83.hfsx`,
+  diff 106 4 KiB blocks / 19 runs; var diff 11 blocks / 8 runs; kernel
+  unchanged (Run 75 `18e272dc...`).
