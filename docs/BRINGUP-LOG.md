@@ -1684,3 +1684,28 @@ display/UI shim. Expected local file:
   `/bin/ps` every 1 s to catch the next blocker after securityd.  Rootfs
   backup `out/rootfs-j3-run95.hfsx`, diff 31 4 KiB blocks / 14 runs; kernel
   unchanged (Run 92 `e6da1884...`).
+
+* Run 96 result (var96 + diag96): clearing the stale keychain DB/WAL/shm
+  fixed the securityd SQLite stop.  securityd recreated a fresh keychain DB
+  with the expected schema (`genp`, `keys`, `inet`, `cert`, `tversion`,
+  `sqlite_sequence`; empty `genp`/`keys`, `tversion=9`; 164,832-byte WAL)
+  and the system no longer wedged in securityd keychain access.  However the
+  Run 92 lockdownd patch (skip boot keypair generation) now caused a real
+  crash: with the keychain empty, lockdownd PID8 logged
+  `_check_keypair: didn't retrieve the key: -25300`, migration attempt
+  (no PEM), and `_pairing_keypair_worker: destroying old pair records`, then
+  launchd reported `com.apple.mobile.lockdown.8 Service exited due to signal:
+  Segmentation fault: 11` at 02:48:28.  Launchd respawned lockdownd PID90
+  at 02:48:30 (it logged 63 lines of startup), but the final ps snapshot at
+  02:48:30 still showed lockdownd running while the system went silent
+  shortly afterward.  The patched skip-keygen path is only safe when a
+  valid keypair already exists; on a fresh keychain lockdownd must generate
+  and store the keypair.  Run 97 restores the stock unmodified lockdownd
+  (sha1 `daef94366e820d9b23ad26328b3ee8ff6ee03a47`, original CDHash
+  `f982a3d48d41960edb05a8feb07345f98fc8dcfd`), which the existing boot
+  trust/cs configuration already allowed before Run 92, so it can generate
+  and store the missing keypair into the fresh DB.  Diagnostics remain the
+  targeted spindump on lockdownd + SpringBoard + backboardd, taskinfo
+  lockdownd and `/bin/ps`.  Rootfs backup `out/rootfs-j3-run96.hfsx`,
+  diff 23 4 KiB blocks / 10 runs; kernel unchanged (Run 92 `e6da1884...`),
+  var unchanged from Run 96.
