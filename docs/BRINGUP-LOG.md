@@ -1423,3 +1423,22 @@ display/UI shim. Expected local file:
   Interactive, root-owned inodes).  Rootfs backup `out/rootfs-j3-run83.hfsx`,
   diff 106 4 KiB blocks / 19 runs; var diff 11 blocks / 8 runs; kernel
   unchanged (Run 75 `18e272dc...`).
+
+* Run 84 result (var84boot + diag84): **exact SpringBoard blocker
+  identified** via spindump/taskinfo.  SpringBoard PID 10 stays alive; after
+  initial dyld/objc loading its main thread (0x109) is blocked in a
+  synchronous XPC stack `SpringBoard -> FrontBoard application-library
+  initialization -> MobileCoreServices -> libxpc -> mach_msg_trap`
+  (`FrontBoard +74603 -> MobileCoreServices +70413/+68909/+223139/+38711`).
+  `lsd` PID 25 is alive and its worker thread is blocked in
+  `MobileCoreServices -> MobileInstallation -> XPC -> installd`; `installd`
+  PID 9 is running app/container enumeration (`Fetch installed apps
+  requested by lsd (pid 25)`; bundle/container scan still progressing).  This
+  is not a missing service: all of SpringBoard, lsd, installd, backboardd
+  are alive; SpringBoard is waiting on lsd/installd first-boot app-library
+  scan on the single CPU.  `backboardd` completed migration (02:48:39),
+  missing multitouch HID remains nonfatal, and diag shows `FDISP swap=3/4`.
+  Run 85 removes the temporary taskinfo/spindump jobs (restores Run 83
+  19-job rootfs baseline) so the CPU is free, then boots and waits longer
+  for lsd/installd to finish.  Rootfs backup `out/rootfs-j3-run84.hfsx`,
+  diff vs baseline ~106 blocks; kernel unchanged (Run 75 `18e272dc...`).
