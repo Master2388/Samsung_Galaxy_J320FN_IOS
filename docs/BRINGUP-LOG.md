@@ -1200,3 +1200,15 @@ display/UI shim. Expected local file:
   because the backend is permanently passcode-free/unlocked).  New
   `out/xnu-boot.img` sha256
   `eb84d91933fd9df3f9259e4cae9bee1a41be85ec2f8d708a8277dc3617fc083d`.
+
+* Run 69 result (IMG_1186.HEIC): past HorizonSetup with launchd running,
+  but early boot is dominated by `mediaserverd` Abort trap: 6 crash loops
+  and `nsurlsessiond`/other sandbox mach-lookup denials.  Run 70 applies a
+  reversible LaunchDaemons whitelist to `out/rootfs-j3.hfsx` (backup
+  `out/rootfs-j3-run69.hfsx`): only 17 core/IPC/UI job plists + the jetsam
+  properties data file stay enabled; 243 other active plists are renamed
+  `*.plist.disabled` (244 including purplebuddy).  `tools/j3launchd.py`
+  can apply/restore/enable/disable; plan and sandbox/IOKit sequence are in
+  `docs/M3D-MINIMAL-LAUNCHD.md`.  Rootfs sparse diff is 777 4 KiB blocks
+  (~3.2 MiB); rootfs sha256 starts `afac264ad0d74e3b`.  Kernel unchanged
+  (Run 69 `out/xnu-boot.img`).
