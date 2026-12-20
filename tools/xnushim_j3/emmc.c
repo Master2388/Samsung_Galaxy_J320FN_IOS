@@ -833,6 +833,13 @@ void exy_md_strategy(buf_t bp)
             }
         }
 
+        static uint32_t skip_scan_once = 1;
+        int is_scan_read = (minor == 1u && !write && count >= 32768u);
+        if (!err && is_scan_read && skip_scan_once) {
+            skip_scan_once = 0;
+            puts_("\n[j3xnu] aborting HFS allocator scan read (diagnostic)\n");
+            err = 5;  /* EIO: let mount proceed without bitmap scan */
+        }
         if (!err) {
             if (dbg) emmc_putc('L');
             void *mtx = get_mtx();
@@ -875,7 +882,7 @@ void exy_md_strategy(buf_t bp)
         } else if (dbg) {
             emmc_putc('\n');
         }
-        if (minor == 1u && !write && count >= 32768u && !err) {
+        if (is_scan_read) {
             exy_dbg_watch = 1;
             /* Re-enable timer ID60 FIQ and arm periodic 100 ms timer0. */
             volatile uint32_t *tmr = (volatile uint32_t *)0x40050000u;

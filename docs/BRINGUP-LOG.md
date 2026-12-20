@@ -822,3 +822,15 @@ display/UI shim. Expected local file:
   arming periodic timer0 at S9, and logs ISENABLER1/GICD/GICC/CPSR.
 * Run 40 image `out/xnu-boot.img`: sha256
   `e3d35f7cf7244adfbcfe7acaa06e9bad749c6d1ad8741334f6f267999561143a`.
+
+* Run 40 result (IMG_1119/1120): PC sampler works while inside our
+  strategy (`PC 0x800c5394` = fbcon_putc, n increasing per boot), GIC
+  state `isr=0x10000000 gd=3 gc=0xf cp=...133` good, but after SDE the
+  scan thread stalls with no further FIQs. Run 41 diagnostic: the first
+  32 KiB md1 read (allocator bitmap scan in ReadBitmapRange) returns EIO
+  once (`aborting HFS allocator scan read`); ScanUnmapBlocks logs the
+  error and returns, sets COMPLETED/releases bitmap lock, allowing mount
+  to proceed without the scan loop. Watch armed/timer sampling still
+  runs.
+* Run 41 image `out/xnu-boot.img`: sha256
+  `209eb1526acd5dc19db7b2e747ac619c8c55481462ddbb5991dd656e9bb7ccc8`.
