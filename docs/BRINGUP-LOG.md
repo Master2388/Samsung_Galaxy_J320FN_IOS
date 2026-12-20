@@ -1017,3 +1017,17 @@ display/UI shim. Expected local file:
   `21787672ae02e6c3a00ce523745c4c0bf593ed4c`; new `out/xnu-boot.img`
   sha256 `44cba7d1f19ca36217d922083e14653f4e19d37de59f581bb7423377c362f1ed`.
   Rootfs update (backup rootfs-j3-run53.hfsx) is 112 4 KiB blocks.
+
+* Run 54 result (IMG_1164.HEIC): HorizonSetup mount failed on the dirty
+  volume, ran `fsck_hfs -fy /dev/md1` (repaired successfully, status
+  0x0), and the retry entered HFS mount: `<j><1><2><3>` and `watch
+  armed` appeared.  Then the console froze inside `fbcon_putc`'s
+  `scroll_up()` (status P=800c558c, c=800000b3, n=44): scrolling reads
+  back 3.5 MiB from strongly-ordered framebuffer memory and was far too
+  slow when the SYSCNT FIQ sampler was active, leading to WDT reset/noise.
+  Run 55 replaces console scrolling with a write-only full-screen reset
+  when rows fill (no framebuffer reads), suppresses fsck console flood by
+  redirecting stdout/stderr to /dev/null (fsck status line still shown),
+  and slows the debug FIQ sampler to 250 ms.  New HorizonSetup CDHash
+  `a5c8c58a77e1524a051d71111a0d698efa474b2e`; new `out/xnu-boot.img`
+  sha256 `0d82d727666a07febd6631d36d2d73a2128c01fa7f2bc226654cc2e883dde7e7`.

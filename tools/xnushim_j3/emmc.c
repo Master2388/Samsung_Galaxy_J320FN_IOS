@@ -114,7 +114,7 @@ void exy_debug_poll(void)
     if (exy_fiq_id != 63u)
         return;
     volatile uint32_t *sc = (volatile uint32_t *)0x40230000u;
-    sc[0] = sc[3] + 100u;   /* SYSCNT_ALARM = SHADOW_CNT + 100 ms */
+    sc[0] = sc[3] + 250u;   /* SYSCNT_ALARM = SHADOW_CNT + 250 ms */
     sc[2] = 1u;             /* SYSCNT_CTL enable */
 
     char b[40];
@@ -958,14 +958,14 @@ void exy_md_strategy(buf_t bp)
         if (is_scan_read) {
             exy_dbg_watch = 1;
             /* Arm the independent AP system timer (SYSCNT IRQ ID63) for
-             * 100 ms debug FIQ sampling.  Leave timer0 to XNU. */
+             * 250 ms debug FIQ sampling.  Leave timer0 to XNU. */
             volatile uint32_t *sc = (volatile uint32_t *)0x40230000u;
             volatile uint32_t *gd = (volatile uint32_t *)0x12001000u;
             volatile uint8_t *gdb = (volatile uint8_t *)gd;
             volatile uint32_t *gc = (volatile uint32_t *)0x12002000u;
             sc[2] = 0u;
             sc[2] = 8u;
-            sc[0] = sc[3] + 100u;
+            sc[0] = sc[3] + 250u;
             sc[2] = 1u;
             gd[0x004u / 4u] = 3u;
             gd[(0x080u + 4u) / 4u] &= ~(1u << 31);  /* IGROUPR1: ID63 group 0 */

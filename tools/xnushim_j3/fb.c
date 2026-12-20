@@ -5,6 +5,12 @@
  *
  * The framebuffer is mapped by XNU's ml_io_map(0x9eb74000, 720*1280*4) and
  * passed to fbcon_attach(); 8x8 glyphs are scaled 2x as in j3boot.
+ *
+ * Reading back the strongly-ordered framebuffer for terminal scrolling was
+ * extremely slow (and let the 100 ms FIQ sampler starve the CPU), so the
+ * console never scrolls: when the 61 rows are full, the next printable
+ * character clears the screen and starts again at the top.  The last screen
+ * therefore always shows the newest up-to-61 text rows from the top.
  */
 #include <stdint.h>
 #include "font8x8.h"
@@ -19,19 +25,24 @@
 #define ROWS 61u /* leave y>=1234 free for FIQ status strip */
 
 static volatile uint32_t *fb;
-static uint32_t cur_col, cur_row;
+static uint32_t cur_col, cur_row, pending_clear;
+
+static void clear_screen(void)
+{
+    uint32_t n = FB_W * FB_H;
+    for (uint32_t i = 0; i < n; i++)
+        fb[i] = 0xff000000u;
+}
 
 void fbcon_attach(uint32_t *va)
 {
     fb = (volatile uint32_t *)va;
     cur_col = 0;
     cur_row = 0;
+    pending_clear = 0;
     if (!fb)
         return;
-    /* clear to black */
-    uint32_t n = FB_W * FB_H;
-    for (uint32_t i = 0; i < n; i++)
-        fb[i] = 0xff000000u;
+    clear_screen();
 }
 
 static void clear_cell(uint32_t col, uint32_t row)
@@ -66,24 +77,6 @@ static void draw_glyph(uint32_t col, uint32_t row, char ch)
     }
 }
 
-static void scroll_up(void)
-{
-    uint32_t content_h = (ROWS - 1u) * CELL_H;
-    uint32_t words = content_h * FB_W;
-    uint32_t shift = CELL_H * FB_W;
-    uint32_t top = MARGIN_Y * FB_W;
-    volatile uint32_t *dst = fb + top;
-    volatile uint32_t *src = dst + shift;
-    for (uint32_t i = 0; i < words; i++)
-        dst[i] = src[i];
-    uint32_t y0 = MARGIN_Y + content_h;
-    for (uint32_t gy = 0; gy < CELL_H; gy++) {
-        volatile uint32_t *p = fb + (y0 + gy) * FB_W;
-        for (uint32_t gx = 0; gx < FB_W; gx++)
-            p[gx] = 0xff000000u;
-    }
-}
-
 void fbcon_putc(char c)
 {
     if (!fb)
@@ -96,16 +89,24 @@ void fbcon_putc(char c)
         cur_col = 0;
         cur_row++;
         if (cur_row >= ROWS) {
-            scroll_up();
-            cur_row = ROWS - 1;
+            pending_clear = 1;
+            cur_row = 0;
         }
         return;
     }
     if (c == '\b') {
+        if (pending_clear)
+            return;
         if (cur_col)
             cur_col--;
         clear_cell(cur_col, cur_row);
         return;
+    }
+    if (pending_clear) {
+        clear_screen();
+        pending_clear = 0;
+        cur_col = 0;
+        cur_row = 0;
     }
     draw_glyph(cur_col, cur_row, c);
     cur_col++;
@@ -113,8 +114,8 @@ void fbcon_putc(char c)
         cur_col = 0;
         cur_row++;
         if (cur_row >= ROWS) {
-            scroll_up();
-            cur_row = ROWS - 1;
+            pending_clear = 1;
+            cur_row = 0;
         }
     }
 }

@@ -19,6 +19,7 @@ extern int settimeofday(const struct timeval *tv, const void *tz);
 extern int open(const char *path, int oflag, ...);
 extern long write(int fd, const void *buf, unsigned long n);
 extern int close(int fd);
+extern int dup2(int oldfd, int newfd);
 extern int setsid(void);
 extern int unlink(const char *path);
 extern int snprintf(char *buf, unsigned long sz, const char *fmt, ...);
@@ -446,6 +447,26 @@ static int run_wait(const char *path, char *const argv[])
     return st;
 }
 
+static int run_wait_quiet(const char *path, char *const argv[])
+{
+    int pid = fork();
+    if (pid == 0) {
+        int fd = open("/dev/null", 1 /* O_WRONLY */);
+        if (fd >= 0) {
+            dup2(fd, 1);
+            dup2(fd, 2);
+            if (fd > 2)
+                close(fd);
+        }
+        execv(path, argv);
+        _exit(1);
+    }
+    int st = -1;
+    if (pid > 0)
+        waitpid(pid, &st, 0);
+    return st;
+}
+
 static int mount_var(void)
 {
     char *margv[] = { "mount", "-v", "-t", "hfs", "/dev/md1", "/private/var", 0 };
@@ -469,7 +490,7 @@ int main(int argc, char **argv)
          * of an inconsistent HFS+ volume.  Repair it and retry. */
         con_puts("[J3] HorizonSetup var mount failed, running fsck_hfs\n");
         char *fargv[] = { "fsck_hfs", "-fy", "/dev/md1", 0 };
-        int fst = run_wait("/sbin/fsck_hfs", fargv);
+        int fst = run_wait_quiet("/sbin/fsck_hfs", fargv);
         char fbuf[80];
         int fn = snprintf(fbuf, sizeof(fbuf), "[J3] HorizonSetup fsck status=0x%x\n", fst);
         if (fn > 0) {
