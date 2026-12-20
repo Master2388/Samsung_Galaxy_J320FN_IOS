@@ -3,3 +3,5 @@
 a5c8c58a77e1524a051d71111a0d698efa474b2e
 # c394bc89... = containermanagerd with _cleanupOrphanedDataForUser:containerClass: skipped (Run 88 rootfs)
 c394bc89be53e722b9035c8462f4a2172123d007
+# 2c45a2fb... = lockdownd with boot keypair generation skipped (Run 92 rootfs)
+2c45a2fb14676f3a9d85f2e0c0185feee3fb4ada

@@ -1557,3 +1557,32 @@ display/UI shim. Expected local file:
   `out/rootfs-j3-run90.hfsx`, diff 24 4 KiB blocks / 12 runs; kernel
   unchanged (Run 88 `9f5b7521f655dec7a10a8237ccf84e83d7792e4a31374acc774a1f4e80fa3382`),
   var unchanged.
+
+* Run 91 result (var91 + diag91): the 10 s spindump job sampled only early
+  startup (14.7 at 02:48:02 in dyld; 14.8 at 02:48:23 loading libxml2/ITMLKit/
+  MediaLibraryCore) and its next report (14.9) was 0 bytes because it was
+  still generating when the system silenced at 02:49:01; spindump on the
+  single CPU also starved SpringBoard/backboardd (no new SpringBoard log
+  lines, backboardd stopped at the logo image load).  The keychain DB WAL
+  grew by 29 frames (1,705,712 -> 1,825,192 B) and replaced key rowid 13 with
+  rowid 14 (`lockdown-identities`, cdat 02:49:01); lockdownd again stopped
+  immediately after `_store_keypair: SecItemDelete secResult -25300`
+  (02:49:01), never logging `checking after storing`.  Disassembly of
+  lockdownd shows `_pairing_keypair_worker` at 0x15268 calls
+  `lockcrypto_genenerate_keypair` (VA 0x12638), which deletes the old key,
+  runs `SecKeyGeneratePair`, calls `_store_keypair` (SecItemDelete +
+  SecItemAdd), posts `com.apple.mobile.lockdown.BonjourServiceChanged`, then
+  verifies with `SecItemCopyMatching`.  Run 92 patches the boot call at VA
+  0x15268 (file offset 0x11268) from `bl 0x12638` to `movs r0,#0; nop` so
+  lockdownd proceeds with the existing stored keypair (rowid 14) instead of
+  regenerating/re-storing it every boot; re-signed with original
+  entitlements and identifier `com.apple.lockdownd` (CDHash
+  `2c45a2fb14676f3a9d85f2e0c0185feee3fb4ada`), added to
+  `tools/iosbin/compat-trust-cache.txt`, and kernel rebuilt (sha256
+  `e6da18843b76e2cc603f129269edda2d273566de0e834313ef90917ff692710e`;
+  Run 88/90/91 kernel backed up as `out/xnu-boot-run91.img`).  To avoid
+  spindump CPU contention, Run 92 replaces the spindump job with six
+  lightweight 3 s `taskinfo --threads --dq` jobs for lockdownd, securityd,
+  SpringBoard, backboardd, lsd and installd.  Rootfs backup
+  `out/rootfs-j3-run91.hfsx`, sparse diff 51 4 KiB blocks / 17 runs; var
+  unchanged.
