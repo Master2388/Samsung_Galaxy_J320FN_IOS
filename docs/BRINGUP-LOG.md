@@ -1320,3 +1320,11 @@ display/UI shim. Expected local file:
   pre-whitelist Run 68 process list.  Run 77: rootfs backup
   `out/rootfs-j3-run76.hfsx`, sparse diff 71 4 KiB blocks; kernel unchanged
   (Run 75 `18e272dc...`).
+
+* Run 77 result (IMG_1204 + var77 + diag77): lockdownd starts and
+  initializes (data_ark/activation/keypair work).  mediaserverd starts but
+  aborts (SIGABRT, abort trap 6); launchd then hits `launchd + 134215 ...
+  0x5` and a host-level EXC_CORPSE_NOTIFY, stopping the system before
+  SpringBoard can take over.  Run 78 disables mediaserverd again (keep
+  lockdownd enabled).  Rootfs backup `out/rootfs-j3-run77.hfsx`, sparse
+  diff 63 4 KiB blocks; kernel unchanged (Run 75 `18e272dc...`).
