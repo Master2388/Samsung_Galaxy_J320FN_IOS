@@ -976,3 +976,24 @@ display/UI shim. Expected local file:
   `.plist.disabled` in `out/rootfs-j3.hfsx` (backup
   `out/rootfs-j3-run51.hfsx`), avoiding the launchd fatal spawn/assert.
   Sparse SYSTEM diff is 131 4 KiB blocks.
+
+* Run 52 result (IMG_1159.HEIC): disabling `com.apple.purplebuddy.budd`
+  removed the launchd fatal-spawn/assert (`0x10`) and NanoLaunchDaemons
+  warning; launchd logged a harmless close-EBADF assumes (`launchd+133085:
+  0x9`) and then `com.apple.logd.42` exited with abnormal code 1.  Screen
+  went quiet after 09:49:07 and the green timer heartbeat stayed at the
+  bottom (status sampling not shown), then hardware WDT reset.  TWRP dump
+  of userdata (1 GiB) showed only 17 changed blocks vs var4 — all written
+  by HorizonSetup; no daemon created logs/caches.  Rootfs `/private/var`
+  contains a stock skeleton (tmp, log/asl, db/diagnostics, preferences,
+  mobile/Library/...), but md1 is mounted over it and the fresh var image
+  had none of those directories, leaving `/tmp -> private/var/tmp` broken
+  and logd/containers without writable dirs.
+* Run 53: HorizonSetup `seed_var_skeleton()` creates/chowns/chmods the full
+  `/private/var` skeleton on the mounted md1 (root:wheel dirs, 501:501
+  mobile dirs, tmp 1777, run 775, log/asl, db/diagnostics, log/com.apple.
+  xpc.launchd, Keychains, keybags, timezone/icu symlinks, etc.).  Updated
+  HorizonSetup CDHash `d224db558bf5f0dfdcd43c68c85183d02b53223a` embedded
+  via `--trust-cache`; new `out/xnu-boot.img` sha256
+  `14e4bfae1c8974de81b480bc7c2724d1140118ea6a3f1e712ff72d1050bd31d8`.
+  Rootfs update (backup rootfs-j3-run52.hfsx) is 122 4 KiB blocks.

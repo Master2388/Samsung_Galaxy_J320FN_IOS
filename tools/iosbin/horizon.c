@@ -78,6 +78,82 @@ static void mk_dir(const char *path, unsigned int uid, unsigned int gid)
     chown(path, uid, gid);
 }
 
+static void mk_dir_mode(const char *path, unsigned int uid, unsigned int gid,
+                        unsigned int mode)
+{
+    mkdir(path, mode);
+    chown(path, uid, gid);
+    chmod(path, mode);
+}
+
+/* Build the standard /private/var directory skeleton.  A fresh 1 GiB var
+ * image on the J3 only contains what previous HorizonSetup runs created;
+ * /tmp is rootfs symlink -> private/var/tmp, logd needs /private/var/db/
+ * diagnostics + timer, SpringBoard/containers need mobile/Library subtrees. */
+static void seed_var_skeleton(void)
+{
+    mk_dir_mode("/private/var/Keychains", 0, 0, 0755);
+    mk_dir_mode("/private/var/Managed Preferences", 0, 0, 0755);
+    mk_dir_mode("/private/var/Managed Preferences/mobile", 0, 0, 0755);
+    mk_dir_mode("/private/var/MobileDevice", 0, 0, 0755);
+    mk_dir_mode("/private/var/MobileDevice/ProvisioningProfiles", 0, 0, 0755);
+    mk_dir_mode("/private/var/audit", 0, 0, 0700);
+    mk_dir_mode("/private/var/db", 0, 0, 0755);
+    mk_dir_mode("/private/var/db/UpdateMetrics", 0, 0, 0777);
+    mk_dir_mode("/private/var/db/astris", 0, 0, 0755);
+    mk_dir_mode("/private/var/db/com.apple.xpc.launchd", 0, 0, 0755);
+    mk_dir_mode("/private/var/db/com.apple.xpc.launchd/config", 0, 0, 0755);
+    mk_dir_mode("/private/var/db/diagnostics", 0, 0, 0750);
+    mk_dir_mode("/private/var/db/lsd", 0, 0, 0755);
+    mk_dir_mode("/private/var/db/ondemand", 0, 0, 0755);
+    mk_dir_mode("/private/var/db/timezone", 0, 0, 0755);
+    mk_dir_mode("/private/var/empty", 0, 0, 0755);
+    mk_dir_mode("/private/var/folders", 0, 0, 0755);
+    mk_dir_mode("/private/var/installd", 0, 0, 0755);
+    mk_dir_mode("/private/var/keybags", 0, 0, 0700);
+    mk_dir_mode("/private/var/log", 0, 0, 0755);
+    mk_dir_mode("/private/var/log/asl", 0, 0, 0755);
+    mk_dir_mode("/private/var/log/com.apple.xpc.launchd", 0, 0, 0755);
+    mk_dir_mode("/private/var/log/ppp", 0, 0, 0755);
+    mk_dir_mode("/private/var/log/sa", 0, 0, 0755);
+    mk_dir_mode("/private/var/logs", 0, 0, 0755);
+    mk_dir_mode("/private/var/logs/Baseband", 0, 0, 0755);
+    mk_dir_mode("/private/var/logs/mediaserverd", 0, 0, 0755);
+    mk_dir_mode("/private/var/mobile", 501, 501, 0711);
+    mk_dir_mode("/private/var/mobile/Applications", 501, 501, 0755);
+    mk_dir_mode("/private/var/mobile/Library", 501, 501, 0711);
+    mk_dir_mode("/private/var/mobile/Library/AddressBook", 501, 501, 0700);
+    mk_dir_mode("/private/var/mobile/Library/Caches", 501, 501, 0700);
+    mk_dir_mode("/private/var/mobile/Library/Cookies", 501, 501, 0700);
+    mk_dir_mode("/private/var/mobile/Library/ExternalAccessory", 501, 501, 0755);
+    mk_dir_mode("/private/var/mobile/Library/Inboxes", 501, 501, 0755);
+    mk_dir_mode("/private/var/mobile/Library/Keyboard", 501, 501, 0700);
+    mk_dir_mode("/private/var/mobile/Library/Logs", 501, 501, 0755);
+    mk_dir_mode("/private/var/mobile/Library/Logs/CrashReporter", 501, 501, 0755);
+    mk_dir_mode("/private/var/mobile/Library/Logs/CrashReporter/DiagnosticLogs", 501, 501, 0755);
+    mk_dir_mode("/private/var/mobile/Library/Preferences", 501, 501, 0755);
+    mk_dir_mode("/private/var/mobile/Library/Safari", 501, 501, 0700);
+    mk_dir_mode("/private/var/mobile/Library/WebClips", 501, 501, 0700);
+    mk_dir_mode("/private/var/mobile/Library/WebKit", 501, 501, 0700);
+    mk_dir_mode("/private/var/mobile/Media", 501, 501, 0750);
+    mk_dir_mode("/private/var/mobile/Media/DCIM", 501, 501, 0750);
+    mk_dir_mode("/private/var/mobile/Media/PhotoData", 501, 501, 0750);
+    mk_dir_mode("/private/var/mobile/Media/Photos", 501, 501, 0750);
+    mk_dir_mode("/private/var/msgs", 0, 0, 0755);
+    mk_dir_mode("/private/var/networkd", 0, 0, 0755);
+    mk_dir_mode("/private/var/preferences", 0, 0, 0755);
+    mk_dir_mode("/private/var/root", 0, 0, 0755);
+    mk_dir_mode("/private/var/root/Library", 0, 0, 0755);
+    mk_dir_mode("/private/var/root/Library/Preferences", 0, 0, 0755);
+    mk_dir_mode("/private/var/run", 0, 0, 0775);
+    mk_dir_mode("/private/var/tmp", 0, 0, 01777);
+    mk_dir_mode("/private/var/vm", 0, 0, 0755);
+    mk_dir_mode("/private/var/wireless", 0, 0, 0755);
+    mk_dir_mode("/private/var/wireless/Library", 0, 0, 0755);
+    symlink("/var/db/timezone/zoneinfo/US/Pacific",
+            "/private/var/db/timezone/localtime");
+}
+
 /* shortcut: disable hardware-missing / cloud-only daemons so boot stays fast on cpus=1,
  * while keeping Setup.app (purplebuddy.budd) and stock app daemons (profiled, calaccessd,
  * assetsd, timed, medialibraryd, healthd, mediaserverd) enabled. */
@@ -385,6 +461,8 @@ int main(int argc, char **argv)
             con_puts(mbuf);
         }
     }
+
+    seed_var_skeleton();
 
     /* Create iOS 9 container roots on /private/var (owned by mobile 501:501) so
      * containermanagerd succeeds for backboardd, BTServer, apsd, and installd. */
