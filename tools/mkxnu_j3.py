@@ -91,6 +91,9 @@ TRACE_HOOKS = {
     0x800c2ae8: (bytes.fromhex("4df8047d6f460246"), "exy_trace_lck_mtx_lock"),
     0x800c2b78: (bytes.fromhex("4df8047d6f460246"), "exy_trace_lck_mtx_unlock"),
     0x800c2774: (bytes.fromhex("90b501afbff35b8f"), "exy_trace_lck_rw_done"),
+    0x800c21c4: (bytes.fromhex("1dee901fd1f88820"), "exy_trace_lck_rw_lock_shared"),
+    0x800c2208: (bytes.fromhex("1dee901fd1f88820"), "exy_trace_lck_rw_lock_exclusive"),
+    0x8002c8d8: (bytes.fromhex("0021002200f072be"), "exy_trace_thread_block"),
 }
 
 VTABLE_HOOKS = {
@@ -569,7 +572,7 @@ def build_shim(text_va, data_va):
         for src in ("shim.c", "fb.c", "font8x8.c", "shim_hw.c", "emmc.c"):
             obj = os.path.join(d, src[:-2] + ".o")
             subprocess.run([CC, *cflags, "-c", "-o", obj, f"{SHIM_DIR}/{src}"], check=True)
-            if src == "emmc.c":
+            if src in ("emmc.c", "font8x8.c"):
                 subprocess.run([CROSS + "objcopy", "--prefix-alloc-sections=.drv", obj], check=True)
             objs.append(obj)
         # Everything executable must live in the kernel __TEXT padding:

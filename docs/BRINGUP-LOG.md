@@ -880,3 +880,16 @@ display/UI shim. Expected local file:
   S9 read completes.
 * Run 45 image `out/xnu-boot.img`: sha256
   `f701267aa1ca8ace9df85369c902fd62b7685a7d1d06b280fedfa1de0305e2fb`.
+
+* Run 45 result (IMG_1125.HEIC): panic right after `GICv2+GPTIMER0 up`
+  at PC/FAR `0x81100ae4` (`exy_trace_lck_mtx_lock` in .drv): an early
+  `lck_mtx_lock` ran before XNU made prelinked-kext `.drv` text
+  executable.  Run 46 moves `trace.S` trampolines and `exy_trace_char`
+  into the core __TEXT padding, and moves the font table (`font8x8.c`)
+  into `.drv` read-only data to free core space (core 3274 bytes).
+  Trace trampolines return immediately via `exy_dbg_watch=0` before
+  S9, so no `.drv` execution occurs early.  Also adds trace markers for
+  `lck_rw_lock_shared` ('l'), `lck_rw_lock_exclusive` ('x'), and
+  `thread_block` ('t').
+* Run 46 image `out/xnu-boot.img`: sha256
+  `e634e1bcd91ce42d05ee3d34812d45d12689cac88d4b719c9c62eb8b1cdfe8b8`.

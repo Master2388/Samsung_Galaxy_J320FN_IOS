@@ -6,7 +6,7 @@
  * replays the displaced original instructions and resumes the function.
  */
         .syntax unified
-        .section .drv.text,"ax",%progbits
+        .text
         .thumb
 
         .thumb_func
@@ -117,5 +117,44 @@ exy_trace_lck_rw_done:
         add     r7, sp, #4
         dmb     ish
         ldr     r12, =0x800c277d
+        bx      r12
+        .ltorg
+
+        .thumb_func
+        .global exy_trace_lck_rw_lock_shared
+exy_trace_lck_rw_lock_shared:
+        push    {r0-r3, r9, lr}
+        movs    r0, #0x6c               @ 'l'
+        bl      exy_trace_char
+        pop     {r0-r3, r9, lr}
+        mrc     p15, 0, r1, c13, c0, 4  @ displaced 0x800c21c4
+        ldr.w   r2, [r1, #136]          @ 0x88
+        ldr     r12, =0x800c21cd
+        bx      r12
+        .ltorg
+
+        .thumb_func
+        .global exy_trace_lck_rw_lock_exclusive
+exy_trace_lck_rw_lock_exclusive:
+        push    {r0-r3, r9, lr}
+        movs    r0, #0x78               @ 'x'
+        bl      exy_trace_char
+        pop     {r0-r3, r9, lr}
+        mrc     p15, 0, r1, c13, c0, 4  @ displaced 0x800c2208
+        ldr.w   r2, [r1, #136]          @ 0x88
+        ldr     r12, =0x800c2211
+        bx      r12
+        .ltorg
+
+        .thumb_func
+        .global exy_trace_thread_block
+exy_trace_thread_block:
+        push    {r0-r3, r9, lr}
+        movs    r0, #0x74               @ 't'
+        bl      exy_trace_char
+        pop     {r0-r3, r9, lr}
+        movs    r1, #0                  @ displaced 0x8002c8d8
+        movs    r2, #0
+        ldr     r12, =0x8002d5c5        @ tail target 0x8002d5c4
         bx      r12
         .ltorg

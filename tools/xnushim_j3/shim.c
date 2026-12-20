@@ -21,6 +21,17 @@ extern void fbcon_putc(char c);
 extern void j3_ramlog_putc(char c);
 void (*volatile exy_ramlog_putc)(char);
 
+extern volatile uint32_t exy_dbg_watch;
+void exy_putc(char c);
+
+/* Called by trace.S core trampolines (safe before .drv is executable). */
+void exy_trace_char(char c)
+{
+    if (!exy_dbg_watch)
+        return;
+    exy_putc(c);
+}
+
 void exy_putc(char c)
 {
     uint32_t cpsr;

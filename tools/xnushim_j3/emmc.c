@@ -51,13 +51,6 @@ static void puts_(const char *s);
 static void puthex_(uint32_t v);
 static void putdec_(uint32_t v);
 
-/* Called by trace.S entry trampolines (main context, after S9 arm). */
-void exy_trace_char(char c)
-{
-    if (!exy_dbg_watch || !emmc_putc)
-        return;
-    emmc_putc(c);
-}
 
 /* Draw a fixed non-scrolling status strip (y=1250..1265, between the
  * text console rows and the heartbeat block at y=1268) directly from FIQ.
