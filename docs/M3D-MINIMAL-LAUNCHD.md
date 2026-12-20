@@ -19,10 +19,12 @@ The real critical path after this whitelist is the framebuffer IOKit service;
 the whitelist removes the noise so its logs are readable.  All changes below
 are reversible file renames or isolated build-time patches.
 
-## Stage 1 — LaunchDaemons whitelist (done in Run 70)
+## Stage 1 — LaunchDaemons whitelist (Run 70; stable baseline Run 79)
 
-Keep only these 17 job plists, plus the non-service
-`com.apple.jetsamproperties.N94.plist` data file:
+The Run 79 minimal graphical boot baseline keeps only these 19 job plists,
+plus the non-service `com.apple.jetsamproperties.N94.plist` data file.
+Everything else in `/System/Library/LaunchDaemons` stays renamed
+`*.plist.disabled` (242 job plists disabled), including every media/audio daemon.
 
 | Keep | Why |
 |---|---|
@@ -31,9 +33,11 @@ Keep only these 17 job plists, plus the non-service
 | `com.apple.notifyd.plist` | launchd/libsystem notification core |
 | `com.apple.cfprefsd.xpc.daemon.plist` | CFPreferences / preferences IPC |
 | `com.apple.distnoted.xpc.daemon.plist` | distributed notifications |
+| `com.apple.configd.plist` | SystemConfiguration/network-state IPC used by SpringBoard |
 | `com.apple.lsd.plist` | LaunchServices / icon / app lookup |
 | `com.apple.mobilegestalt.xpc.plist` | MobileGestalt queries |
 | `com.apple.mobile.keybagd.plist` | keybag / lock-state daemon |
+| `com.apple.mobile.lockdown.plist` | lockdownd; SpringBoard SBLockdownManager/SBUserAgent connect at startup |
 | `com.apple.securityd.plist` | Security framework IPC |
 | `com.apple.containermanagerd.plist` | container path IPC |
 | `com.apple.mobile.installd.plist` | app/install metadata |
@@ -46,6 +50,9 @@ Keep only these 17 job plists, plus the non-service
 
 The last three are on-demand Mach services (no boot cost unless requested).
 `com.apple.purplebuddy.budd.plist.disabled` stays disabled from Run 52.
+`mediaserverd` stays permanently disabled for this phase: in Run 77 it
+started and then aborted (`Abort trap: 6`), immediately followed by the
+launchd `0x5` assertion / host-level `EXC_RESOURCE` stop.
 
 Everything else in `/System/Library/LaunchDaemons` is renamed
 `*.plist.disabled`.  That includes the current noisy/failing groups:
@@ -55,7 +62,7 @@ Everything else in `/System/Library/LaunchDaemons` is renamed
   `cvmsCompAgent_armv7`, `assetsd*`, `healthd`;
 * network/telephony/baseband: `CommCenter*`, `BTServer*`, `BlueTool`,
   `DMHelper`, `CallHistorySyncHelper`, `mDNSResponder*`, `networkd*`,
-  `ne*`, `configd`, `misd`, `wifid`, `hostapd`, `wapic`, `racoon`;
+  `ne*`, `misd`, `wifid`, `hostapd`, `wapic`, `racoon`;
 * cloud/Store/IM/IDS/accounts/updates: `cloudd`, `bird`, `apsd`,
   `identityservicesd`, `imagent`, `gamed`, `itunes*`, `akd`, `cdpd`,
   `findmy*`, `mobileassetd`, `softwareupdated*`, `OTA*`;
@@ -64,9 +71,7 @@ Everything else in `/System/Library/LaunchDaemons` is renamed
   `crash_mover`, `CrashHousekeeping`, `symptomsd*`, `powerlog*`;
 * location/maps/accessories/sync/backup/setup helpers:
   `locationd`, `geod`, `Maps*`, `IAP*`, `backupd`, `fseventsd`,
-  `nsurlsessiond`, `nsurlstoraged`, `matd`, `mdt`, `checkpointd`, etc.;
-* `com.apple.mobile.lockdown` is disabled for this phase (USB/activation is
-  handled by HorizonSetup preferences; re-enable only if logs require it).
+  `nsurlsessiond`, `nsurlstoraged`, `matd`, `mdt`, `checkpointd`, etc.
 
 ### Reversible tooling
 

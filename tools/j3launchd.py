@@ -19,17 +19,21 @@ import sys
 
 LAUNCHD_DIR = "System/Library/LaunchDaemons"
 
-# Minimal set sufficient for launchd IPC, keybag/security, containers,
-# and the backboardd -> SpringBoard/Lock Screen path.
+# Minimal graphical boot baseline (Run 79): launchd IPC, SystemConfiguration,
+# keybag/security, containers, and the backboardd -> SpringBoard/Lock Screen
+# path.  Everything else -- especially mediaserverd and media/audio daemons --
+# stays disabled until the Lock Screen is confirmed stable.
 KEEP = {
-    "com.apple.backboardd.plist",
     "com.apple.SpringBoard.plist",
+    "com.apple.backboardd.plist",
     "com.apple.notifyd.plist",
     "com.apple.cfprefsd.xpc.daemon.plist",
     "com.apple.distnoted.xpc.daemon.plist",
+    "com.apple.configd.plist",
     "com.apple.lsd.plist",
     "com.apple.mobilegestalt.xpc.plist",
     "com.apple.mobile.keybagd.plist",
+    "com.apple.mobile.lockdown.plist",
     "com.apple.securityd.plist",
     "com.apple.containermanagerd.plist",
     "com.apple.mobile.installd.plist",

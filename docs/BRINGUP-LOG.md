@@ -1328,3 +1328,19 @@ display/UI shim. Expected local file:
   SpringBoard can take over.  Run 78 disables mediaserverd again (keep
   lockdownd enabled).  Rootfs backup `out/rootfs-j3-run77.hfsx`, sparse
   diff 63 4 KiB blocks; kernel unchanged (Run 75 `18e272dc...`).
+* Run 79 (stable minimal graphical boot baseline; rootfs only, kernel
+  unchanged Run 75 `18e272dc5de193ce86feb476918bb724183a27042516c6e20f782573cf13d4dd`):
+  Lock the whitelist to 19 job plists + non-service
+  `com.apple.jetsamproperties.N94.plist` (242 job plists disabled).  Enabled
+  `com.apple.configd` (SpringBoard SystemConfiguration/Wi-Fi state IPC) and
+  kept `com.apple.mobile.lockdown` enabled; `com.apple.mediaserverd` and all
+  media/audio/network/cloud/diagnostic/location/setup daemons stay disabled.
+  `tools/j3launchd.py` KEEP updated to match this baseline.  Rootfs backup
+  `out/rootfs-j3-run78.hfsx`; sparse diff vs last flashed Run 77 is 122
+  4 KiB blocks in 8 runs (~488 KiB).  Exact enabled job list:
+  SpringBoard, backboardd, notifyd, cfprefsd.xpc.daemon,
+  distnoted.xpc.daemon, configd, lsd, mobilegestalt.xpc, mobile.keybagd,
+  mobile.lockdown, securityd, containermanagerd, mobile.installd,
+  assertiond, powerd, tccd, UIKit.pasteboardd, TextInput.kbd,
+  security.swcagent.
+
