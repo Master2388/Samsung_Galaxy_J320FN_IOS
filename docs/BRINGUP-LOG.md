@@ -802,3 +802,11 @@ display/UI shim. Expected local file:
   fiq.S; flashed and rebooted.
 * Run 38 image `out/xnu-boot.img`: sha256
   `7182ddf510c09e5b79c0f4d19cf73e2734cfbb0637952de6ba9d1be6277fb02b`.
+
+* Run 38 result (IMG_1117.HEIC): no PC lines again; FIQ did not run after
+  S9 because timer0 one-shot was not rearmed (XNU timer path stalled).
+  Run 39 programs GPTIMER0 timer0 periodic 100 ms directly in strategy
+  right after the 32 KiB read completes (plus prints `watch armed`), so
+  FIQ/PC sampling should continue regardless of XNU's timer state.
+* Run 39 image `out/xnu-boot.img`: sha256
+  `ccd25401c20208c02bf9c923439b86c86f6d4a9b4586344268a117b7d666f5b2`.

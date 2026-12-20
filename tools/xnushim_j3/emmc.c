@@ -875,8 +875,18 @@ void exy_md_strategy(buf_t bp)
         } else if (dbg) {
             emmc_putc('\n');
         }
-        if (minor == 1u && !write && count >= 32768u && !err)
+        if (minor == 1u && !write && count >= 32768u && !err) {
             exy_dbg_watch = 1;
+            /* Fallback periodic 100 ms timer0 so FIQ sampling continues
+             * even if XNU stops reprogramming its decrementer. */
+            volatile uint32_t *tmr = (volatile uint32_t *)0x40050000u;
+            tmr[0x08u / 4u] = 0x40u;
+            tmr[0x0cu / 4u] = 0x9u;
+            tmr[0x00u / 4u] = 3277u;
+            tmr[0x08u / 4u] = 0xc0u;
+            tmr[0x0cu / 4u] = 1u;
+            puts_("\n[j3xnu] watch armed\n");
+        }
     } else if (count) {
         err = 5;
         log_err("md buf_map fail ", (uint32_t)map_err);
