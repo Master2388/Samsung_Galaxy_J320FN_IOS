@@ -1730,3 +1730,22 @@ display/UI shim. Expected local file:
   lockdownd/SpringBoard/backboardd diagnostics.  Rootfs backup
   `out/rootfs-j3-run97.hfsx`, diff 17 4 KiB blocks / 9 runs; kernel
   unchanged (Run 92 `e6da1884...`), var unchanged from Run 97.
+
+* Run 98 result (var98 + diag98): the patched skip-keygen lockdownd worked
+  with the existing keypair and did not crash.  At 02:48:19 Spindump
+  `lockdownd_12.28` shows SpringBoard main thread now out of liblockdown and
+  running in `SpringBoard + 0x1080ed -> UIKit + 2924500` (UIKit startup),
+  backboardd main in `QuartzCore` rendering, and lockdownd main in CFRunLoop
+  with its startup queue loading a bundle via dyld/Foundation.  The system
+  progressed to ~02:48:32; `ps` shows securityd PID90 and containermanagerd
+  PID89 launched at the end, then everything stops with keychain
+  `-shm` mtime 02:48:33 and no WAL change.  This matches securityd hanging
+  when opening/recovering the existing 370,832-byte WAL left by the Run 97
+  freeze (the main DB was still the 4,096-byte empty-schema page; all
+  schema/keypair data lived in the WAL).  Run 99 checkpoints the keychain
+  database on the host (`PRAGMA wal_checkpoint(TRUNCATE)`): the main
+  `keychain-2.db` becomes 163,840 bytes containing the schema + keypair
+  (1 genp, 1 keys row, integrity ok), and `-wal`/`-shm` are removed; written
+  in place preserving 64:64/0600.  Sparse `userdata` update `var98.img` ->
+  `var99var.img`, 48 4 KiB blocks / 7 runs.  Rootfs (patched lockdownd +
+  lockdownd/SpringBoard/backboardd diagnostics) and kernel unchanged.
