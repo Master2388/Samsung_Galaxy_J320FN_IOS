@@ -834,3 +834,13 @@ display/UI shim. Expected local file:
   runs.
 * Run 41 image `out/xnu-boot.img`: sha256
   `209eb1526acd5dc19db7b2e747ac619c8c55481462ddbb5991dd656e9bb7ccc8`.
+
+* Run 42 prep: reverted the Run 41 EIO diagnostic.  Debug FIQ sampling
+  moved off XNU's GPTIMER0 timer0 onto the independent AP system timer
+  (SYSCNT 0x40230000, 1 kHz, GIC SPI 31 = ID 63) so XNU owns timer0 and
+  its decrementer/scheduler again.  `fiq.S` clears SYSCNT_CTL bit3 and
+  logs the interrupt ID; `exy_debug_poll` re-arms SYSCNT +100 ms and
+  prints `PC <lr> n=<fiq count> i=<irq id> cp=<SPSR>` every ~500 ms.
+  AIC emulation also protects ID63 from mask/target writes.
+* Run 42 image `out/xnu-boot.img`: sha256
+  `484021e6c2c7b3af5f1d2206219d239e0880d245bf4e1c5e418e6923f109da77`.

@@ -43,6 +43,7 @@ static const char md_node_fmt[] = "md%d";
 #define shim_lck_mtx_unlock ((void (*)(void *))0x800c2b79)
 
 extern volatile uint32_t exy_fiq_sample[8];
+extern volatile uint32_t exy_fiq_id;
 extern volatile uint32_t exy_dbg_watch;
 static void (*volatile emmc_putc)(char);
 static void puts_(const char *s);
@@ -54,24 +55,28 @@ void exy_debug_poll(void)
 {
     if (!exy_dbg_watch)
         return;
-    /* Fallback: keep GPTIMER0 timer0 ticking at 100 ms even if XNU stops
-     * rearming its decrementer. */
-    volatile uint32_t *tmr = (volatile uint32_t *)0x40050000u;
-    tmr[0x08u / 4u] = 0x40u;        /* disabled periodic */
-    tmr[0x00u / 4u] = 3277u;        /* 100 ms */
-    tmr[0x08u / 4u] = 0xc0u;        /* enable periodic */
-    tmr[0x0cu / 4u] = 1u;
+    /* Use the independent AP system timer (SYSCNT, 1 kHz, GIC ID 63)
+     * so debug sampling never disturbs XNU's GPTIMER0 timer0 decrementer. */
+    if (exy_fiq_id == 63u) {
+        volatile uint32_t *sc = (volatile uint32_t *)0x40230000u;
+        sc[0] = sc[3] + 100u;   /* SYSCNT_ALARM = SHADOW_CNT + 100 ms */
+        sc[2] = 1u;             /* SYSCNT_CTL enable */
+    }
     uint32_t raw = exy_fiq_sample[2];
     static uint32_t last_raw, calls;
     calls++;
-    if (calls > 2u && last_raw && (uint32_t)(last_raw - raw) < 131072u)
-        return;                     /* ~4 s */
+    if (calls > 4u && last_raw && (uint32_t)(last_raw - raw) < 16384u)
+        return;                 /* ~500 ms */
     last_raw = raw;
     if (emmc_putc) {
         puts_("\n[j3xnu] PC ");
         puthex_(exy_fiq_sample[0]);
         puts_(" n=");
         putdec_(exy_fiq_sample[1]);
+        puts_(" i=");
+        putdec_(exy_fiq_id);
+        puts_(" cp=");
+        puthex_(exy_fiq_sample[3]);
         emmc_putc('\n');
     }
 }
@@ -833,13 +838,7 @@ void exy_md_strategy(buf_t bp)
             }
         }
 
-        static uint32_t skip_scan_once = 1;
         int is_scan_read = (minor == 1u && !write && count >= 32768u);
-        if (!err && is_scan_read && skip_scan_once) {
-            skip_scan_once = 0;
-            puts_("\n[j3xnu] aborting HFS allocator scan read (diagnostic)\n");
-            err = 5;  /* EIO: let mount proceed without bitmap scan */
-        }
         if (!err) {
             if (dbg) emmc_putc('L');
             void *mtx = get_mtx();
@@ -884,25 +883,32 @@ void exy_md_strategy(buf_t bp)
         }
         if (is_scan_read) {
             exy_dbg_watch = 1;
-            /* Re-enable timer ID60 FIQ and arm periodic 100 ms timer0. */
-            volatile uint32_t *tmr = (volatile uint32_t *)0x40050000u;
+            /* Arm the independent AP system timer (SYSCNT IRQ ID63) for
+             * 100 ms debug FIQ sampling.  Leave timer0 to XNU. */
+            volatile uint32_t *sc = (volatile uint32_t *)0x40230000u;
             volatile uint32_t *gd = (volatile uint32_t *)0x12001000u;
+            volatile uint8_t *gdb = (volatile uint8_t *)gd;
             volatile uint32_t *gc = (volatile uint32_t *)0x12002000u;
+            sc[2] = 0u;
+            sc[2] = 8u;
+            sc[0] = sc[3] + 100u;
+            sc[2] = 1u;
             gd[0x004u / 4u] = 3u;
-            gd[0x104u / 4u] = 1u << 28;      /* ISENABLER1 bit28 = ID60 */
+            gd[(0x080u + 4u) / 4u] &= ~(1u << 31);  /* IGROUPR1: ID63 group 0 */
+            gdb[0x400u + 63u] = 0x00u;              /* priority 0 */
+            gdb[0x800u + 63u] = 0x01u;              /* target CPU0 */
+            gd[(0x280u + 4u) / 4u] = 1u << 31;      /* ICPENDR1 clear ID63 */
+            gd[(0x100u + 4u) / 4u] = (1u << 28) | (1u << 31);
             gc[0x004u / 4u] = 0xf0u;
             gc[0x000u / 4u] = 0x0fu;
-            tmr[0x08u / 4u] = 0x40u;
-            tmr[0x0cu / 4u] = 0x9u;
-            tmr[0x00u / 4u] = 3277u;
-            tmr[0x08u / 4u] = 0xc0u;
-            tmr[0x0cu / 4u] = 1u;
-            puts_("\n[j3xnu] watch armed isr=");
-            puthex_(gd[0x104u / 4u]);
-            puts_(" gd=");
-            puthex_(gd[0]);
-            puts_(" gc=");
-            puthex_(gc[0]);
+            puts_("\n[j3xnu] watch armed isr1=");
+            puthex_(gd[(0x100u + 4u) / 4u]);
+            puts_(" sys=");
+            puthex_(sc[1]);
+            emmc_putc(',');
+            puthex_(sc[3]);
+            puts_(" sc=");
+            puthex_(sc[2]);
             {
                 uint32_t cpsr;
                 __asm__ volatile("mrs %0, cpsr" : "=r"(cpsr));

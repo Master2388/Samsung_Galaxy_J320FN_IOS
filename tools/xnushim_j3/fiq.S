@@ -18,11 +18,21 @@ exy_fiq:
         ldr     sp, [sp]                @ GICv2 CPU interface (banked)
         ldr     r12, [sp, #0x0c]        @ GICC_IAR
         ubfx    sp, r12, #0, #10
+        mov     r11, sp                 @ save interrupt ID
         cmp     sp, #60                 @ timer0 -> clear TMR_INT(0)
-        bne     4f
+        bne     5f
         ldr     sp, [r10, #0x0c]        @ TMR_INT(0)
         orr     sp, sp, #8              @ clear bit 3
         str     sp, [r10, #0x0c]
+        b       4f
+5:
+        cmp     r11, #63                @ AP system timer -> ack SYSCNT
+        bne     4f
+        mov     sp, #8
+        ldr     r9, =0x40230000
+        str     sp, [r9, #8]            @ SYSCNT_CTL = 8 (clear)
+        mrc     p15, 0, r9, c0, c0, 5
+        and     r9, r9, #3
 4:
         ldr     sp, =gicc
         ldr     sp, [sp]
@@ -56,6 +66,8 @@ exy_fiq:
         str     r12, [sp, #8]
         mrs     r12, spsr
         str     r12, [sp, #12]
+        ldr     r12, =exy_fiq_id
+        str     r11, [r12]
         @ Call exy_debug_poll only after armed (the .drv region is not
         @ executable until later in XNU init).
         ldr     r12, =exy_dbg_watch
@@ -133,3 +145,6 @@ exy_get_decrementer:                    @ ticks to exy_deadline[cpu]
         .global exy_fiq_sample
 exy_fiq_sample:
         .word   0, 0, 0, 0, 0, 0, 0, 0
+        .global exy_fiq_id
+exy_fiq_id:
+        .word   0

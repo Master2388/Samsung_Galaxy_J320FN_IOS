@@ -70,6 +70,9 @@ void j3_ramlog_putc(char c)
 #define TIMER_IRQ_ID  60u
 
 /* GICv2 distributor/CPU interface offsets */
+#define SYSCNT_PA     0x40230000u
+#define DEBUG_IRQ_ID  63u   /* AP system timer SPI 31 (DTS <0 31 0>) */
+
 #define GICD_CTLR       0x000u
 #define GICD_TYPER      0x004u
 #define GICD_IGROUPR    0x080u
@@ -221,9 +224,10 @@ static uint32_t aic_bits(uint32_t w, uint32_t v)
 {
     if (w == 0 || w >= GIC_WORDS)
         return 0;
-    /* GIC ID60 is our Group-0 timer FIQ, not an AIC source. */
+    /* GIC ID60 (timer0) and ID63 (debug SYSCNT) are Group-0 FIQs,
+     * not AIC sources. */
     if (w == TIMER_IRQ_ID / 32u)
-        v &= ~(1u << (TIMER_IRQ_ID % 32u));
+        v &= ~((1u << (TIMER_IRQ_ID % 32u)) | (1u << (DEBUG_IRQ_ID % 32u)));
     return v;
 }
 
@@ -234,9 +238,8 @@ static uint32_t aic_iack(void)
         uint32_t iar = rd(my_gicc + GICC_IAR), id = iar & 0x3ffu;
         if (id == 1023u)
             return 0;
-        if (id == TIMER_IRQ_ID) {   /* group 0 timer: leave for FIQ */
-            wr(gicd + GICD_ISPENDR + 4u * (TIMER_IRQ_ID / 32u),
-               1u << (TIMER_IRQ_ID % 32u));
+        if (id == TIMER_IRQ_ID || id == DEBUG_IRQ_ID) { /* group 0 FIQ: leave it */
+            wr(gicd + GICD_ISPENDR + 4u * (id / 32u), 1u << (id % 32u));
             wr(my_gicc + GICC_EOIR, iar);
             return 0;
         }
@@ -268,7 +271,7 @@ uint32_t exy_aic_read(void *self, uint32_t off)
         v = aic_iack();
     else if (off >= AIC_TARGET && off < AIC_TARGET + 4u * AIC_EXT_INTS) {
         uint32_t id = (off - AIC_TARGET) / 4u + 32u;
-        v = id == TIMER_IRQ_ID ? 1u :
+        v = (id == TIMER_IRQ_ID || id == DEBUG_IRQ_ID) ? 1u :
             (id < 32u * GIC_WORDS ? *(volatile uint8_t *)(gicd + GICD_ITARGETSR + id) : 0);
     } else if (off >= AIC_MASK_SET && off < AIC_MASK_CLR + 0x80u)
         v = w < GIC_WORDS ? ~rd(gicd + GICD_ISENABLER + 4u * w) : ~0u;
@@ -293,7 +296,7 @@ void exy_aic_write(void *self, uint32_t off, uint32_t v)
         wr(gicd + GICD_SGIR, (mask << 16) | (1u << 15) | IPI_SGI);
     } else if (off >= AIC_TARGET && off < AIC_TARGET + 4u * AIC_EXT_INTS) {
         uint32_t id = (off - AIC_TARGET) / 4u + 32u;
-        if (id != TIMER_IRQ_ID && id < 32u * GIC_WORDS)
+        if (id != TIMER_IRQ_ID && id != DEBUG_IRQ_ID && id < 32u * GIC_WORDS)
             wr8(gicd + GICD_ITARGETSR + id, v & 0xffu);
     } else if (off >= AIC_SW_SET && off < AIC_SW_SET + 0x80u) {
         uint32_t b = aic_bits(w, v);
