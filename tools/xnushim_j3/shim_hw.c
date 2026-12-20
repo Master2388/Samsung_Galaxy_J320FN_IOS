@@ -489,7 +489,7 @@ void exy_set_decrementer(uint32_t v, uint32_t b, uint32_t c, uint8_t *cpu)
         wdt_feed();
     }
     hb_tick();
-    if (id == 0u && exy_emmc_dump_fn) {
+    if (exy_emmc_dump_fn) {
         static uint32_t last_dump;
         uint32_t dn = timer_now();
         if ((uint32_t)(dn - last_dump) >= 65536u) {

@@ -1057,3 +1057,11 @@ display/UI shim. Expected local file:
   userdata LBA `var_lba+var_sectors+2048` (1 GiB + 1 MiB into userdata,
   outside the HFS volume), readable from TWRP.  New `out/xnu-boot.img`
   sha256 `399b9910bdb476ff7df9f879cd5bfb3f68882f63c35b1531bf17120277434bdc`.
+
+* Run 57 diagnostic result: TWRP read of the checkpoint region at
+  userdata+1 GiB+1 MiB was all zeros, so the timer-hook checkpoint never
+  ran (possible `id == 0` check or function pointer setup issue).  Run 58
+  removes the timer-hook CPU-id condition and adds a guaranteed one-shot
+  dump from the first successful md0 read, so we can verify the raw-write
+  path and capture the RAM log.  New `out/xnu-boot.img` sha256
+  `49b617262d5a701c675d96724f84eb54801a6df7862d035e8da74bcd69b807a0`.
