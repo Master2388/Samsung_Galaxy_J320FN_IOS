@@ -786,7 +786,7 @@ static void exy_emmc_console_dump(char c)
 {
     if (!card_ready || emmc_io_busy || emmc_in_strategy || !exy_var_lba)
         return;
-    uint32_t wpos = *(volatile uint32_t *)(uintptr_t)0x9ff00004u;
+    uint32_t wpos = *(volatile uint32_t *)(uintptr_t)0x9ff0000cu;
     if (c != '\n' && (wpos & 0xffu) != 0u)
         return;
     if (wpos == dbg_last_wpos)
@@ -799,10 +799,16 @@ static void exy_emmc_console_dump(char c)
     for (uint32_t i = 0; i < 512u; i++)
         scratch[i] = ((const uint8_t *)exy_diag_buf)[i];
     uint32_t ring_size = 0x20000u;
-    uint32_t src = (wpos - 3584u) & (ring_size - 1u);
+    uint32_t total = wpos;
+    if (total > ring_size)
+        total = ring_size;
+    uint32_t taper = total > 3584u ? 3584u : total;
+    uint32_t src = (wpos - taper) & (ring_size - 1u);
     const uint8_t *ring = (const uint8_t *)(uintptr_t)0x9ff00040u;
     for (uint32_t i = 0; i < 3584u; i++)
-        scratch[512u + i] = ring[(src + i) & (ring_size - 1u)];
+        scratch[512u + i] = 0;
+    for (uint32_t i = 0; i < taper; i++)
+        scratch[512u + (3584u - taper) + i] = ring[(src + i) & (ring_size - 1u)];
     uint32_t lba = exy_var_lba + exy_var_sectors + 2048u;
     const uint8_t *p = scratch;
     uint32_t count = 8u;

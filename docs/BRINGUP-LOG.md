@@ -1102,3 +1102,11 @@ display/UI shim. Expected local file:
   captured through launchd without disturbing HFS I/O.  New
   `out/xnu-boot.img` sha256
   `5f4b328ae592733b6b5906ea3d81622ab11df2e11fac6255a281f324619861a4`.
+
+* Run 61 diagnostic result: snapshot seq=1 at timer 33 s had a bug — the
+  console hook read `0x9ff00004` (version field) instead of
+  `0x9ff0000c` (`write_pos`), so it dumped once early with stale ring
+  bytes and never updated again.  Framebuffer probes still showed clean
+  palette pixels (nb=20, bad=0, font ok) at that point.  Run 62 fixes
+  the write_pos offset and zero-pads short logs.  New `out/xnu-boot.img`
+  sha256 `e170fbd2570bc4677caeb0a42be7dbbf25d26f281bb000e12f89b378ea2fd8aa`.
