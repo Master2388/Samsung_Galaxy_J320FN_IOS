@@ -288,7 +288,7 @@ void exy_clcd_swap_begin(uint8_t *self)
         exy_display_active = 1;
     }
     disp_swaps++;
-    if (disp_swaps <= 4u) {
+    if (disp_swaps <= 16u) {
         dputs("FDISP swap=");
         dputdec(disp_swaps);
         dputs(" rows=");

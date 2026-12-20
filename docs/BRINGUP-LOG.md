@@ -1237,3 +1237,18 @@ display/UI shim. Expected local file:
   overwrite the UI.  New `out/xnu-boot.img` sha256
   `5cf31a2ef954b530998e27ecc3414bf9686fc87261bc289d7b0ed3c120da619e`;
   rootfs unchanged (Run 70 whitelist).
+
+* Run 71 result (IMG_1194.HEIC): Apple logo displayed on black via
+  IOMobileFramebuffer!  The overlay `FDISP swap=2 rows=1280` is visible
+  over the frame, proving backboardd opened the framebuffer service and
+  rendered through the DISPC0 backend (swap 2 was the last blit; later
+  frames would have overwritten the debug text).  Next blocker: SpringBoard
+  lock screen not taking over from backboardd's Apple-logo overlay.
+* Run 72 diagnostic: rootfs (backup `out/rootfs-j3-run70.hfsx`) re-enables
+  `com.apple.syslogd`, adds `/private/etc/asl/zz-console` to mirror ASL
+  logs from SpringBoard/backboardd/keybagd/securityd/containermanagerd/lsd/
+  installd/launchd to `/dev/console`, and sets Standard{Out,Error}Path to
+  `/dev/console` on SpringBoard and backboardd plists.  Sparse diff: 100
+  4 KiB blocks.  `disp.c` now prints FDISP swaps up to 16 to see whether
+  SpringBoard is still swapping.  New kernel `out/xnu-boot.img` sha256
+  `88cdf4bab122d5fdc19a0e5bac6e085bda1fec6fa3b28695b44aa47a40c0ac29`.
