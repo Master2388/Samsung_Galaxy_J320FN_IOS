@@ -1252,3 +1252,18 @@ display/UI shim. Expected local file:
   4 KiB blocks.  `disp.c` now prints FDISP swaps up to 16 to see whether
   SpringBoard is still swapping.  New kernel `out/xnu-boot.img` sha256
   `88cdf4bab122d5fdc19a0e5bac6e085bda1fec6fa3b28695b44aa47a40c0ac29`.
+
+* Run 72 result (IMG_1195.HEIC): console-mirrored ASL logging printed
+  `backboardd[15:272] PUIProgressWindow initWithOptions: 4 contextLevel:
+  2999 appearance: 0`, then the CPU stalled in kernel SVC with IRQ masked
+  (no FDISP swaps / no Apple logo).  The console-mirroring (syslogd writing
+  ASL to /dev/console) is suspected of blocking backboardd logging; revert
+  Standard{Out,Error}Path from SpringBoard/backboardd and log to a file.
+* Run 73 diagnostic (rootfs only; kernel unchanged from Run 72 sha256
+  `88cdf4bab122d5fdc19a0e5bac6e085bda1fec6fa3b28695b44aa47a40c0ac29`):
+  remove Standard{Out,Error}Path keys, replace `/etc/asl/zz-console` with
+  `/etc/asl/zz-debug` writing key daemon ASL logs to `/var/log/debug.log`;
+  `com.apple.syslogd` stays enabled.  Rootfs backup remains
+  `out/rootfs-j3-run70.hfsx`; sparse diff vs that backup is 164 4 KiB
+  blocks.  After boot, pull the 1 GiB var image from userdata under TWRP to
+  read `/log/debug.log`.
