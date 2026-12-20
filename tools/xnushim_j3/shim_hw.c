@@ -134,7 +134,8 @@ extern void fbcon_attach(uint32_t *va);
 extern void fbcon_putc(char c);
 
 uintptr_t gicd, gicc, gpt0, wdt_ap, wdt_ca7, adi_ctl, adi_slave, fb_va;
-void (*volatile exy_dbg_poll)(void);
+volatile uint32_t exy_dbg_watch;
+uint8_t exy_fiq_stack[2048] __attribute__((aligned(8)));
 uint64_t exy_deadline[4] __attribute__((aligned(8)));
 uint32_t exy_dbg[16];
 void *exy_tc_head;
@@ -476,8 +477,6 @@ void exy_set_decrementer(uint32_t v, uint32_t b, uint32_t c, uint8_t *cpu)
         wdt_feed();
     }
     hb_tick();
-    if (exy_dbg_poll)
-        exy_dbg_poll();
 }
 
 /* ---- CPU hooks (single core bring-up) ---- */

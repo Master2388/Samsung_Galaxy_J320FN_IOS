@@ -43,25 +43,29 @@ static const char md_node_fmt[] = "md%d";
 #define shim_lck_mtx_unlock ((void (*)(void *))0x800c2b79)
 
 extern volatile uint32_t exy_fiq_sample[8];
-extern void (*volatile exy_dbg_poll)(void);
-static volatile uint32_t dbg_watch;
+extern volatile uint32_t exy_dbg_watch;
 static void (*volatile emmc_putc)(char);
 static void puts_(const char *s);
 static void puthex_(uint32_t v);
 static void putdec_(uint32_t v);
 
+/* Called from the FIQ handler (fiq.S) with a private stack. */
 void exy_debug_poll(void)
 {
-    if (!dbg_watch)
+    if (!exy_dbg_watch)
         return;
+    /* Fallback: keep GPTIMER0 timer0 ticking at 100 ms even if XNU stops
+     * rearming its decrementer. */
+    volatile uint32_t *tmr = (volatile uint32_t *)0x40050000u;
+    tmr[0x08u / 4u] = 0x40u;        /* disabled periodic */
+    tmr[0x00u / 4u] = 3277u;        /* 100 ms */
+    tmr[0x08u / 4u] = 0xc0u;        /* enable periodic */
+    tmr[0x0cu / 4u] = 1u;
     uint32_t raw = exy_fiq_sample[2];
-    static uint32_t last_raw;
-    if (!last_raw) {
-        last_raw = raw;
-        return;
-    }
-    if ((uint32_t)(last_raw - raw) < 65536u)  /* ~2 s at 32.768 kHz */
-        return;
+    static uint32_t last_raw, calls;
+    calls++;
+    if (calls > 2u && last_raw && (uint32_t)(last_raw - raw) < 131072u)
+        return;                     /* ~4 s */
     last_raw = raw;
     if (emmc_putc) {
         puts_("\n[j3xnu] PC ");
@@ -755,8 +759,6 @@ static void *get_mtx(void)
 void exy_md_strategy(buf_t bp)
 {
     log_init();
-    if (!exy_dbg_poll)
-        exy_dbg_poll = exy_debug_poll;
     uint32_t minor = buf_device(bp) & 0xffffffu;
     static uint32_t md1_entry_seq;
     int show_entry = (minor == 1u && md1_entry_seq < 30u);
@@ -874,7 +876,7 @@ void exy_md_strategy(buf_t bp)
             emmc_putc('\n');
         }
         if (minor == 1u && !write && count >= 32768u && !err)
-            dbg_watch = 1;
+            exy_dbg_watch = 1;
     } else if (count) {
         err = 5;
         log_err("md buf_map fail ", (uint32_t)map_err);

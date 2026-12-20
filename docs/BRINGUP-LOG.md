@@ -783,3 +783,13 @@ display/UI shim. Expected local file:
   kernel flashed on device (TWRP connected) for next boot.
 * Run 36 image `out/xnu-boot.img`: sha256
   `d82c48d12338afff37337f8acc65c0ccde236022e3b96e08e3c42abc9cc59d80`.
+
+* Run 36 result (IMG_0030.HEIC): no `[j3xnu] PC` lines at all, so
+  exy_set_decrementer was not called after S9 (likely XNU timer/FIQ path
+  stalled or CPU spin). Run 37 calls `exy_debug_poll` directly from the
+  FIQ handler (fiq.S) on a private 2 KiB FIQ stack after the 32 KiB md1
+  read, and once armed it re-arms GPTIMER0 timer0 in 100 ms periodic mode
+  as a fallback so FIQs (and PC samples every ~4 s) continue even if XNU
+  stops reprogramming the decrementer.
+* Run 37 image `out/xnu-boot.img`: sha256
+  `afdd257be352ed319af8846c37d5e8aa46fcb8d19272a440a0e9b36c1bc309fc`.
