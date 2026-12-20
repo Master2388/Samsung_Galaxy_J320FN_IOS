@@ -21,6 +21,18 @@ int exy_aks_get_device_state(void *aks, void *uc, uint32_t handle, uint32_t flag
     return 0;
 }
 
+/* AppleKeyStore user-client selectors 26/27 (Device Lock / Device UnLock,
+ * handler 0x80fa1d90).  iOS 9.3.5 keybagd/securityd retries Device Lock when
+ * the keystore has no registered keybag state object (handler returns
+ * kIOReturnNotReady 0xe00002f0 and logs "operation failed" forever).  Our
+ * software backend is permanently passcode-free/unlocked, so accept the
+ * state transition and report success. */
+int exy_aks_device_lock(void *aks, uint32_t selector, void *args)
+{
+    (void)aks; (void)selector; (void)args;
+    return 0;
+}
+
 /* AppleKeyStore sel 31 get_configuration (0x80faf5a4): empty XML plist. */
 #define aks_iomalloc ((void *(*)(uint32_t))0x80fb6775) /* IOMalloc inside AppleKeyStore, Thumb */
 int exy_aks_get_config(void *aks, uint32_t handle, void **out_buf, uint32_t *out_len)

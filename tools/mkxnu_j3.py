@@ -112,6 +112,7 @@ HOOKS = {
     0x80f9f35c: (bytes.fromhex("f0b503af2de9000d"), "exy_aks_hw_aes"),
     0x80fa0dec: (bytes.fromhex("f0b503af2de90005"), "exy_aks_wrap_key"),
     0x80fa0ffc: (bytes.fromhex("f0b503af2de90005"), "exy_aks_unwrap_key"),
+    0x80fa1d90: (bytes.fromhex("f0b503af2de9000d"), "exy_aks_device_lock"),
 }
 
 # Run 66 direct panic hook: the unaligned-kernel-data-access panic call

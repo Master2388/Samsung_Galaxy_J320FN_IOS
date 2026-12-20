@@ -1185,3 +1185,18 @@ display/UI shim. Expected local file:
   into r10 each entry so all FIQ/IRQ peripheral accesses stay in TTBR1
   during user-protected copyin.  New `out/xnu-boot.img` sha256
   `08cc98c446ca552d23fbd9d4a4b95c8dfe9464a180a356e3279edcfe5f19fe3f`.
+
+* Run 68 result (IMG_1184.MOV): FIQ high-VA fix worked; kernel reached
+  userspace and stayed alive (no panic), but the console looped on
+  `AppleKeyStore: operation failed (pid: 57 sel: 26 ret: e00002f0
+  '-536870160')`.  Disassembly of AppleKeyStore shows selector 26 is the
+  Device Lock user-client command (handler `0x80fa1d90`, shared with
+  selector 27 Device UnLock).  It calls `0x80fa00a0` ->
+  `device_state_transition` (`0x80fafbb0`), which looks up the supplied
+  keybag/device-state handle in the global registry; the simplified
+  software backend has no registry entry, so it returns -3, mapped to
+  `kIOReturnNotReady`/0xe00002f0, and the daemon retries forever.
+  Run 69 hooks `0x80fa1d90` to `exy_aks_device_lock` (returns success
+  because the backend is permanently passcode-free/unlocked).  New
+  `out/xnu-boot.img` sha256
+  `eb84d91933fd9df3f9259e4cae9bee1a41be85ec2f8d708a8277dc3617fc083d`.
