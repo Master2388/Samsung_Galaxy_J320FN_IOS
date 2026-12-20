@@ -810,3 +810,15 @@ display/UI shim. Expected local file:
   FIQ/PC sampling should continue regardless of XNU's timer state.
 * Run 39 image `out/xnu-boot.img`: sha256
   `ccd25401c20208c02bf9c923439b86c86f6d4a9b4586344268a117b7d666f5b2`.
+
+* Run 39 result (IMG_1118.HEIC): prints `watch armed` after S9 but no
+  `PC` lines, despite periodic timer0. Found AIC emulation bug in
+  `shim_hw.c`: `AIC_MASK_SET` branch condition swallowed the
+  `AIC_MASK_CLR` range and disabled GIC bits (including timer ID60
+  bit28 in word1) on unmask writes, and AIC target writes could also
+  touch ID60; GIC_WORDS/timer bit was not protected. Run 40 fixes
+  `aic_bits` to mask out timer ID60, protects its target register,
+  fixes MASK_SET range, re-enables GIC timer ID60/FIQ config before
+  arming periodic timer0 at S9, and logs ISENABLER1/GICD/GICC/CPSR.
+* Run 40 image `out/xnu-boot.img`: sha256
+  `e3d35f7cf7244adfbcfe7acaa06e9bad749c6d1ad8741334f6f267999561143a`.

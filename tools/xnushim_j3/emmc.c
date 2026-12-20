@@ -877,15 +877,32 @@ void exy_md_strategy(buf_t bp)
         }
         if (minor == 1u && !write && count >= 32768u && !err) {
             exy_dbg_watch = 1;
-            /* Fallback periodic 100 ms timer0 so FIQ sampling continues
-             * even if XNU stops reprogramming its decrementer. */
+            /* Re-enable timer ID60 FIQ and arm periodic 100 ms timer0. */
             volatile uint32_t *tmr = (volatile uint32_t *)0x40050000u;
+            volatile uint32_t *gd = (volatile uint32_t *)0x12001000u;
+            volatile uint32_t *gc = (volatile uint32_t *)0x12002000u;
+            gd[0x004u / 4u] = 3u;
+            gd[0x104u / 4u] = 1u << 28;      /* ISENABLER1 bit28 = ID60 */
+            gc[0x004u / 4u] = 0xf0u;
+            gc[0x000u / 4u] = 0x0fu;
             tmr[0x08u / 4u] = 0x40u;
             tmr[0x0cu / 4u] = 0x9u;
             tmr[0x00u / 4u] = 3277u;
             tmr[0x08u / 4u] = 0xc0u;
             tmr[0x0cu / 4u] = 1u;
-            puts_("\n[j3xnu] watch armed\n");
+            puts_("\n[j3xnu] watch armed isr=");
+            puthex_(gd[0x104u / 4u]);
+            puts_(" gd=");
+            puthex_(gd[0]);
+            puts_(" gc=");
+            puthex_(gc[0]);
+            {
+                uint32_t cpsr;
+                __asm__ volatile("mrs %0, cpsr" : "=r"(cpsr));
+                puts_(" cp=");
+                puthex_(cpsr);
+            }
+            emmc_putc('\n');
         }
     } else if (count) {
         err = 5;

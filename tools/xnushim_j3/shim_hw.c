@@ -221,6 +221,9 @@ static uint32_t aic_bits(uint32_t w, uint32_t v)
 {
     if (w == 0 || w >= GIC_WORDS)
         return 0;
+    /* GIC ID60 is our Group-0 timer FIQ, not an AIC source. */
+    if (w == TIMER_IRQ_ID / 32u)
+        v &= ~(1u << (TIMER_IRQ_ID % 32u));
     return v;
 }
 
@@ -265,7 +268,8 @@ uint32_t exy_aic_read(void *self, uint32_t off)
         v = aic_iack();
     else if (off >= AIC_TARGET && off < AIC_TARGET + 4u * AIC_EXT_INTS) {
         uint32_t id = (off - AIC_TARGET) / 4u + 32u;
-        v = id < 32u * GIC_WORDS ? *(volatile uint8_t *)(gicd + GICD_ITARGETSR + id) : 0;
+        v = id == TIMER_IRQ_ID ? 1u :
+            (id < 32u * GIC_WORDS ? *(volatile uint8_t *)(gicd + GICD_ITARGETSR + id) : 0);
     } else if (off >= AIC_MASK_SET && off < AIC_MASK_CLR + 0x80u)
         v = w < GIC_WORDS ? ~rd(gicd + GICD_ISENABLER + 4u * w) : ~0u;
     else if ((off >= AIC_HW_STATE && off < AIC_HW_STATE + 0x80u) ||
@@ -289,7 +293,7 @@ void exy_aic_write(void *self, uint32_t off, uint32_t v)
         wr(gicd + GICD_SGIR, (mask << 16) | (1u << 15) | IPI_SGI);
     } else if (off >= AIC_TARGET && off < AIC_TARGET + 4u * AIC_EXT_INTS) {
         uint32_t id = (off - AIC_TARGET) / 4u + 32u;
-        if (id < 32u * GIC_WORDS)
+        if (id != TIMER_IRQ_ID && id < 32u * GIC_WORDS)
             wr8(gicd + GICD_ITARGETSR + id, v & 0xffu);
     } else if (off >= AIC_SW_SET && off < AIC_SW_SET + 0x80u) {
         uint32_t b = aic_bits(w, v);
@@ -299,13 +303,12 @@ void exy_aic_write(void *self, uint32_t off, uint32_t v)
         uint32_t b = aic_bits(w, v);
         if (w < GIC_WORDS && b)
             wr(gicd + GICD_ICPENDR + 4u * w, b);
-    } else if (off >= AIC_MASK_SET && off < AIC_MASK_CLR + 0x80u) {
+    } else if (off >= AIC_MASK_SET && off < AIC_MASK_SET + 0x80u) {
         uint32_t b = aic_bits(w, v);
         if (w < GIC_WORDS && b)
             wr(gicd + GICD_ICENABLER + 4u * w, b);
     } else if (off >= AIC_MASK_CLR && off < AIC_MASK_CLR + 0x80u) {
-        /* No SPI is allowed through the AIC translator yet (empty allow
-         * list, as in m0xnu's bring-up); IPIs are generated via SGIR. */
+        /* No AIC SPI is routed yet (empty allow list); never touch timer FIQ. */
     }
 }
 
