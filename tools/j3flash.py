@@ -31,13 +31,13 @@ def readback(partition: str, byte_offset: int, length: int) -> bytes:
     """Read length bytes at byte_offset from the partition (aligned to 4 KiB)."""
     if byte_offset % 4096 != 0:
         raise ValueError("readback offset must be 4 KiB aligned")
-    first_lba = j3ptable.part_range(partition)[0]
-    device_off = first_lba * j3ptable.SECTOR_SIZE + byte_offset
-    if device_off % 4096 != 0:
-        raise ValueError("partition offset is not 4 KiB aligned")
+    if byte_offset + length > j3ptable.part_size(partition):
+        raise ValueError("readback range exceeds partition size")
+    # by-name/<part> is already the partition block device (mmcblk0pNN);
+    # do not add the GPT first_lba again.
     blocks = (length + 4095) // 4096
     dev = f"{BYNAME}{partition}"
-    cmd = (f"dd if={dev} bs=4096 skip={device_off // 4096} count={blocks} "
+    cmd = (f"dd if={dev} bs=4096 skip={byte_offset // 4096} count={blocks} "
            f"2>/dev/null")
     res = subprocess.run(["adb", "exec-out", cmd], stdout=subprocess.PIPE,
                          check=True)
@@ -60,33 +60,45 @@ def flash(partition: str, image_path: str, skip_verify=False) -> int:
     dev = f"{BYNAME}{partition}"
     print(f"flashing {image_path} ({size} bytes) -> {partition} ({dev}), "
           f"capacity {cap} bytes")
+    # TWRP adbd does not accept binary stdin through `adb shell`; stream the
+    # image through `adb exec-in` (same channel the sparse flasher uses).
     with open(image_path, "rb") as f:
-        res = adb_cmd(["shell", f"dd of={dev} bs=4M"], stdin=f)
+        res = subprocess.run(["adb", "exec-in", f"dd of={dev} bs=4096"],
+                             stdin=f)
     if res.returncode != 0:
-        print("adb push/dd failed", file=sys.stderr)
+        print("adb exec-in/dd failed", file=sys.stderr)
         return 1
     if adb_cmd(["shell", "sync"]).returncode != 0:
         return 1
 
     if not skip_verify:
-        # Read back up to 64 KiB from start and end of the written image.
-        # dd works in 4 KiB blocks, so both windows start on 4 KiB boundaries;
-        # the image size need not be 512/4096 aligned (boot.img has a 16-byte
-        # SEANDROIDENFORCE footer).
         with open(image_path, "rb") as f:
             image = f.read()
-        n = min(65536, size)
-        head = image[:n]
-        tail_start = ((size - n) // 4096) * 4096 if size > n else 0
-        tail_len = size - tail_start
-        back_head = readback(partition, 0, n)[:n]
-        back_tail = readback(partition, tail_start, tail_len)[:tail_len]
-        if back_head != head or back_tail != image[tail_start:size]:
-            print("VERIFY FAILED: readback differs from image",
-                  file=sys.stderr)
-            return 2
-        print(f"verified {n} bytes at head and {tail_len} bytes at tail "
-              f"(sha256 {hashlib.sha256(head).hexdigest()[:16]}...)")
+        if size <= 16 * 1024 * 1024:
+            # Small partitions (KERNEL): verify every byte of the image.
+            back = readback(partition, 0, size)[:size]
+            if back != image:
+                print(f"VERIFY FAILED: readback {len(back)} bytes differs "
+                      f"from image", file=sys.stderr)
+                return 2
+            print(f"verified all {size} bytes "
+                  f"(sha256 {hashlib.sha256(image).hexdigest()[:16]}...)")
+        else:
+            # Large images: read back up to 64 KiB from start and end.
+            # dd works in 4 KiB blocks, so both windows start on 4 KiB
+            # boundaries; image size need not be 512/4096 aligned.
+            n = min(65536, size)
+            head = image[:n]
+            tail_start = ((size - n) // 4096) * 4096 if size > n else 0
+            tail_len = size - tail_start
+            back_head = readback(partition, 0, n)[:n]
+            back_tail = readback(partition, tail_start, tail_len)[:tail_len]
+            if back_head != head or back_tail != image[tail_start:size]:
+                print("VERIFY FAILED: readback differs from image",
+                      file=sys.stderr)
+                return 2
+            print(f"verified {n} bytes at head and {tail_len} bytes at tail "
+                  f"(sha256 {hashlib.sha256(head).hexdigest()[:16]}...)")
     print("done")
     return 0
 
