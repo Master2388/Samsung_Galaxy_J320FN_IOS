@@ -1284,3 +1284,18 @@ display/UI shim. Expected local file:
   `out/xnu-boot.img` sha256
   `e8f6a30fe7c3355e6a91c21cfabedce34082ea7b69ddc0617800e98db16b5fbd`;
   rootfs backup `out/rootfs-j3-run73.hfsx`, sparse diff 96 4 KiB blocks.
+
+* Run 74 results (IMG_1200/1201 + var74): IMG_1200 still had Run 73
+  rootfs/syslogd active; after flashing the Run 74 rootfs diff, IMG_1201
+  shows SpringBoard/backboardd respawning (`Service only ran for 5/0
+  seconds`) because `/private/var` was not mounted.  var74 confirms
+  HorizonSetup never ran: `/private/var/Keychains` is still root:wheel and
+  no `/var/log/{backboardd,SpringBoard}.log` was created.  Root cause is
+  an AMFI trust-cache mismatch between old/new HorizonSetup CDHash across
+  kernel/rootfs flashes.  Run 75 adds both CDHashes to the trust cache:
+  old `a5c8c58a77e1524a051d71111a0d698efa474b2e` and new
+  `7e582fb16fa863ec4e752dbcb95f641a04be0989`
+  (`tools/iosbin/compat-trust-cache.txt`, Makefile).  New kernel
+  `out/xnu-boot.img` sha256
+  `18e272dc5de193ce86feb476918bb724183a27042516c6e20f782573cf13d4dd`;
+  rootfs unchanged (Run 74 image).

@@ -1,0 +1,3 @@
+# Compatibility trust hashes kept in the AMFI trust cache during bring-up
+# a5c8c58a... = HorizonSetup before the securityd/installd ownership fix (Run 70-73 rootfs)
+a5c8c58a77e1524a051d71111a0d698efa474b2e
