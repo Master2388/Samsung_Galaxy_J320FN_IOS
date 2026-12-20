@@ -1533,3 +1533,27 @@ display/UI shim. Expected local file:
   several minutes for layout.  Rootfs backup `out/rootfs-j3-run89.hfsx`,
   diff 53 4 KiB blocks / 14 runs; kernel unchanged (Run 88 `9f5b7521...`),
   var unchanged.
+
+* Run 90 result (var90 + diag90): the clean 19-service baseline allowed
+  lockdownd keypair generation to finish (`_check_keypair` 02:48:27 ->
+  `_store_keypair: SecItemDelete secResult -25300` 02:48:53), and the key
+  was actually inserted into the keychain: `Keychains/keychain-2.db-wal`
+  grew by ~61 KiB and gained key rowid 13 (`lockdown-identities`, AKSW
+  wrapped) plus the existing genp `dk` row (sqlite integrity ok).  However
+  the system then went completely silent at ~02:48:54 (no further log
+  writes; two boots occurred after the var89 pull, final boot used
+  lockdownd PID12 / SpringBoard PID14 / backboardd PID16).  SpringBoard.log
+  is non-empty for the first time (13 logger-loaded lines), backboardd
+  reached HID/monitor + XPC Connection invalid, containermanagerd completed
+  first-boot init; device still shows Apple logo (photo IMG_1213 shows
+  horizontal framebuffer artifacts across the white logo).  var90 was
+  identical to var89 except the new boot logs plus Keychains db/wal/shm and
+  Accessibility plist, so the next blocker is at/after the keypair store
+  (lockdownd never logged `checking after storing` / pair-record cleanup).
+  Run 91 keeps the clean baseline + patched containermanagerd and re-enables
+  ONLY the single lightweight `com.apple.ReportCrash.StackShot` spindump
+  job (10 s interval) to capture all-process stacks at the new freeze point;
+  all other diagnostics remain disabled.  Rootfs backup
+  `out/rootfs-j3-run90.hfsx`, diff 24 4 KiB blocks / 12 runs; kernel
+  unchanged (Run 88 `9f5b7521f655dec7a10a8237ccf84e83d7792e4a31374acc774a1f4e80fa3382`),
+  var unchanged.
