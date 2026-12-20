@@ -444,9 +444,9 @@ static void hb_tick(void)
     if (hb_x > 650u)
         hb_x = 60u;
     volatile uint32_t *fb = (volatile uint32_t *)(uintptr_t)FB_PA;
-    for (uint32_t yy = 1268u; yy < 1272u; yy++) {
+    for (uint32_t yy = 1268u; yy < 1276u; yy++) {
         volatile uint32_t *row = fb + yy * 720u;
-        for (uint32_t dx = 0; dx < 4u; dx++) {
+        for (uint32_t dx = 0; dx < 8u; dx++) {
             row[old + dx] = 0xff000000u;
             row[hb_x + dx] = 0xff00ff00u;
         }

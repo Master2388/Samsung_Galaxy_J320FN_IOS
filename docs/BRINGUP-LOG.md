@@ -1031,3 +1031,15 @@ display/UI shim. Expected local file:
   and slows the debug FIQ sampler to 250 ms.  New HorizonSetup CDHash
   `a5c8c58a77e1524a051d71111a0d698efa474b2e`; new `out/xnu-boot.img`
   sha256 `0d82d727666a07febd6631d36d2d73a2128c01fa7f2bc226654cc2e883dde7e7`.
+
+* Run 55 result (IMG_1167/1168.HEIC): full/top-partial screen filled with
+  garbage glyphs/noise at different boot points (top rows can still show
+  normal launchd NanoLaunchDaemons warnings because glyph draws overwrite
+  only their cells), while the green heartbeat remained.  Suspect the
+  8x8 font table stored in the disabled VXE kext `.drv` region
+  (`__PRELINK_TEXT`) is being clobbered late in boot.  Run 56 moves
+  `j3_font8x8` into the shim data area (DATA_BASE, below
+  topOfKernelData) via a `.drv.data` section and stops prefixing
+  font8x8.c to `.drv`; also enlarges the FIQ/heartbeat block to 8x8.
+  New `out/xnu-boot.img` sha256
+  `8e0b4ea31ef97e7b32c666b33f42f787c4d52885cca238e6f8b7db7951a96db6`.  Rootfs/HorizonSetup unchanged (no SYSTEM flash needed).

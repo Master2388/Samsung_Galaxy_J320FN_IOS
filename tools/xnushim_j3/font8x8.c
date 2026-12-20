@@ -8,7 +8,10 @@
 #include <stdint.h>
 #include "font8x8.h"
 
-const uint8_t j3_font8x8[95][8] = {
+/* Keep the glyph table in the shim data area (DATA_BASE), not in the
+ * prelinked-kext .drv region, so it stays intact if XNU reuses/mangles
+ * the disabled VXE kext text region late in boot. */
+const uint8_t j3_font8x8[95][8] __attribute__((section(".drv.data"))) = {
     /* 0x20 ' ' */ { 0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00 },
     /* 0x21 '!' */ { 0x18,0x3C,0x3C,0x18,0x18,0x00,0x18,0x00 },
     /* 0x22 '"' */ { 0x36,0x36,0x00,0x00,0x00,0x00,0x00,0x00 },
