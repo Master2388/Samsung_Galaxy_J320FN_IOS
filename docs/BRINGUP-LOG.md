@@ -1496,3 +1496,22 @@ display/UI shim. Expected local file:
   `9f5b7521f655dec7a10a8237ccf84e83d7792e4a31374acc774a1f4e80fa3382`
   (old Run86 backed up as `out/xnu-boot-run86.img`).  Diagnostics remain
   active in the rootfs; var unchanged.
+
+* Run 88 result (var88 + diag88): containermanagerd patch took effect —
+  `_cleanupOrphanedDataForUser`/`lstat64` loop is gone from the spindump
+  stack.  The first report (SpringBoard PID14) still shows SpringBoard main
+  thread 0x10f blocked in `FrontBoard -> BackBoardServices -> BaseBoard ->
+  mach_msg_trap`, backboardd PID16 main thread 0x111 blocked in
+  `BaseBoard -> libsystem_containermanager -> mach_msg_trap` waiting on
+  containermanagerd PID26, and containermanagerd now in
+  `rebootContainerManagerSetup -> MCMMigrationStatus init`
+  (`containermanagerd +0x279a0`) with notify/ASL startup threads active
+  instead of the orphan-cleanup lstat64 loop.  System still stopped after
+  the first diagnostic cycle (~02:48:34); no lsd/installd yet, SpringBoard.log
+  0 bytes, backboardd only Apple-logo lines (buffered), FDISP swaps 3/4/5
+  observed in diag.  Run 89 keeps the patched rootfs, shortens all
+  diagnostics to 10 s, and adds taskinfo for containermanagerd
+  (`com.apple.ReportCrash.Jetsam`, `/var/log/j3task_cm.log`) to catch the
+  exact freeze state.  Rootfs-only: backup `out/rootfs-j3-run88.hfsx`,
+  diff 53 4 KiB blocks / 14 runs; kernel unchanged (Run 88
+  `9f5b7521f655dec7a10a8237ccf84e83d7792e4a31374acc774a1f4e80fa3382`).
