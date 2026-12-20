@@ -1515,3 +1515,21 @@ display/UI shim. Expected local file:
   exact freeze state.  Rootfs-only: backup `out/rootfs-j3-run88.hfsx`,
   diff 53 4 KiB blocks / 14 runs; kernel unchanged (Run 88
   `9f5b7521f655dec7a10a8237ccf84e83d7792e4a31374acc774a1f4e80fa3382`).
+
+* Run 89 result (var89 + diag89): containermanagerd setup completed and
+  lsd/installd/assertiond/datamigrator launch; backboardd reached HID/monitor
+  (`Now monitoring com.apple.springboard`, 02:48:46); taskinfo shows
+  SpringBoard PID14 running until ~54 s then waiting.  Latest spindump
+  (`SpringBoard_14.6`, 02:49:08) shows SpringBoard main thread 0x114 blocked
+  in `FrontBoard -> SpringBoard(+0xcf853..+0xddaa5) -> liblockdown.dylib ->
+  libsystem_kernel recvfrom` waiting on lockdownd socket; lockdownd PID12 main
+  thread 0x112 waits in pthread_join for thread 0x13b busy in
+  `Security -> libcorecrypto` (device keypair generation).  This is the next
+  blocker: SpringBoard waits for lockdownd activation check while lockdownd
+  spends ~1 min in software RSA keygen; heavy 10 s diagnostics were adding
+  CPU contention and appear to have stalled at ~02:49:10.  Run 90 disables
+  all temporary diagnostic jobs again (keeps patched containermanagerd),
+  leaving the clean 19-service baseline so keygen can finish, then waits
+  several minutes for layout.  Rootfs backup `out/rootfs-j3-run89.hfsx`,
+  diff 53 4 KiB blocks / 14 runs; kernel unchanged (Run 88 `9f5b7521...`),
+  var unchanged.
