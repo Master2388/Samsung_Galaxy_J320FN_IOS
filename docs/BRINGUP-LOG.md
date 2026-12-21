@@ -2526,3 +2526,24 @@ display/UI shim. Expected local file:
   be persisted in header words 118..121.  If diag122 now appears with
   panic_count>0, a missed panic during eMMC I/O was the cause; if diag
   stays stale, panic/halt paths are exonerated.
+
+* Run 122 result (var122 + stale diag122): the forced panic snapshot did
+  not change diag122 (still byte-equivalent to Run119), so no panic entry
+  or halt_restart occurred even with embedded eMMC state; panic_count
+  remains 0.  var122 still reaches the same userspace stage: 5 ps
+  snapshots, final securityd 28/MobileGestaltHelper 29, lockdownd
+  identity check/no activation state at 02:48:32, backboardd apple-logo
+  load, SpringBoard.log unchanged, no new files.  So panic entry and
+  halt_restart paths are exonerated as well.
+* Run 123 prep: trap the remaining non-panic terminal paths — the ARM
+  sleep routine and the debugger spin.  Rootfs unchanged; kernel only
+  (`out/xnu-boot.img` sha256
+  `a2772b3567568e1926bbada37ba20a460cba1ed15e1a92e087af57e055011966`).
+  HOOKS now replace `_ml_arm_sleep` (0x800be0ec, documented as ending in
+  the `dsb; b .` loop at 0x800be220) and `_Debugger` (0x800c9d44) with
+  `exy_ml_arm_sleep_hook` / `exy_debugger_hook` in `.drv`, which call
+  `exy_panic_entry()` with sentinel arg0/kind 9 (`SLPS`) or 10 (`DBGR`)
+  to force-write the diagnostic snapshot (including panic metadata words
+  118..121) and then loop.  If diag123 changes with panic_kind=9 or 10,
+  the stop is the kernel sleep/debugger path; if diag stays stale both
+  are exonerated too.

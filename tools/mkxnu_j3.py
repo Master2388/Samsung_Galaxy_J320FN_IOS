@@ -113,6 +113,9 @@ HOOKS = {
     0x80fa0dec: (bytes.fromhex("f0b503af2de90005"), "exy_aks_wrap_key"),
     0x80fa0ffc: (bytes.fromhex("f0b503af2de90005"), "exy_aks_unwrap_key"),
     0x80fa1d90: (bytes.fromhex("f0b503af2de9000d"), "exy_aks_device_lock"),
+    # Run 123: trap sleep/debugger terminals to see if they are the freeze.
+    0x800be0ec: (bytes.fromhex("f0b503af2de90005"), "exy_ml_arm_sleep_hook"),
+    0x800c9d44: (bytes.fromhex("0146002000f000b8"), "exy_debugger_hook"),
 }
 
 # Run 113: panic entry hooks.  The old Run 66 call-site hook only caught

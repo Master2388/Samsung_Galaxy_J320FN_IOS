@@ -873,6 +873,18 @@ static void exy_panic_snapshot(void)
     panic_snap_sent = 1;
     emmc_snapshot(1);
 }
+void exy_ml_arm_sleep_hook(void)
+{
+    exy_panic_entry(0x534c5053u, 0u, 9u); /* "SLPS": ml_arm_sleep called */
+    for (;;)
+        __asm__ volatile("nop");
+}
+void exy_debugger_hook(void)
+{
+    exy_panic_entry(0x44424752u, 0u, 10u); /* "DBGR": Debugger called */
+    for (;;)
+        __asm__ volatile("nop");
+}
 void exy_panic_entry(uint32_t a0, uint32_t lr, uint32_t kind)
 {
     volatile uint32_t *meta = (volatile uint32_t *)(uintptr_t)FIQ_RING_META;
