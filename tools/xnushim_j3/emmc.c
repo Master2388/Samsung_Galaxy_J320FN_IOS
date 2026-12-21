@@ -145,9 +145,6 @@ void exy_debug_poll(void)
     /* Use the independent AP system timer (SYSCNT, 1 kHz, GIC ID 63)
      * so debug sampling never disturbs XNU's GPTIMER0 timer0 decrementer. */
     volatile uint32_t *sc = (volatile uint32_t *)syscnt;
-    sc[0] = sc[3] + 250u;
-    sc[2] = 1u;
-    return; /* Run 121 controlled test: FIQ payload/recording disabled. */
     uint32_t now_t = ticks_now();
     uint32_t entry_sc = sc[3];
     uint32_t step = (now_t >= FIQ_HIGH_START && now_t < FIQ_HIGH_END) ? 1u : 250u;
@@ -243,7 +240,7 @@ extern uint32_t exy_diag_buf[128];
 extern void (*volatile exy_diag_fill_fn)(void);
 extern void (*volatile exy_panic_snap_fn)(void);
 extern void (*volatile exy_remap_periph_fn)(void);
-static void emmc_snapshot(void);
+static void emmc_snapshot(int force);
 static void exy_panic_snapshot(void);
 void exy_panic_entry(uint32_t a0, uint32_t lr, uint32_t kind);
 static void log_init(void)
@@ -874,7 +871,7 @@ static void exy_panic_snapshot(void)
     if (panic_snap_sent || !card_ready || !exy_var_lba)
         return;
     panic_snap_sent = 1;
-    emmc_snapshot();
+    emmc_snapshot(1);
 }
 void exy_panic_entry(uint32_t a0, uint32_t lr, uint32_t kind)
 {
@@ -888,10 +885,19 @@ void exy_panic_entry(uint32_t a0, uint32_t lr, uint32_t kind)
     }
     exy_panic_snapshot();
 }
-static void emmc_snapshot(void)
+static void emmc_snapshot(int force)
 {
-    if (!card_ready || emmc_io_busy || !exy_var_lba)
+    if (!card_ready || !exy_var_lba)
         return;
+    if (!force && emmc_io_busy)
+        return;
+    uint32_t was_io_busy = emmc_io_busy;
+    if (force && (emmc_io_busy || emmc_in_strategy)) {
+        /* Panic path: abort any stuck low-level transfer so the snapshot
+         * can still be written. */
+        sdhost_reset(0x02u | 0x04u);
+        sdhost_disable_all_int();
+    }
     uint32_t wpos = *(volatile uint32_t *)(uintptr_t)0x9ff0000cu;
     dbg_last_wpos = wpos;
     emmc_io_since_ms = syscnt_ms();
@@ -926,7 +932,20 @@ static void emmc_snapshot(void)
         p += cn * 512u;
         count -= cn;
     }
-    emmc_io_busy = 0;
+    if (force) {
+        uint32_t dlba = exy_var_lba + exy_var_sectors + 2048u;
+        uint32_t derr = 0;
+        (void)sdhost_xfer(1, 25u, dlba + 8u,
+                          (FIQ_RING_SLOTS * FIQ_RING_WORDS * 4u) / 512u,
+                          (void *)(uintptr_t)FIQ_RING_BASE, &derr);
+        derr = 0;
+        (void)sdhost_xfer(1, 24u, dlba + 36u, 1u,
+                          (void *)(uintptr_t)FIQ_SHA_BASE, &derr);
+        derr = 0;
+        (void)sdhost_xfer(1, 24u, dlba + 37u, 1u,
+                          (void *)(uintptr_t)FIQ_GAP_BASE, &derr);
+    }
+    emmc_io_busy = was_io_busy ? 1u : 0u;
 }
 
 
@@ -1550,7 +1569,7 @@ void exy_md_strategy(buf_t bp)
             last_snap_ticks = stn;
             uint32_t scpsr;
             __asm__ volatile("mrs %0, cpsr\ncpsid i" : "=r"(scpsr) :: "memory");
-            emmc_snapshot();
+            emmc_snapshot(0);
             __asm__ volatile("msr cpsr_c, %0" :: "r"(scpsr) : "memory");
         }
     }

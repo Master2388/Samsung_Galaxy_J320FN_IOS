@@ -2498,3 +2498,31 @@ display/UI shim. Expected local file:
   survives past ~113 s / progresses, the FIQ diagnostic payload is the
   trigger; if it still stops at the same stage, FIQ payload is exonerated
   and the remaining cause is the underlying kernel/HFS/eMMC/platform path.
+
+* Run 121 result (var121 + stale diag121; logs pulled directly from TWRP
+  recovery): with the FIQ payload completely disabled (only SYSCNT
+  re-arm) the system still stopped at the same userspace stage.  var121
+  appended 5 ps snapshots, final PIDs: lockdownd 12, SpringBoard 14,
+  lsd 15, backboardd 18, containermanagerd 22, MobileInstallationHelper
+  25, MobileGestaltHelper 27, securityd 28; lockdownd completed identity
+  check / no activation state at 02:48:31 and configd/USB notify;
+  backboardd reached apple-logo load 02:48:28-29; SpringBoard.log
+  unchanged; no new files.  diag121 is byte-equivalent to Run119 (expected
+  with no periodic writes and no panic snapshot).  So the FIQ diagnostic
+  payload is exonerated as well; the stop is in the underlying
+  kernel/HFS/eMMC/platform path.
+* Run 122 prep: test whether a panic/halt occurred during eMMC activity
+  but was missed because `emmc_snapshot()` refused to write when
+  `emmc_io_busy` was set.  Rootfs unchanged; kernel only
+  (`out/xnu-boot.img` sha256
+  `89dc1255e42aaba60c2c6faea67e0ceb476e334a8749ae8e2b38c601d4f90102`).
+  FIQ recording (1 ms ring, SHA/gap capture) is restored in RAM for panic
+  snapshots, but periodic FIQ/strategy raw-eMMC persistence remains
+  disabled (Run 120 exonerated).  `emmc_snapshot(force)` now, on the panic
+  path, resets SDHOST if `emmc_io_busy`/`emmc_in_strategy` is set and
+  writes the 512-byte header + console ring, plus the recent-ring, SHA
+  and GAP sectors (base+8, +36, +37) so a panic during eMMC I/O is
+  captured.  Panic entry metadata words 16..19 (count/arg0/LR/kind) will
+  be persisted in header words 118..121.  If diag122 now appears with
+  panic_count>0, a missed panic during eMMC I/O was the cause; if diag
+  stays stale, panic/halt paths are exonerated.
