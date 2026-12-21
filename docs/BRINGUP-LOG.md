@@ -2171,3 +2171,26 @@ display/UI shim. Expected local file:
   - diag header words 118..125 now expose panic and busy-stuck state;
     `cpu_data` sampling range fixed to accept XNU 0xc0xxxxxx thread/cpu_data
     addresses.  TWRP diag pull remains 5 blocks (20 KiB).
+
+* Run 113 result (var113 + diag113): regression diagnosed.  The device
+  stopped much earlier than Run 112: diag113 last snapshot timer 55.36 s
+  (only ~3 s after launchd start), console reached HorizonSetup done and
+  launchd service warnings, then no Apple logo; var113 had no new files
+  (stop before ps/file writes).  The FIQ window showed 28 ID63 samples
+  from ~48.6 s, active CPU with interrupts enabled and no panic
+  (`panic_count=0`), busy_since_idle=54916 ms, max_busy_ms=4500, forced=0.
+  The new Run 113 busy detector was flawed: it sampled `emmc_in_strategy`
+  every 250 ms and accumulated across separate HFS I/O operations whenever
+  the gaps were shorter than the sample interval.  It reached 4.5 s at the
+  last snapshot and would exceed the 5 s threshold shortly after, forcing
+  an SDHOST reset/raw write during an active HFS eMMC transfer — matching
+  the on-screen `eMMC read fail` and immediate pre-Apple-logo stop.  Run
+  114 keeps the panic entry hooks and FIQ diagnostics but replaces the
+  sampled busy timer with exact per-strategy/per-transfer start timestamps
+  recorded in `emmc.c` (`emmc_strategy_since_ms`, `emmc_io_since_ms`,
+  SYSCNT 1 kHz) and raises the stuck threshold to 10 s, only resetting
+  SDHOST when a single `emmc_io_busy` transfer itself has been active for
+  >10 s.  Rootfs unchanged from Run 113 (Run 110 baseline); kernel only.
+  New `out/xnu-boot.img` sha256
+  `97e38c10f5de164c7a756837eeae7adc137389ef18defe3accded325a88f829c`
+  (layout unchanged top=0x81278000/rootdisk=0x81275000).

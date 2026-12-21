@@ -196,6 +196,7 @@ extern uintptr_t gpt0;
 static inline uint32_t rd32(uintptr_t a) { return *(volatile uint32_t *)a; }
 static inline void wr32(uintptr_t a, uint32_t v) { *(volatile uint32_t *)a = v; }
 static inline uint32_t ticks_now(void) { return ~rd32(gpt0 + 0x30u); }
+static inline uint32_t syscnt_ms(void) { return rd32(0x40230000u + 0x0cu); }
 
 static void delay_ticks(uint32_t t)
 {
@@ -830,7 +831,9 @@ static int emmc_write_blocks(uint32_t lba, uint32_t count, const void *src)
  * 1 GiB + 1 MiB.  TWRP reads this single 4 KiB block directly. */
 #define EMMC_DBG_SCRATCH 0x9ff30000u
 static volatile uint32_t emmc_io_busy;
+static volatile uint32_t emmc_io_since_ms;
 static volatile uint32_t emmc_in_strategy;
+static volatile uint32_t emmc_strategy_since_ms;
 static volatile uint32_t dbg_last_wpos;
 static uint32_t panic_snap_sent;
 
@@ -861,6 +864,8 @@ static void emmc_snapshot(void)
         return;
     uint32_t wpos = *(volatile uint32_t *)(uintptr_t)0x9ff0000cu;
     dbg_last_wpos = wpos;
+    emmc_io_since_ms = syscnt_ms();
+    __asm__ volatile("dsb" ::: "memory");
     emmc_io_busy = 1;
     if (exy_diag_fill_fn)
         exy_diag_fill_fn();
@@ -1005,21 +1010,21 @@ static void fiq_maybe_persist(void)
     uint32_t sc_now = sc[3];
     uint32_t busy_flags = (emmc_in_strategy ? 1u : 0u) |
                           (emmc_io_busy ? 2u : 0u);
+    uint32_t dur_strategy = 0, dur_io = 0;
+    if (emmc_in_strategy && emmc_strategy_since_ms)
+        dur_strategy = (uint32_t)(sc_now - emmc_strategy_since_ms);
+    if (emmc_io_busy && emmc_io_since_ms)
+        dur_io = (uint32_t)(sc_now - emmc_io_since_ms);
+    uint32_t dur = dur_strategy > dur_io ? dur_strategy : dur_io;
     int stuck = 0;
     if (!busy_flags) {
-        if (meta[20]) {
-            uint32_t dur = (uint32_t)(sc_now - meta[20]);
-            if (dur > meta[23])
-                meta[23] = dur;
-            meta[20] = 0;
-        }
+        meta[20] = 0;
     } else {
-        if (!meta[20])
-            meta[20] = sc_now;
-        uint32_t dur = (uint32_t)(sc_now - meta[20]);
+        meta[20] = dur;
         if (dur > meta[23])
             meta[23] = dur;
-        if (dur >= 5000u)
+        if ((emmc_io_busy && dur_io >= 10000u) ||
+            (!emmc_io_busy && emmc_in_strategy && dur_strategy >= 10000u))
             stuck = 1;
     }
     int do_common = (meta[5] == 0u) ||
@@ -1041,8 +1046,8 @@ static void fiq_maybe_persist(void)
     }
     int forced = (busy_flags && stuck);
     uint32_t was_io_busy = emmc_io_busy;
-    if (forced && emmc_io_busy) {
-        /* A strategy/transfer has been continuously busy for >5 s.  Abort
+    if (forced && emmc_io_busy && dur_io >= 10000u) {
+        /* A single transfer has been continuously busy for >10 s.  Abort
          * the stuck low-level transfer so we can persist diagnostics; a
          * normal HFS transfer completes well under this timeout. */
         sdhost_reset(0x02u | 0x04u);
@@ -1156,6 +1161,8 @@ static void *get_mtx(void)
 /* Replaces mdevbdevsw.d_strategy (0x80404908 -> 0x800d4461). */
 void exy_md_strategy(buf_t bp)
 {
+    emmc_strategy_since_ms = syscnt_ms();
+    __asm__ volatile("dsb" ::: "memory");
     emmc_in_strategy = 1;
     log_init();
     uint32_t minor = buf_device(bp) & 0xffffffu;
@@ -1241,6 +1248,8 @@ void exy_md_strategy(buf_t bp)
             if (mtx)
                 shim_lck_mtx_lock(mtx);
             if (dbg) emmc_putc('K');
+            emmc_io_since_ms = syscnt_ms();
+            __asm__ volatile("dsb" ::: "memory");
             emmc_io_busy = 1;
             if (write)
                 err = emmc_write_blocks(lba, count >> 9, va) ? 5 : 0;
