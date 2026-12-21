@@ -2002,3 +2002,18 @@ display/UI shim. Expected local file:
   (Run 107 image backed up as `out/xnu-boot-run107.img`; Run 106 working
   kernel remains `out/xnu-boot-run106.img`).  Rootfs and userdata unchanged
   from Run 106.
+
+* Run 108 result: user reported the same pre-Apple-logo console hang as Run
+  107, so the kernel-side FIQ-watch experiment was reverted.  Restored
+  `tools/xnushim_j3/emmc.c` to the Run 106/commit 6a3ba18 state, rebuilt the
+  kernel, and verified it reproduces the exact Run 92–106 image hash
+  `e6da18843b76e2cc603f129269edda2d273566de0e834313ef90917ff692710e`
+  (Run 106 backup `out/xnu-boot-run106.img` unchanged).  Run 109 is rebased
+  on the working Run 106 kernel + rootfs (`out/rootfs-j3-run106.hfsx`).
+  The one functional change from Run 106 is diagnostic-side: disable the
+  CPU-heavy `com.apple.ReportCrash.StackShot` spindump job entirely (on the
+  single CPU spindump was running most of the time and may be distorting the
+  backboardd/SpringBoard startup), keeping only lightweight `/bin/ps` every
+  5 s and `taskinfo` for SpringBoard/backboardd every 10 s.  Rootfs diff vs
+  Run 106: 73 4 KiB blocks / 10 runs; var unchanged; kernel back to exact
+  Run 106 `e6da1884...`.

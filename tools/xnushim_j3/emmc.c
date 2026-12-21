@@ -1031,9 +1031,7 @@ void exy_md_strategy(buf_t bp)
             emmc_putc('\n');
         }
         if (is_scan_read) {
-            /* Run 108: keep the GIC/SYSCNT reconfiguration below, but do not
-             * enable the leftover FIQ status-poll (exy_dbg_watch was 1). */
-            exy_dbg_watch = 0;
+            exy_dbg_watch = 1;
             /* Arm the independent AP system timer (SYSCNT IRQ ID63) for
              * 250 ms debug FIQ sampling.  Leave timer0 to XNU. */
             volatile uint32_t *sc = (volatile uint32_t *)0x40230000u;
