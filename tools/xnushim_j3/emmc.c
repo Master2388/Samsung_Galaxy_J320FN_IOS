@@ -145,21 +145,32 @@ void exy_debug_poll(void)
      * so debug sampling never disturbs XNU's GPTIMER0 timer0 decrementer. */
     volatile uint32_t *sc = (volatile uint32_t *)syscnt;
     uint32_t now_t = ticks_now();
+    uint32_t entry_sc = sc[3];
     uint32_t step = (now_t >= FIQ_HIGH_START && now_t < FIQ_HIGH_END) ? 1u : 250u;
 
     /* Run 112: record PC/CPSR/thread/interrupt state and periodically
      * persist it to raw eMMC from the debug FIQ itself. */
     fiq_record_sample();
-    {
-        volatile uint32_t *meta = (volatile uint32_t *)(uintptr_t)FIQ_RING_META;
-        if (meta[0] == FIQ_RING_MAGIC)
-            meta[37] = step;   /* expected interval for next gap check */
-    }
     fiq_maybe_persist();
     /* Re-arm after persistence work so a slow eMMC write cannot queue a
      * backlog of 1 ms FIQs. */
     sc[0] = sc[3] + step;   /* SYSCNT_ALARM = SHADOW_CNT + step ms */
     sc[2] = 1u;             /* SYSCNT_CTL enable */
+    {
+        volatile uint32_t *meta = (volatile uint32_t *)(uintptr_t)FIQ_RING_META;
+        if (meta[0] == FIQ_RING_MAGIC) {
+            uint32_t exit_sc = sc[3];
+            uint32_t dur = (uint32_t)(exit_sc - entry_sc);
+            if (dur > meta[39])
+                meta[39] = dur;
+            if (dur > 5u)
+                meta[44]++;
+            if (dur > 50u)
+                meta[45]++;
+            meta[38] = exit_sc;  /* end of this FIQ handler */
+            meta[37] = step;     /* expected interval to next entry */
+        }
+    }
 
     if (!exy_display_active) {
         char b[40];
@@ -1064,19 +1075,19 @@ static void fiq_record_sample(void)
     dst[14] = sc_now;               /* SYSCNT 1 kHz counter */
     dst[15] = fiq_rd_cpsr();
 
-    uint32_t last_sc = meta[32];
-    if (last_sc) {
+    uint32_t last_exit = meta[38];
+    if (last_exit) {
         uint32_t expected = meta[37] ? meta[37] : 250u;
-        uint32_t gap = (uint32_t)(sc_now - last_sc);
+        uint32_t gap = (uint32_t)(sc_now - last_exit);
         uint32_t over = gap > expected ? gap - expected : 0u;
-        if (over > meta[33])
-            meta[33] = over;
+        if (over > meta[40])
+            meta[40] = over;
         if (over > 5u)
-            meta[34]++;
+            meta[41]++;
         if (over > 50u)
-            meta[35]++;
+            meta[42]++;
         if (over > 250u)
-            meta[36]++;
+            meta[43]++;
     }
     meta[32] = sc_now;
 
@@ -1155,9 +1166,9 @@ static void fiq_maybe_persist(void)
     }
     int high = now >= FIQ_HIGH_START && now < FIQ_HIGH_END;
     int do_high_hdr = high && (meta[24] == 0u ||
-                               (uint32_t)(sc_now - meta[24]) >= 50u);
+                               (uint32_t)(sc_now - meta[24]) >= 100u);
     int do_high_ring = high && (meta[26] == 0u ||
-                                (uint32_t)(sc_now - meta[26]) >= 100u);
+                                (uint32_t)(sc_now - meta[26]) >= 250u);
     if (!due_common && !do_win && !do_high_hdr && !do_high_ring)
         return;
     if (!card_ready || !exy_var_lba || (busy_flags && !stuck)) {

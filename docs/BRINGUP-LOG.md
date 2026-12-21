@@ -2364,3 +2364,23 @@ display/UI shim. Expected local file:
   handler duration separately (external gap = next entry - last exit), and
   reduce/test the high-rate ring-block writes that are adding heavy FIQ
   eMMC load near the stop.
+
+* Run 118 prep: separate FIQ handler latency from external interrupt-off
+  gaps and reduce high-rate FIQ eMMC write load.  Rootfs unchanged
+  (kernel-only flash).  Kernel (`out/xnu-boot.img` sha256
+  `965110416eb81f44a4afccc1767d7b7ff1d954872d9aae3b57d67f2c1fbff493`)
+  keeps Run 117's 1 ms sampling (108..121 s) and SHA record, and changes:
+  - meta[38]/meta[37] now store last FIQ handler exit SYSCNT and expected
+    next interval; external gap overshoot is computed from exit-to-next
+    entry, excluding handler duration.  Handler duration is tracked
+    separately in meta[39]/[44]/[45] (max ms, >5 ms count, >50 ms count).
+  - Header word70 = max FIQ handler duration ms; word71 packs handler
+    >5 ms (low16) / >50 ms (high16) counts; word112 packs external gaps
+    >5 ms / >50 ms / >250 ms counts (10 bits each); word117 = max external
+    gap overshoot ms.  (Ring head/valid are no longer in header words
+    70/71; they are derivable from ring_total.)
+  - High-rate persistence relaxed from header 50 ms/ring 100 ms to
+    header 100 ms/ring 250 ms during the 1 ms window, reducing FIQ raw
+    eMMC writes ~60% while keeping final-sample header and SHA capture
+    within 100 ms and window persistence unchanged.  Exact Run106 layout
+    preserved (top=0x81278000, rootdisk=0x81275000; core 3764 < 3824).

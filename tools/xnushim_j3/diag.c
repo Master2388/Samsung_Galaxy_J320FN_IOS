@@ -63,8 +63,8 @@ void exy_diag_fill_drv(void)
     exy_diag_buf[67] = meta[4];
     exy_diag_buf[68] = meta[5];
     exy_diag_buf[69] = total;
-    exy_diag_buf[70] = meta[2];
-    exy_diag_buf[71] = total < FIQ_RING_SLOTS ? total : FIQ_RING_SLOTS;
+    exy_diag_buf[70] = meta[39]; /* max FIQ handler duration ms */
+    exy_diag_buf[71] = meta[44] | (meta[45] << 16); /* handler >5ms / >50ms counts */
     exy_diag_buf[72] = meta[6];
     if (total) {
         uint32_t idx = (total - 1u) & (FIQ_RING_SLOTS - 1u);
@@ -101,12 +101,12 @@ void exy_diag_fill_drv(void)
     exy_diag_buf[109] = meta[8];
     exy_diag_buf[110] = meta[9];
     exy_diag_buf[111] = meta[10];
-    exy_diag_buf[112] = meta[34] | (meta[35] << 10) | (meta[36] << 20);
+    exy_diag_buf[112] = meta[41] | (meta[42] << 10) | (meta[43] << 20);
     exy_diag_buf[113] = meta[12];
     exy_diag_buf[114] = meta[13];
     exy_diag_buf[115] = meta[14];
     exy_diag_buf[116] = meta[15];
-    exy_diag_buf[117] = meta[33]; /* max FIQ sample overshoot ms */
+    exy_diag_buf[117] = meta[40]; /* max external gap overshoot ms */
     exy_diag_buf[118] = meta[16]; /* panic count */
     exy_diag_buf[119] = meta[17]; /* panic arg0 */
     exy_diag_buf[120] = meta[18]; /* panic caller LR */
