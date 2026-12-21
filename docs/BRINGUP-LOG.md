@@ -2433,3 +2433,44 @@ display/UI shim. Expected local file:
   the same startup stage before the kernel-side abrupt stop; the 195 ms
   external FIQ-off gap in diag118 remains the key lead and Run 119 is ready
   to record its previous/next context.
+
+* Run 119 result (var119 + diag119): the two "long external FIQ gaps" are
+  explained as artifacts of our own watch-arm code resetting the SYSCNT
+  alarm, not IRQ/FIQ-off critical sections.  GAP record ev0: exit_sc
+  90460 -> entry_sc 90888 (gap428 ms, over178) at timer86.394 s, exactly
+  around the `watch armed` console lines at sys=90624/90638; ev1:
+  111427 -> 111989 (gap562 ms, over312) at timer107.361 s, exactly around
+  watch armed at sys=111565/111739.  Both prev/cur PCs are in our own
+  eMMC path (`sdhost_xfer`/`ticks_now`) on thread c061e450, and the
+  `is_scan_read` block reprograms sc[0]=sc[3]+250, so these are expected
+  re-arm delays.  During the 1 ms window (108-121 s) there were no external
+  gaps; max handler duration 8 ms (handler >5 ms=3, >50 ms=0).  So a long
+  IRQs/FIQ-off critical section is ruled out.
+  Stop at t=113.109 s; latest sample t=113.1074 s PC=0x80270c98 (main
+  kernel HFS/VFS path, I/F enabled SPSR=0x20000c33, thread c06388b0);
+  last 64 ms ring is active VFS/HFS/emmc work across threads with brief IRQ
+  mode only, no panic, no forced reset, max_busy=50.  SHA record count47
+  latest t=112.9714 s (136 ms before stop): PC=0x8050b400 in the same
+  transform, thread c06365d0, SP=0xc040b9a0, r2=0x40 (64 blocks ≈4 KiB
+  remaining), r5=0x86cd9040, data block is executable code; state at r4
+  is **SHA-1 IV** (67452301/efcdab89/98badcfe/10325476/c3d2e1f0), so the
+  transform we have been calling SHA-256 is actually the SHA-1 code-signing
+  page-hash transform (the 0x428a2f98 constant belongs to an adjacent
+  function).  SHA-1 finishes before the stop; var119 confirms same stage
+  (lockdownd identity/no activation state 02:48:32, ps 5 snapshots ending
+  MobileGestaltHelper PID27, backboardd apple-logo load, SpringBoard.log
+  unchanged, no new files).
+* Run 120 prep: controlled test of whether our raw-eMMC diagnostic writes
+  are causing the freeze.  Rootfs unchanged; kernel only
+  (`out/xnu-boot.img` sha256
+  `62300640bfb463196eb3c1718dd98163ba362a71e097915b7f1acb1e28a867cf`).
+  Periodic raw-eMMC persistence is disabled in both places: FIQ
+  `fiq_maybe_persist()` is not called (FIQ 1 ms sampling/ring/SHA/gap
+  capture still runs in RAM) and the end-of-strategy periodic
+  `emmc_snapshot()` block is disabled (`if (0 && ...)`).  Panic entry and
+  `exy_halt_restart` snapshot paths still write raw eMMC if a panic/halt
+  occurs, and the critical `is_scan_read` GIC/SYSCNT arming block is
+  unchanged.  If the system still stops at ~113 s, periodic raw-eMMC
+  diagnostics are exonerated; if it survives past that point / reaches
+  further startup, the diagnostics writes are the trigger and should be
+  redesigned or removed.

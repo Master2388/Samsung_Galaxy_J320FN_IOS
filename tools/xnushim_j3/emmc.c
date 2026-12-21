@@ -154,7 +154,8 @@ void exy_debug_poll(void)
     /* Run 112: record PC/CPSR/thread/interrupt state and periodically
      * persist it to raw eMMC from the debug FIQ itself. */
     fiq_record_sample();
-    fiq_maybe_persist();
+    /* Run 120 controlled test: periodic FIQ raw-eMMC persistence disabled. */
+    /* fiq_maybe_persist(); */
     /* Re-arm after persistence work so a slow eMMC write cannot queue a
      * backlog of 1 ms FIQs. */
     sc[0] = sc[3] + step;   /* SYSCNT_ALARM = SHADOW_CNT + step ms */
@@ -1162,7 +1163,7 @@ static uint32_t fiq_write_header_sector(uint32_t base)
     return 0;
 }
 
-static void fiq_maybe_persist(void)
+static void __attribute__((unused)) fiq_maybe_persist(void)
 {
     volatile uint32_t *meta = (volatile uint32_t *)(uintptr_t)FIQ_RING_META;
     if (meta[0] != FIQ_RING_MAGIC)
@@ -1539,7 +1540,9 @@ void exy_md_strategy(buf_t bp)
     buf_biodone(bp);
     if (dbg_show) emmc_putc('E');
     emmc_in_strategy = 0;
-    if (exy_diag_fill_fn && card_ready && !emmc_io_busy) {
+    /* Run 120 controlled test: periodic strategy raw-eMMC snapshot disabled
+     * (panic/halt snapshot path still works). */
+    if (0 && exy_diag_fill_fn && card_ready && !emmc_io_busy) {
         static uint32_t last_snap_ticks;
         uint32_t stn = ticks_now();
         if ((uint32_t)(stn - last_snap_ticks) >= 65536u) {
