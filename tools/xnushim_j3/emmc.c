@@ -61,6 +61,8 @@ void (*volatile exy_panic_entry_fn)(uint32_t, uint32_t, uint32_t);
 #define FIQ_RING_WORDS     16u
 #define FIQ_WIN_START      (85u * 32768u)
 #define FIQ_WIN_END        (125u * 32768u)
+#define FIQ_HIGH_START     (100u * 32768u)
+#define FIQ_HIGH_END       (122u * 32768u)
 #endif
 static void (*volatile emmc_putc)(char);
 static void puts_(const char *s);
@@ -70,6 +72,7 @@ static void fiq_count_other(uint32_t id);
 static void fiq_record_sample(void);
 static void fiq_maybe_persist(void);
 static void sh_map_high(void);
+static inline uint32_t ticks_now(void);
 
 
 /* Draw a fixed non-scrolling status strip (y=1250..1265, between the
@@ -139,7 +142,9 @@ void exy_debug_poll(void)
     /* Use the independent AP system timer (SYSCNT, 1 kHz, GIC ID 63)
      * so debug sampling never disturbs XNU's GPTIMER0 timer0 decrementer. */
     volatile uint32_t *sc = (volatile uint32_t *)0x40230000u;
-    sc[0] = sc[3] + 250u;   /* SYSCNT_ALARM = SHADOW_CNT + 250 ms */
+    uint32_t now_t = ticks_now();
+    uint32_t step = (now_t >= FIQ_HIGH_START && now_t < FIQ_HIGH_END) ? 10u : 250u;
+    sc[0] = sc[3] + step;   /* SYSCNT_ALARM = SHADOW_CNT + step ms */
     sc[2] = 1u;             /* SYSCNT_CTL enable */
 
     /* Run 112: record PC/CPSR/thread/interrupt state and periodically
@@ -1027,8 +1032,8 @@ static void fiq_maybe_persist(void)
             (!emmc_io_busy && emmc_in_strategy && dur_strategy >= 10000u))
             stuck = 1;
     }
-    int do_common = (meta[5] == 0u) ||
-                    ((uint32_t)(now - meta[5]) >= 32768u);
+    int due_common = (meta[5] == 0u) ||
+                     ((uint32_t)(now - meta[5]) >= 32768u);
     int in_win = now >= FIQ_WIN_START && now < FIQ_WIN_END;
     int do_win = 0;
     if (meta[15]) {
@@ -1038,7 +1043,12 @@ static void fiq_maybe_persist(void)
         else if (now >= FIQ_WIN_END)
             do_win = 1;
     }
-    if (!do_common && !do_win)
+    int high = now >= FIQ_HIGH_START && now < FIQ_HIGH_END;
+    int do_high_hdr = high && (meta[24] == 0u ||
+                               (uint32_t)(sc_now - meta[24]) >= 50u);
+    int do_high_ring = high && (meta[26] == 0u ||
+                                (uint32_t)(sc_now - meta[26]) >= 250u);
+    if (!due_common && !do_win && !do_high_hdr && !do_high_ring)
         return;
     if (!card_ready || !exy_var_lba || (busy_flags && !stuck)) {
         meta[6]++;
@@ -1073,9 +1083,16 @@ static void fiq_maybe_persist(void)
             meta[15] = 0;
         }
     }
-    if (do_common) {
-        meta[3]++;
-        meta[5] = now;
+    int write_ring = due_common || do_high_ring;
+    if (write_ring) {
+        if (due_common) {
+            meta[3]++;
+            meta[5] = now;
+        }
+        if (do_high_ring) {
+            meta[26] = sc_now;
+            meta[27]++;
+        }
         st = 0;
         int rc = sdhost_xfer(1, 25u, base + 8u,
                              (FIQ_RING_SLOTS * FIQ_RING_WORDS * 4u) / 512u,
@@ -1085,10 +1102,14 @@ static void fiq_maybe_persist(void)
         else
             meta[9] = 0;
     }
-    meta[8] = fiq_write_header_sector(base);
-    meta[4] = (meta[8] || meta[9] || meta[13]) ? 1u : 0u;
-    if (!meta[4])
-        meta[7] = now;
+    if (due_common || do_win || do_high_hdr || do_high_ring) {
+        meta[24] = sc_now;
+        meta[25]++;
+        meta[8] = fiq_write_header_sector(base);
+        meta[4] = (meta[8] || meta[9] || meta[13]) ? 1u : 0u;
+        if (!meta[4])
+            meta[7] = now;
+    }
     emmc_io_busy = was_io_busy;
 }
 

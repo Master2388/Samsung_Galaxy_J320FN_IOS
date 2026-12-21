@@ -599,6 +599,8 @@ void exy_set_utc_time(void *self, uint32_t sec, uint32_t usec)
 }
 
 /* ---- halt/restart: keep the panic screen visible, feed watchdog ---- */
+extern volatile uint32_t exy_early_len;
+extern void (*volatile exy_panic_snap_fn)(void);
 int exy_halt_restart(unsigned type)
 {
     (void)type;
@@ -608,6 +610,8 @@ int exy_halt_restart(unsigned type)
             j3_ramlog_putc(*m++);
         rl_dsb();
     }
+    if (exy_panic_snap_fn)
+        exy_panic_snap_fn();
     if (!gpt0)
         for (;;)
             ;

@@ -115,4 +115,6 @@ void exy_diag_fill_drv(void)
     exy_diag_buf[123] = meta[21]; /* forced busy-stuck persists */
     exy_diag_buf[124] = meta[22]; /* forced busy flags */
     exy_diag_buf[125] = meta[23]; /* max busy ms observed */
+    exy_diag_buf[126] = meta[24]; /* last high-rate header SYSCNT ms */
+    exy_diag_buf[127] = meta[25]; /* high-rate header write count */
 }

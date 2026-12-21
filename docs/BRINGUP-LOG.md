@@ -2225,3 +2225,22 @@ display/UI shim. Expected local file:
   capture the post-stop state through an independent path (e.g. a periodic
   non-maskable/WDT-like reset with pre-reset RAM marker, or hooks on kernel
   fatal/abort/spin paths) rather than more userspace toggles.
+
+* Run 115 prep: high-resolution capture of the final ~250 ms before the
+  stop.  Rootfs unchanged from Run 114 (only KERNEL flash needed).  Kernel
+  (`out/xnu-boot.img` sha256
+  `8c1e1e0a50a43d6253ff2a96903797607902f25af62f8e50fd18ff517078a205`)
+  keeps Run 114's corrected per-transfer busy tracker and panic entry hooks,
+  and adds:
+  - In the 100..122 s window the SYSCNT ID63 debug FIQ runs every **10 ms**
+    instead of 250 ms (outside the window still 250 ms), so the 64-entry
+    sample ring covers 0.64 s at 100 Hz around the stop.
+  - During the same window the FIQ persists the header sector every ~50 ms
+    (latest sample <=50 ms old) and the recent-ring block every ~250 ms;
+    outside the window the normal 1 s persistence remains.  New header
+    words 126/127 expose last high-rate header SYSCNT ms and fast-header
+    write count; max_busy_ms/forced counters remain active.
+  - `exy_halt_restart` now invokes the panic snapshot hook before its
+    watchdog-feeding loop, covering terminal halt paths that bypass the two
+    panic entry hooks.  Exact Run106 layout preserved
+    (top=0x81278000, rootdisk=0x81275000; core 3692 < 3824).
