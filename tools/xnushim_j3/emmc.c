@@ -50,6 +50,18 @@ extern volatile uint32_t exy_dbg_watch;
 extern volatile uint32_t exy_display_active;
 extern volatile uint32_t exy_diag_fast;
 extern uintptr_t gicd, gicc;
+void (*volatile exy_panic_entry_fn)(uint32_t, uint32_t, uint32_t);
+#ifndef FIQ_RING_META
+#define FIQ_RING_BASE      0x9ff40000u
+#define FIQ_RING_META      0x9ff41000u
+#define FIQ_WIN_BASE       0x9ff50000u
+#define FIQ_RING_MAGIC     0x4a334652u
+#define FIQ_RING_SLOTS     64u
+#define FIQ_WIN_SLOTS      160u
+#define FIQ_RING_WORDS     16u
+#define FIQ_WIN_START      (85u * 32768u)
+#define FIQ_WIN_END        (125u * 32768u)
+#endif
 static void (*volatile emmc_putc)(char);
 static void puts_(const char *s);
 static void puthex_(uint32_t v);
@@ -202,12 +214,15 @@ extern void (*volatile exy_panic_snap_fn)(void);
 extern void (*volatile exy_remap_periph_fn)(void);
 static void emmc_snapshot(void);
 static void exy_panic_snapshot(void);
+void exy_panic_entry(uint32_t a0, uint32_t lr, uint32_t kind);
 static void log_init(void)
 {
     if (!emmc_putc)
         emmc_putc = (void (*)(char))((uintptr_t)exy_putc | 1u);
     if (!exy_panic_snap_fn)
         exy_panic_snap_fn = exy_panic_snapshot;
+    if (!exy_panic_entry_fn)
+        exy_panic_entry_fn = exy_panic_entry;
     if (exy_remap_periph_fn)
         exy_remap_periph_fn();
     sh_map_high();
@@ -828,6 +843,18 @@ static void exy_panic_snapshot(void)
     panic_snap_sent = 1;
     emmc_snapshot();
 }
+void exy_panic_entry(uint32_t a0, uint32_t lr, uint32_t kind)
+{
+    volatile uint32_t *meta = (volatile uint32_t *)(uintptr_t)FIQ_RING_META;
+    if (meta[0] == FIQ_RING_MAGIC) {
+        meta[16]++;
+        meta[17] = a0;
+        meta[18] = lr;
+        meta[19] = kind;
+        __asm__ volatile("dsb" ::: "memory");
+    }
+    exy_panic_snapshot();
+}
 static void emmc_snapshot(void)
 {
     if (!card_ready || emmc_io_busy || !exy_var_lba)
@@ -872,16 +899,6 @@ static void emmc_snapshot(void)
  * Written from the 250 ms debug FIQ while it has a private 2 KiB stack, so it
  * cannot rely on any userspace/XNU timer work still running.
  */
-#define FIQ_RING_BASE      0x9ff40000u
-#define FIQ_RING_META      0x9ff41000u
-#define FIQ_WIN_BASE       0x9ff50000u
-#define FIQ_RING_MAGIC     0x4a334652u
-#define FIQ_RING_SLOTS     64u
-#define FIQ_WIN_SLOTS      160u
-#define FIQ_RING_WORDS     16u
-#define FIQ_WIN_START      (85u * 32768u)
-#define FIQ_WIN_END        (125u * 32768u)
-
 static inline uint32_t fiq_rd_cpsr(void)
 {
     uint32_t v;
@@ -922,7 +939,7 @@ static void fiq_record_sample(void)
     uint32_t pc = lr - ((spsr & 0x20u) ? 2u : 4u);
     uint32_t thread = fiq_rd_thread();
     uint32_t cpu_data = 0;
-    if (thread >= 0x80000000u && thread < 0x88000000u)
+    if (thread >= 0x80000000u && thread < 0xffff0000u)
         cpu_data = *(volatile uint32_t *)(uintptr_t)(thread + 0x5acu);
     volatile uint32_t *sc = (volatile uint32_t *)(uintptr_t)0x40230000u;
 
@@ -984,6 +1001,27 @@ static void fiq_maybe_persist(void)
     if (meta[0] != FIQ_RING_MAGIC)
         return;
     uint32_t now = ticks_now();
+    volatile uint32_t *sc = (volatile uint32_t *)(uintptr_t)0x40230000u;
+    uint32_t sc_now = sc[3];
+    uint32_t busy_flags = (emmc_in_strategy ? 1u : 0u) |
+                          (emmc_io_busy ? 2u : 0u);
+    int stuck = 0;
+    if (!busy_flags) {
+        if (meta[20]) {
+            uint32_t dur = (uint32_t)(sc_now - meta[20]);
+            if (dur > meta[23])
+                meta[23] = dur;
+            meta[20] = 0;
+        }
+    } else {
+        if (!meta[20])
+            meta[20] = sc_now;
+        uint32_t dur = (uint32_t)(sc_now - meta[20]);
+        if (dur > meta[23])
+            meta[23] = dur;
+        if (dur >= 5000u)
+            stuck = 1;
+    }
     int do_common = (meta[5] == 0u) ||
                     ((uint32_t)(now - meta[5]) >= 32768u);
     int in_win = now >= FIQ_WIN_START && now < FIQ_WIN_END;
@@ -997,9 +1035,22 @@ static void fiq_maybe_persist(void)
     }
     if (!do_common && !do_win)
         return;
-    if (!card_ready || !exy_var_lba || emmc_in_strategy || emmc_io_busy) {
+    if (!card_ready || !exy_var_lba || (busy_flags && !stuck)) {
         meta[6]++;
         return;
+    }
+    int forced = (busy_flags && stuck);
+    uint32_t was_io_busy = emmc_io_busy;
+    if (forced && emmc_io_busy) {
+        /* A strategy/transfer has been continuously busy for >5 s.  Abort
+         * the stuck low-level transfer so we can persist diagnostics; a
+         * normal HFS transfer completes well under this timeout. */
+        sdhost_reset(0x02u | 0x04u);
+        sdhost_disable_all_int();
+    }
+    if (forced) {
+        meta[21]++;
+        meta[22] = busy_flags;
     }
     emmc_io_busy = 1;
     uint32_t base = exy_var_lba + exy_var_sectors + 2048u;
@@ -1033,9 +1084,8 @@ static void fiq_maybe_persist(void)
     meta[4] = (meta[8] || meta[9] || meta[13]) ? 1u : 0u;
     if (!meta[4])
         meta[7] = now;
-    emmc_io_busy = 0;
+    emmc_io_busy = was_io_busy;
 }
-
 
 /* ---- md1 block device ---- */
 static void md1_add(void)

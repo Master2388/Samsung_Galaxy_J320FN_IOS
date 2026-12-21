@@ -107,4 +107,12 @@ void exy_diag_fill_drv(void)
     exy_diag_buf[115] = meta[14];
     exy_diag_buf[116] = meta[15];
     exy_diag_buf[117] = (uint32_t)sh_base;
+    exy_diag_buf[118] = meta[16]; /* panic count */
+    exy_diag_buf[119] = meta[17]; /* panic arg0 */
+    exy_diag_buf[120] = meta[18]; /* panic caller LR */
+    exy_diag_buf[121] = meta[19]; /* panic entry kind */
+    exy_diag_buf[122] = meta[20]; /* busy_since SYSCNT ms */
+    exy_diag_buf[123] = meta[21]; /* forced busy-stuck persists */
+    exy_diag_buf[124] = meta[22]; /* forced busy flags */
+    exy_diag_buf[125] = meta[23]; /* max busy ms observed */
 }

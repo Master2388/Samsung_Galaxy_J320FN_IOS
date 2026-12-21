@@ -33,15 +33,37 @@ exy_cons_putc:                          @ replaces pe_serial serial_putc(unit, l
         .thumb
         .balign 2
         .thumb_func
-        .global exy_call_panic
-exy_call_panic:                         @ replaces BL to _panic at 0x800cca2c
+        .global exy_panic_entry_a
+exy_panic_entry_a:                      @ replaces _panic entry 0x80020ec0 (sub sp,#12; push {r4-r7,lr})
         push    {r0-r3, r12, lr}
-        ldr     r12, =exy_panic_snap_fn
+        ldr     r0, [sp, #0]
+        ldr     r1, [sp, #20]
+        movs    r2, #1
+        ldr     r12, =exy_panic_entry_fn
         ldr     r12, [r12]
         cmp     r12, #0
         beq     1f
         blx     r12
 1:      pop     {r0-r3, r12, lr}
-        ldr     r12, =0x80020f6d         @ original target (Thumb _panic body)
-        bx      r12
+        sub     sp, #12
+        push    {r4-r7, lr}
+        b.w     0x80020ec4
+
+        .balign 2
+        .thumb_func
+        .global exy_panic_entry_b
+exy_panic_entry_b:                      @ replaces panic variant entry 0x80020f6c (sub sp,#4; push {r4-r7,lr})
+        push    {r0-r3, r12, lr}
+        ldr     r0, [sp, #0]
+        ldr     r1, [sp, #20]
+        movs    r2, #2
+        ldr     r12, =exy_panic_entry_fn
+        ldr     r12, [r12]
+        cmp     r12, #0
+        beq     1f
+        blx     r12
+1:      pop     {r0-r3, r12, lr}
+        sub     sp, #4
+        push    {r4-r7, lr}
+        b.w     0x80020f70
         .ltorg

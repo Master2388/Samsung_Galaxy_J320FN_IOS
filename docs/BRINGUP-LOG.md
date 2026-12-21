@@ -2146,3 +2146,28 @@ display/UI shim. Expected local file:
   state in a persistable path), and hook `_panic`/other halt paths, to
   distinguish an interrupt-masked kernel hang/panic from a stuck eMMC
   strategy path.
+
+* Run 113 prep: closes the two Run 112 ambiguities and returns to the
+  normal minimal rootfs.  Rootfs is the Run 110 baseline restored
+  (lockdownd + securityd enabled, only the 10 s `/bin/ps` diagnostic;
+  backup `out/rootfs-j3-run113.hfsx`, diff vs Run 112 = 64 4 KiB blocks /
+  6 runs; kernel unchanged).  Kernel (`out/xnu-boot.img` sha256
+  `eb69f81f446350d32cfa0e643936f7b0e5b39d17cf072c6696913ea322bf3998`,
+  exact Run106 layout top=0x81278000/rootdisk=0x81275000) adds:
+  - direct entry hooks on both panic handlers: `_panic` at 0x80020ec0 and
+    the unnamed panic variant at 0x80020f6c (Thumb B.W to core stubs
+    `exy_panic_entry_a/b`, which preserve/replay the displaced prologue
+    instructions).  The old single call-site hook at 0x800cca2c is removed
+    so all callers pass through the entry hooks.  The handlers record
+    panic count/arg0/caller-LR/kind in persistent metadata words 16..19
+    and take the raw-eMMC snapshot before panic output.
+  - eMMC busy-stuck detection in the 250 ms FIQ: tracks SYSCNT-based busy
+    duration for `emmc_in_strategy`/`emmc_io_busy` (max duration in
+    header word125); if busy persists >5 s, the FIQ resets the stuck
+    SDHOST transfer if needed and forces a persist (count/kind in words
+    123/124).  This distinguishes a CPU/FIQ halt or masked interrupt hang
+    from a stop inside eMMC strategy where the old busy guard silently
+    skipped persistence.
+  - diag header words 118..125 now expose panic and busy-stuck state;
+    `cpu_data` sampling range fixed to accept XNU 0xc0xxxxxx thread/cpu_data
+    addresses.  TWRP diag pull remains 5 blocks (20 KiB).

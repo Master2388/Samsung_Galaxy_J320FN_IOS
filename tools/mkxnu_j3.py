@@ -115,11 +115,13 @@ HOOKS = {
     0x80fa1d90: (bytes.fromhex("f0b503af2de9000d"), "exy_aks_device_lock"),
 }
 
-# Run 66 direct panic hook: the unaligned-kernel-data-access panic call
-# site in fleh_synchronous is redirected through a tiny core-shim wrapper
-# that takes the raw-eMMC diagnostic snapshot before entering panic.
-CALL_HOOKS = {
-    0x800cca2c: (bytes.fromhex("54f79efa"), "exy_call_panic"),
+# Run 113: panic entry hooks.  The old Run 66 call-site hook only caught
+# one unaligned-kernel-data-access panic.  Hook both panic entry points so
+# every panic path takes a raw-eMMC diagnostic snapshot before printing.
+CALL_HOOKS = {}
+ENTRY_HOOKS = {
+    0x80020ec0: (bytes.fromhex("83b0f0b5"), "exy_panic_entry_a", 0x80020ec4),
+    0x80020f6c: (bytes.fromhex("81b0f0b5"), "exy_panic_entry_b", 0x80020f70),
 }
 
 VTABLE_HOOKS = {
@@ -219,6 +221,18 @@ def thumb_bl(site, target):
     i1, i2 = (off >> 23) & 1, (off >> 22) & 1
     j1, j2 = (~i1 ^ s) & 1, (~i2 ^ s) & 1
     return 0xF000 | (s << 10) | ((off >> 12) & 0x3FF), 0xD000 | (j1 << 13) | (j2 << 11) | ((off >> 1) & 0x7FF)
+
+
+def thumb_b_w(site, target):
+    """Encode Thumb-2 unconditional B.W (T4, no link, preserves LR)."""
+    off = (target & ~1) - (site + 4)
+    assert off % 2 == 0 and -(1 << 24) <= off < (1 << 24), \
+        f"thumb_b_w out of range: {site:#x}->{target:#x} ({off:#x})"
+    s = (off >> 24) & 1
+    i1, i2 = (off >> 23) & 1, (off >> 22) & 1
+    j1, j2 = (~i1 ^ s) & 1, (~i2 ^ s) & 1
+    return (0xF000 | (s << 10) | ((off >> 12) & 0x3FF),
+            0x9000 | (j1 << 13) | (j2 << 11) | ((off >> 1) & 0x7FF))
 
 
 def thumb_bl_target(site, h1, h2):
@@ -706,6 +720,12 @@ def build(cmdline, emmc_root=False, emmc_var=False, trust_cache=()):
         o = site - start
         assert img[o:o + len(orig)] == orig, f"CALL_HOOK {site:#x} ({sym}) mismatch: {img[o:o+4].hex()}"
         img[o:o + len(orig)] = struct.pack("<HH", *thumb_bl(site, syms[sym]))
+    for site, (orig, sym, resume) in ENTRY_HOOKS.items():
+        o = site - start
+        assert img[o:o + len(orig)] == orig, f"ENTRY_HOOK {site:#x} ({sym}) mismatch: {img[o:o+4].hex()}"
+        img[o:o + len(orig)] = struct.pack("<HH", *thumb_b_w(site, syms[sym]))
+        # Return target is encoded in the stub; check it matches the build.
+        assert syms[sym] & 1 == 1, f"{sym} must be Thumb"
     for va, (orig, sym) in VTABLE_HOOKS.items():
         o = va - start
         assert struct.unpack_from("<I", img, o)[0] == orig, f"VT {va:#x} ({sym}) mismatch"

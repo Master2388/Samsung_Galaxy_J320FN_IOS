@@ -480,7 +480,7 @@ uintptr_t exy_timer_init(uintptr_t aic_unused)
     wdt_feed();
     {
         volatile uint32_t *meta = (volatile uint32_t *)(uintptr_t)FIQ_RING_META;
-        for (uint32_t i = 0; i < 16u; i++)
+        for (uint32_t i = 0; i < 32u; i++)
             meta[i] = 0;
         meta[0] = FIQ_RING_MAGIC;
         volatile uint32_t *ring = (volatile uint32_t *)(uintptr_t)FIQ_RING_BASE;
