@@ -44,12 +44,20 @@ static const char md_node_fmt[] = "md%d";
 #define shim_lck_mtx_unlock ((void (*)(void *))0x800c2b79)
 
 extern volatile uint32_t exy_fiq_sample[8];
+extern volatile uint32_t exy_fiq_dbg[24];
 extern volatile uint32_t exy_fiq_id;
 extern volatile uint32_t exy_dbg_watch;
+extern volatile uint32_t exy_display_active;
+extern volatile uint32_t exy_diag_fast;
+extern uintptr_t gicd, gicc;
 static void (*volatile emmc_putc)(char);
 static void puts_(const char *s);
 static void puthex_(uint32_t v);
 static void putdec_(uint32_t v);
+static void fiq_count_other(uint32_t id);
+static void fiq_record_sample(void);
+static void fiq_maybe_persist(void);
+static void sh_map_high(void);
 
 
 /* Draw a fixed non-scrolling status strip (y=1250..1265, between the
@@ -109,26 +117,38 @@ void exy_debug_poll(void)
 {
     if (!exy_dbg_watch)
         return;
+    /* Count XNU's own timer0 FIQ (ID60) as well as the debug SYSCNT FIQ
+     * (ID63); this tells us whether timer IRQ activity continues after a
+     * userspace stall. */
+    if (exy_fiq_id != 63u) {
+        fiq_count_other(exy_fiq_id);
+        return;
+    }
     /* Use the independent AP system timer (SYSCNT, 1 kHz, GIC ID 63)
      * so debug sampling never disturbs XNU's GPTIMER0 timer0 decrementer. */
-    if (exy_fiq_id != 63u)
-        return;
     volatile uint32_t *sc = (volatile uint32_t *)0x40230000u;
     sc[0] = sc[3] + 250u;   /* SYSCNT_ALARM = SHADOW_CNT + 250 ms */
     sc[2] = 1u;             /* SYSCNT_CTL enable */
 
-    char b[40];
-    uint32_t p = 0;
-    b[p++] = 'P'; b[p++] = '=';
-    status_hex(b, &p, exy_fiq_sample[0], 8);
-    b[p++] = ' '; b[p++] = 'n'; b[p++] = '=';
-    status_dec(b, &p, exy_fiq_sample[1]);
-    b[p++] = ' '; b[p++] = 'i'; b[p++] = '=';
-    status_dec(b, &p, exy_fiq_id);
-    b[p++] = ' '; b[p++] = 'c'; b[p++] = '=';
-    status_hex(b, &p, exy_fiq_sample[3], 8);
-    b[p] = 0;
-    fb_status(b);
+    /* Run 112: record PC/CPSR/thread/interrupt state and periodically
+     * persist it to raw eMMC from the 250 ms debug FIQ itself. */
+    fiq_record_sample();
+    fiq_maybe_persist();
+
+    if (!exy_display_active) {
+        char b[40];
+        uint32_t p = 0;
+        b[p++] = 'P'; b[p++] = '=';
+        status_hex(b, &p, exy_fiq_sample[0], 8);
+        b[p++] = ' '; b[p++] = 'n'; b[p++] = '=';
+        status_dec(b, &p, exy_fiq_sample[1]);
+        b[p++] = ' '; b[p++] = 'i'; b[p++] = '=';
+        status_dec(b, &p, exy_fiq_id);
+        b[p++] = ' '; b[p++] = 'c'; b[p++] = '=';
+        status_hex(b, &p, exy_fiq_sample[3], 8);
+        b[p] = 0;
+        fb_status(b);
+    }
 }
 
 extern void exy_mark_char(char c);
@@ -176,7 +196,7 @@ static void delay_ms(uint32_t ms) { delay_ticks(ms * 33u + 1u); }
 /* Console logging via the core shim's exy_putc; go through a function
  * pointer because .drv and the core shim are >16 MiB apart. */
 extern void exy_putc(char c);
-extern uint32_t exy_diag_buf[64];
+extern uint32_t exy_diag_buf[128];
 extern void (*volatile exy_diag_fill_fn)(void);
 extern void (*volatile exy_panic_snap_fn)(void);
 extern void (*volatile exy_remap_periph_fn)(void);
@@ -190,6 +210,7 @@ static void log_init(void)
         exy_panic_snap_fn = exy_panic_snapshot;
     if (exy_remap_periph_fn)
         exy_remap_periph_fn();
+    sh_map_high();
 }
 static void puts_(const char *s)
 {
@@ -267,6 +288,16 @@ static void copy_out(void *dst, const void *src, uint32_t n)
 /* ---- SPRD sdhost-3.0 registers (same as src/drivers/emmc.c) ---- */
 #define EMMC_BASE          0x20600000u
 #define EMMC_DMA_PA        0x9fe00000u
+typedef uintptr_t (*j3_ml_io_map_t)(uintptr_t, uint32_t);
+uintptr_t sh_base = EMMC_BASE;
+static void sh_map_high(void)
+{
+    if (sh_base == EMMC_BASE) {
+        uintptr_t v = ((j3_ml_io_map_t)0x800c0bf5)(EMMC_BASE, 0x1000u);
+        if (v)
+            sh_base = v;
+    }
+}
 #define EMMC_BASE_CLK      384000000u
 #define EMMC_INIT_CLK      400000u
 #define EMMC_FAST_CLK      24000000u
@@ -320,12 +351,12 @@ static void copy_out(void *dst, const void *src, uint32_t n)
 #define EMMC_DLY_RPOS  0x08u
 #define EMMC_DLY_RNEG  0x08u
 
-static inline uint32_t sh_rd32(uint32_t off) { return rd32(EMMC_BASE + off); }
-static inline void sh_wr32(uint32_t off, uint32_t v) { wr32(EMMC_BASE + off, v); }
-static inline uint16_t sh_rd16(uint32_t off) { return *(volatile uint16_t *)(EMMC_BASE + off); }
-static inline void sh_wr16(uint32_t off, uint16_t v) { *(volatile uint16_t *)(EMMC_BASE + off) = v; }
-static inline uint8_t sh_rd8(uint32_t off) { return *(volatile uint8_t *)(EMMC_BASE + off); }
-static inline void sh_wr8(uint32_t off, uint8_t v) { *(volatile uint8_t *)(EMMC_BASE + off) = v; }
+static inline uint32_t sh_rd32(uint32_t off) { return rd32(sh_base + off); }
+static inline void sh_wr32(uint32_t off, uint32_t v) { wr32(sh_base + off, v); }
+static inline uint16_t sh_rd16(uint32_t off) { return *(volatile uint16_t *)(sh_base + off); }
+static inline void sh_wr16(uint32_t off, uint16_t v) { *(volatile uint16_t *)(sh_base + off) = v; }
+static inline uint8_t sh_rd8(uint32_t off) { return *(volatile uint8_t *)(sh_base + off); }
+static inline void sh_wr8(uint32_t off, uint8_t v) { *(volatile uint8_t *)(sh_base + off) = v; }
 
 static uint8_t data_timeout_val;
 static uint32_t card_rca;
@@ -807,10 +838,8 @@ static void emmc_snapshot(void)
     if (exy_diag_fill_fn)
         exy_diag_fill_fn();
     uint8_t *scratch = (uint8_t *)EMMC_DBG_SCRATCH;
-    for (uint32_t i = 0; i < 256u; i++)
+    for (uint32_t i = 0; i < 512u; i++)
         scratch[i] = ((const uint8_t *)exy_diag_buf)[i];
-    for (uint32_t i = 256u; i < 512u; i++)
-        scratch[i] = 0;
     uint32_t ring_size = 0x20000u;
     uint32_t total = wpos;
     if (total > ring_size)
@@ -835,6 +864,175 @@ static void emmc_snapshot(void)
         p += cn * 512u;
         count -= cn;
     }
+    emmc_io_busy = 0;
+}
+
+
+/* ---- Run 112 FIQ/timer sampling and FIQ-driven persistent checkpoints ----
+ * Written from the 250 ms debug FIQ while it has a private 2 KiB stack, so it
+ * cannot rely on any userspace/XNU timer work still running.
+ */
+#define FIQ_RING_BASE      0x9ff40000u
+#define FIQ_RING_META      0x9ff41000u
+#define FIQ_WIN_BASE       0x9ff50000u
+#define FIQ_RING_MAGIC     0x4a334652u
+#define FIQ_RING_SLOTS     64u
+#define FIQ_WIN_SLOTS      160u
+#define FIQ_RING_WORDS     16u
+#define FIQ_WIN_START      (85u * 32768u)
+#define FIQ_WIN_END        (125u * 32768u)
+
+static inline uint32_t fiq_rd_cpsr(void)
+{
+    uint32_t v;
+    __asm__ volatile("mrs %0, cpsr" : "=r"(v));
+    return v;
+}
+static inline uint32_t fiq_rd_thread(void)
+{
+    uint32_t v;
+    __asm__ volatile("mrc p15, 0, %0, c13, c0, 4" : "=r"(v));
+    return v;
+}
+
+static void fiq_count_other(uint32_t id)
+{
+    volatile uint32_t *meta = (volatile uint32_t *)(uintptr_t)FIQ_RING_META;
+    if (meta[0] != FIQ_RING_MAGIC)
+        return;
+    if (id == 60u)
+        meta[10]++;
+    else
+        meta[11]++;
+}
+
+static void fiq_record_sample(void)
+{
+    volatile uint32_t *meta = (volatile uint32_t *)(uintptr_t)FIQ_RING_META;
+    if (meta[0] != FIQ_RING_MAGIC) {
+        for (uint32_t i = 0; i < 16u; i++)
+            meta[i] = 0;
+        meta[0] = FIQ_RING_MAGIC;
+    }
+    uint32_t total = meta[1];
+    uint32_t idx = total & (FIQ_RING_SLOTS - 1u);
+    uint32_t now = ticks_now();
+    uint32_t lr = exy_fiq_sample[0];
+    uint32_t spsr = exy_fiq_sample[3];
+    uint32_t pc = lr - ((spsr & 0x20u) ? 2u : 4u);
+    uint32_t thread = fiq_rd_thread();
+    uint32_t cpu_data = 0;
+    if (thread >= 0x80000000u && thread < 0x88000000u)
+        cpu_data = *(volatile uint32_t *)(uintptr_t)(thread + 0x5acu);
+    volatile uint32_t *sc = (volatile uint32_t *)(uintptr_t)0x40230000u;
+
+    volatile uint32_t *dst = (volatile uint32_t *)(uintptr_t)
+        (FIQ_RING_BASE + idx * (FIQ_RING_WORDS * 4u));
+    dst[0] = now;
+    dst[1] = pc;
+    dst[2] = spsr;
+    dst[3] = thread;
+    dst[4] = cpu_data;
+    dst[5] = exy_fiq_id;
+    dst[6] = lr;
+    dst[7] = exy_fiq_sample[1];
+    dst[8] = exy_fiq_dbg[0];
+    dst[9] = rd32(gicc + 0x018u);   /* GICC_HPPIR */
+    dst[10] = rd32(gicd + 0x104u);  /* GICD_ISENABLER1 */
+    dst[11] = rd32(gicd + 0x204u);  /* GICD_ISPENDR1 */
+    dst[12] = rd32(gpt0 + 0x08u);   /* TMR_CTL(0) */
+    dst[13] = rd32(gpt0 + 0x0cu);   /* TMR_INT(0) */
+    dst[14] = sc[3];                /* SYSCNT 1 kHz counter */
+    dst[15] = fiq_rd_cpsr();
+
+    if (now >= FIQ_WIN_START && now < FIQ_WIN_END) {
+        uint32_t slot = (now - FIQ_WIN_START) >> 13; /* 8192 ticks = 250 ms */
+        if (slot < FIQ_WIN_SLOTS) {
+            volatile uint32_t *wd = (volatile uint32_t *)(uintptr_t)
+                (FIQ_WIN_BASE + slot * (FIQ_RING_WORDS * 4u));
+            for (uint32_t i = 0; i < FIQ_RING_WORDS; i++)
+                wd[i] = dst[i];
+            meta[15] = 1u;  /* window dirty */
+        }
+    }
+    meta[2] = (total + 1u) & (FIQ_RING_SLOTS - 1u);
+    meta[1] = total + 1u;
+    __asm__ volatile("dsb" ::: "memory");
+}
+
+static uint32_t fiq_write_header_sector(uint32_t base)
+{
+    if (!exy_diag_fill_fn)
+        return 0xffffffffu;
+    exy_diag_fast = 1u;
+    exy_diag_fill_fn();
+    exy_diag_fast = 0u;
+    uint8_t *scratch = (uint8_t *)(uintptr_t)EMMC_DBG_SCRATCH;
+    for (uint32_t i = 0; i < 512u; i++)
+        scratch[i] = ((const uint8_t *)exy_diag_buf)[i];
+    __asm__ volatile("dsb sy" ::: "memory");
+    uint32_t st = 0;
+    int rc = sdhost_xfer(1, 24u, base, 1u, scratch, &st);
+    if (rc)
+        return st ? st : (0x80000000u | (uint32_t)(-rc));
+    return 0;
+}
+
+static void fiq_maybe_persist(void)
+{
+    volatile uint32_t *meta = (volatile uint32_t *)(uintptr_t)FIQ_RING_META;
+    if (meta[0] != FIQ_RING_MAGIC)
+        return;
+    uint32_t now = ticks_now();
+    int do_common = (meta[5] == 0u) ||
+                    ((uint32_t)(now - meta[5]) >= 32768u);
+    int in_win = now >= FIQ_WIN_START && now < FIQ_WIN_END;
+    int do_win = 0;
+    if (meta[15]) {
+        if (in_win && (meta[14] == 0u ||
+                       (uint32_t)(now - meta[14]) >= 163840u))
+            do_win = 1;
+        else if (now >= FIQ_WIN_END)
+            do_win = 1;
+    }
+    if (!do_common && !do_win)
+        return;
+    if (!card_ready || !exy_var_lba || emmc_in_strategy || emmc_io_busy) {
+        meta[6]++;
+        return;
+    }
+    emmc_io_busy = 1;
+    uint32_t base = exy_var_lba + exy_var_sectors + 2048u;
+    uint32_t st = 0;
+    if (do_win) {
+        meta[12]++;
+        int rc = sdhost_xfer(1, 25u, base + 16u,
+                             (FIQ_WIN_SLOTS * FIQ_RING_WORDS * 4u) / 512u,
+                             (void *)(uintptr_t)FIQ_WIN_BASE, &st);
+        if (rc)
+            meta[13] = st ? st : (0x80000000u | (uint32_t)(-rc));
+        else {
+            meta[13] = 0;
+            meta[14] = now;
+            meta[15] = 0;
+        }
+    }
+    if (do_common) {
+        meta[3]++;
+        meta[5] = now;
+        st = 0;
+        int rc = sdhost_xfer(1, 25u, base + 8u,
+                             (FIQ_RING_SLOTS * FIQ_RING_WORDS * 4u) / 512u,
+                             (void *)(uintptr_t)FIQ_RING_BASE, &st);
+        if (rc)
+            meta[9] = st ? st : (0x80000000u | (uint32_t)(-rc));
+        else
+            meta[9] = 0;
+    }
+    meta[8] = fiq_write_header_sector(base);
+    meta[4] = (meta[8] || meta[9] || meta[13]) ? 1u : 0u;
+    if (!meta[4])
+        meta[7] = now;
     emmc_io_busy = 0;
 }
 

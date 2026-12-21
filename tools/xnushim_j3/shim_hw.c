@@ -73,6 +73,19 @@ void j3_ramlog_putc(char c)
 #define SYSCNT_PA     0x40230000u
 #define DEBUG_IRQ_ID  63u   /* AP system timer SPI 31 (DTS <0 31 0>) */
 
+/* Run 112 kernel/FIQ diagnostics in the unused part of the mapped 0x9ff00000
+ * persistent-RAM window.  64-entry recent ring (16 s at 250 ms), metadata
+ * block and a 160-slot fixed window covering 85..125 s (40 s at 250 ms). */
+#define FIQ_RING_BASE      0x9ff40000u
+#define FIQ_RING_META      0x9ff41000u
+#define FIQ_WIN_BASE       0x9ff50000u
+#define FIQ_RING_MAGIC     0x4a334652u  /* "J3FR" */
+#define FIQ_RING_SLOTS     64u
+#define FIQ_WIN_SLOTS      160u
+#define FIQ_RING_WORDS     16u
+#define FIQ_WIN_START      (85u * 32768u)
+#define FIQ_WIN_END        (125u * 32768u)
+
 #define GICD_CTLR       0x000u
 #define GICD_TYPER      0x004u
 #define GICD_IGROUPR    0x080u
@@ -144,46 +157,16 @@ uint64_t exy_deadline[4] __attribute__((aligned(8)));
 uint32_t exy_dbg[16];
 void *exy_tc_head;
 extern void fb_debug_state(uint32_t *out);
+extern void exy_diag_fill_drv(void);
 extern volatile uint32_t exy_fiq_sample[8];
 extern volatile uint32_t exy_fiq_dbg[24];
 typedef void (*exy_dump_fn_t)(uint32_t *diag, const void *ring, uint32_t ring_len);
 volatile exy_dump_fn_t exy_emmc_dump_fn;
 void (*volatile exy_diag_fill_fn)(void);
+void (*volatile exy_fb_debug_fn)(uint32_t *);
 static inline uint32_t timer_now(void);
-static uint32_t exy_diag_seq;
 static uint32_t last_feed;
-static volatile uint32_t wdt_feeds;
-uint32_t exy_diag_buf[64] __attribute__((aligned(32)));
-
-void exy_diag_fill(void)
-{
-    for (uint32_t i = 0; i < 64u; i++)
-        exy_diag_buf[i] = 0;
-    exy_diag_buf[0] = 0x4a334447u; /* J3DG */
-    exy_diag_buf[1] = ++exy_diag_seq;
-    exy_diag_buf[2] = timer_now();
-    for (uint32_t i = 0; i < 8u; i++)
-        exy_diag_buf[3u + i] = exy_fiq_sample[i];
-    fb_debug_state(&exy_diag_buf[11]);
-    exy_diag_buf[27] = rl_hdr->write_pos;
-    exy_diag_buf[28] = rl_hdr->restarts;
-    exy_diag_buf[29] = rl_hdr->last_exc;
-    exy_diag_buf[30] = exy_fb_ready;
-    exy_diag_buf[31] = exy_dbg_watch;
-    exy_diag_buf[32] = exy_dbg[15];
-    for (uint32_t i = 0; i < 24u; i++)
-        exy_diag_buf[33u + i] = exy_fiq_dbg[i];
-    exy_diag_buf[46] = (uint32_t)gicd;
-    exy_diag_buf[47] = (uint32_t)gicc;
-    exy_diag_buf[48] = (uint32_t)gpt0;
-    exy_diag_buf[49] = wdt_feeds;
-    {
-        uint32_t cpsr;
-        __asm__ volatile("mrs %0, cpsr" : "=r"(cpsr));
-        exy_diag_buf[63] = cpsr;
-    }
-}
-
+volatile uint32_t wdt_feeds;
 static inline uint32_t rd(uintptr_t a) { return *(volatile uint32_t *)a; }
 static inline void wr(uintptr_t a, uint32_t v) { *(volatile uint32_t *)a = v; }
 static inline void wr8(uintptr_t a, uint8_t v) { *(volatile uint8_t *)a = v; }
@@ -491,9 +474,22 @@ uintptr_t exy_timer_init(uintptr_t aic_unused)
     }
 
     last_feed = timer_now();
-    exy_diag_fill_fn = exy_diag_fill;
+    exy_diag_fill_fn = exy_diag_fill_drv;
+    exy_fb_debug_fn = fb_debug_state;
     exy_remap_periph_fn = exy_remap_periph;
     wdt_feed();
+    {
+        volatile uint32_t *meta = (volatile uint32_t *)(uintptr_t)FIQ_RING_META;
+        for (uint32_t i = 0; i < 16u; i++)
+            meta[i] = 0;
+        meta[0] = FIQ_RING_MAGIC;
+        volatile uint32_t *ring = (volatile uint32_t *)(uintptr_t)FIQ_RING_BASE;
+        for (uint32_t i = 0; i < FIQ_RING_SLOTS * FIQ_RING_WORDS; i++)
+            ring[i] = 0;
+        volatile uint32_t *win = (volatile uint32_t *)(uintptr_t)FIQ_WIN_BASE;
+        for (uint32_t i = 0; i < FIQ_WIN_SLOTS * FIQ_RING_WORDS; i++)
+            win[i] = 0;
+    }
     return gpt0;
 }
 

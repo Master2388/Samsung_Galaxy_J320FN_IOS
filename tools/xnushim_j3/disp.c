@@ -282,9 +282,9 @@ void exy_clcd_swap_begin(uint8_t *self)
     uint32_t nz = surf0 ? blit_surface(surf0) : 0;
 
     if (!disp_swaps) {
-        /* Stop the FIQ status strip and timer heartbeat from drawing over
-         * the UI; keep the text console for kernel panic diagnostics. */
-        exy_dbg_watch = 0;
+        /* Keep the FIQ sampler alive: Run 112 needs FIQ/timer state after
+         * the UI starts.  exy_debug_poll suppresses the status strip while
+         * exy_display_active is set, so the UI framebuffer is not overdrawn. */
         exy_display_active = 1;
     }
     disp_swaps++;

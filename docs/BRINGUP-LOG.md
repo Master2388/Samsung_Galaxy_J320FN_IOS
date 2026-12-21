@@ -2073,3 +2073,35 @@ display/UI shim. Expected local file:
   Rootfs backup `out/rootfs-j3-run110.hfsx` (also saved Run 111 as
   `out/rootfs-j3-run111.hfsx`), diff 64 4 KiB blocks / 6 runs; kernel exact
   Run 106 `e6da1884...`; userdata unchanged.
+
+* Run 112 prep: combines the user-requested lockdownd A/B test with kernel
+  FIQ/timer hang diagnostics.  Rootfs = Run 110 baseline (securityd and
+  minimal 10 s ps enabled) with `com.apple.mobile.lockdown` disabled
+  (backup `out/rootfs-j3-run112.hfsx`; diff vs Run 111 = 33 4 KiB blocks / 12 runs).  Kernel
+  changes (new `out/xnu-boot.img` sha256
+  `1380c20f59e14e8ab7650c8e43fd40f4e670b865a4311707dd0ab4add895ad99`)
+  keep the exact Run 106 layout (top 0x81278000, rootdisk 0x81275000) and
+  all critical `is_scan_read`/GIC/SYSCNT code untouched, and add:
+  - `emmc.c` debug FIQ (ID63, 250 ms) records a 16-word sample (GPTIMER1
+    ticks, exact interrupted PC from LR/SPSR T bit, interrupted CPSR/SPSR,
+    current thread from TPIDRPRW, cpu_data, IRQ id, FIQ counters,
+    GICC_HPPIR, GICD_ISENABLER1/ISPENDR1, GPTIMER0 CTL/INT, SYSCNT count,
+    handler CPSR) into a 64-entry recent ring (16 s) and into a 160-slot
+    fixed window covering 85..125 s (40 s at 250 ms).
+  - The same debug FIQ persists from IRQ-disabled FIQ context to raw
+    userdata at +1 GiB+1 MiB: [0..4K] extended 512-byte header + console
+    ring, [4K..8K] recent ring, [8K..18K] 85..125 s window.  Header/latest
+    ring are written every 1 s, window every 5 s and once after 125 s, so
+    post-stall timer/FIQ/watchdog activity is recorded even if XNU and all
+    userspace threads stop.  SDHOST registers are accessed through a
+    TTBR1 high mapping (ml_io_map of 0x20600000) to stay safe during
+    user-protected copyin; writes are skipped whenever HFS/eMMC strategy
+    I/O is active.  `exy_debug_poll` also counts XNU timer0 FIQ (ID60).
+  - `disp.c` no longer clears `exy_dbg_watch` on the first UI swap; the
+    debug FIQ stays alive after the Apple logo while the status strip is
+    suppressed by `exy_display_active` so the UI is not overdrawn.
+  - Extended diagnostic fill moved from core shim_hw.c to `.drv` `diag.c`
+    to keep core shim within its padding budget; header words 64..117
+    expose the new state (magic J3D2), and strategy snapshots now copy the
+    full 512-byte header.  TWRP diag pull must read 5 blocks (20 KiB)
+    instead of 1 to include the rings.
