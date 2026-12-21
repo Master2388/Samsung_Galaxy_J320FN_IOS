@@ -92,11 +92,9 @@ KPATCH = {
     # regions so IOSurfaceCreate falls back to system RAM.
     0x80616806: (bytes.fromhex("d0b1"), bytes.fromhex("1ae0")),
     0x80616850: (bytes.fromhex("e0b1"), bytes.fromhex("1ce0")),
-    # Run 124: idle WFI helper (called only from XNU idle loop at
-    # 0x800bd420) -> cpsie if; bx lr, avoiding WFI/halt and ensuring
-    # IRQ/FIQ are enabled when idle returns to its polling loop.
-    0x800c835c: (bytes.fromhex("2010a0e34b2ea0e3"),
-                 bytes.fromhex("c00008f11eff2fe1")),
+    # Run 125: replace only the idle-loop WFI instruction with a NOP
+    # (keep the surrounding helper/delay/ACTLR sequence intact).
+    0x800c838c: (bytes.fromhex("03f020e3"), bytes.fromhex("00f020e3")),
 }
 
 HOOKS = {

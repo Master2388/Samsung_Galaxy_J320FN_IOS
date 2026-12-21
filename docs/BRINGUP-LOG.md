@@ -2569,3 +2569,30 @@ display/UI shim. Expected local file:
   `70424637105d684f29b2e7d3a4a9eeb767f7c912915808cfb9a10206b6a718ad`).
   If the system now survives past ~113 s / progresses, the idle WFI/wakeup
   path is the root cause; if it still stops, idle/WFI is exonerated too.
+
+* Run 124 result (var124 + diag124): patching the WFI helper entry to
+  `cpsie if; bx lr` changed the stop into a **captured panic** and repeated
+  reboot loop (var124 appended 25 ps snapshots / 5 lockdownd boot starts,
+  each reaching the same userspace stage and stopping at ~111.9 s).
+  diag124 has panic_count=1, panic_kind=2 (the second panic entry
+  0x80020f6c), caller LR=0x800ccb73 inside the exception-state panic
+  builder at 0x800ccac0 (it loads saved registers and calls 0x80020f6c),
+  with format string near 0x803c2c89 **"sleh_abort at interrupt context"**;
+  latest FIQ sample at t=111.855 s was PC=0x800c5e3c inside
+  `exy_set_decrementer` (shim timer hook), thread c04c88b0, SPSR=0x33;
+  console also reached `FDISP swap=1/2 rows=1280`.  Thus a fatal abort in
+  interrupt context was captured, but the new panic is likely an artifact
+  of the overly invasive helper-entry patch (it enabled interrupts and
+  skipped the WFI helper's delay/state sequence inside the idle critical
+  section), not yet proof of the original stop cause.
+* Run 125 prep: minimally neutralise only the WFI instruction itself,
+  preserving the idle helper's delay loop and ACTLR/cache sequence.
+  Rootfs unchanged; kernel only (`out/xnu-boot.img` sha256
+  `5e4669d5de726450b132268bc2121c4c99483666a0a4cb51046eb46bd7333bf0`):
+  replace the 4-byte ARM `wfi` at 0x800c838c (`03f020e3`) with NOP
+  (`00f020e3`); remove the Run124 helper-entry cpsie/bx patch.  Panic
+  entry/force snapshot, sleep/debugger hooks, and RAM FIQ recording remain.
+  If the system now survives past ~113 s, WFI/halt is confirmed as the
+  stop mechanism; if the same `sleh_abort at interrupt context` panic still
+  appears, the panic is independent of the cpsie helper rewrite and the
+  saved-state handler path needs decoding next.
