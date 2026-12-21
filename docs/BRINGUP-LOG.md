@@ -1934,3 +1934,29 @@ display/UI shim. Expected local file:
   `/bin/ps` every 1 s, and adds `/var/mobile/Library/Logs/j3lsd.log` as
   lsd's StandardOut/ErrorPath.  Rootfs backup `out/rootfs-j3-run104.hfsx`,
   diff 71 4 KiB blocks / 9 runs; kernel and userdata unchanged.
+
+* Run 105 result (var105 + diag105): still Apple logo.  All userspace
+  processes remained alive (`installd`, `lsd`, `powerd`, `assertiond`,
+  `backboardd`, `SpringBoard`, `securityd`, `lockdownd`, etc.); lsd stdout
+  log stayed empty but taskinfo showed all lsd threads waiting (not busy).
+  The new launchd spindumps (`launchd_1`..`launchd_1.8`) captured the
+  pre-stop state.  `launchd_1.8` at 02:48:37 shows SpringBoard main thread
+  blocked in `FrontBoard + 129435 -> BackBoardServices (BKSSystemApplication/
+  client) -> BaseBoard -> mach_msg`, i.e., waiting synchronously for
+  backboardd's system-application reply (`checkIn`/`shouldWaitForDataMigration`
+  path), not for lockdownd/lsd directly.  lsd main was in MobileCoreServices/
+  CoreFoundation waiting on XPC; all lsd threads waiting.  Launchd itself
+  was healthy at 02:48:37 except a DispatchQueue 18 worker inside
+  `posix_spawnp` in the kernel (spawning the next job); logs stopped at
+  ~02:48:39, right after launchd's spawn activity.  Backboardd log still
+  ended at ProgressUI Apple-logo lines; SpringBoard.log gained no new lines.
+  Suspicion: high-rate diagnostic spawning/I/O (ps 1 s + three taskinfo 2 s +
+  spindump 2 s) may be starving backboardd or triggering the launchd
+  posix_spawn stop on the single CPU.  Run 106 cuts diagnostics ~4x and
+  focuses them on the actual wait chain: `spindump SpringBoard 1 1000
+  -wait -onlyTarget -proc backboardd -proc launchd` every 5 s, `taskinfo
+  backboardd` every 5 s (`/var/log/j3task_bb.log`), `taskinfo SpringBoard`
+  every 5 s, `/bin/ps` every 3 s, and disables the fifth
+  (`com.apple.ReportCrash.Jetsam`) diagnostic job.  Rootfs backup
+  `out/rootfs-j3-run105.hfsx`, diff 75 4 KiB blocks / 9 runs; kernel and
+  userdata unchanged.
