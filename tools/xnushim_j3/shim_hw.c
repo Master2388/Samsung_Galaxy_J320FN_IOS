@@ -495,6 +495,10 @@ uintptr_t exy_timer_init(uintptr_t aic_unused)
         volatile uint32_t *sha = (volatile uint32_t *)(uintptr_t)0x9ff60000u;
         for (uint32_t i = 0; i < 128u; i++)
             sha[i] = 0;
+        volatile uint32_t *gap = (volatile uint32_t *)(uintptr_t)0x9ff61000u;
+        for (uint32_t i = 0; i < 128u; i++)
+            gap[i] = 0;
+        gap[0] = 0x47415031u; /* "GAP1" */
     }
     return gpt0;
 }

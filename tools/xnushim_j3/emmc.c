@@ -52,6 +52,8 @@ extern volatile uint32_t exy_diag_fast;
 extern uintptr_t gicd, gicc, syscnt;
 void (*volatile exy_panic_entry_fn)(uint32_t, uint32_t, uint32_t);
 volatile uint32_t exy_fiq_regs[8];
+static volatile uint32_t fiq_prev_pc, fiq_prev_lr, fiq_prev_spsr;
+static volatile uint32_t fiq_prev_thread, fiq_prev_timer;
 #ifndef FIQ_RING_META
 #define FIQ_RING_BASE      0x9ff40000u
 #define FIQ_RING_META      0x9ff41000u
@@ -65,6 +67,7 @@ volatile uint32_t exy_fiq_regs[8];
 #define FIQ_HIGH_START     (108u * 32768u)
 #define FIQ_HIGH_END       (121u * 32768u)
 #define FIQ_SHA_BASE       0x9ff60000u
+#define FIQ_GAP_BASE       0x9ff61000u
 #endif
 static void (*volatile emmc_putc)(char);
 static void puts_(const char *s);
@@ -1088,6 +1091,34 @@ static void fiq_record_sample(void)
             meta[42]++;
         if (over > 250u)
             meta[43]++;
+        if (over > 5u) {
+            volatile uint32_t *g = (volatile uint32_t *)(uintptr_t)FIQ_GAP_BASE;
+            uint32_t n = meta[47];
+            uint32_t idx = n & 7u;
+            volatile uint32_t *ev = &g[8u + idx * 13u];
+            ev[0] = fiq_prev_timer;
+            ev[1] = last_exit;
+            ev[2] = sc_now;
+            ev[3] = gap;
+            ev[4] = over;
+            ev[5] = fiq_prev_pc;
+            ev[6] = fiq_prev_lr;
+            ev[7] = fiq_prev_spsr;
+            ev[8] = fiq_prev_thread;
+            ev[9] = pc;
+            ev[10] = lr;
+            ev[11] = spsr;
+            ev[12] = thread;
+            meta[47] = n + 1u;
+            g[1] = n + 1u;
+            if (over > g[2])
+                g[2] = over;
+            if (gap > g[6])
+                g[6] = gap;
+            g[3] = (n + 1u) & 7u;
+            meta[46] = 1u;  /* gap sector dirty */
+            __asm__ volatile("dsb" ::: "memory");
+        }
     }
     meta[32] = sc_now;
 
@@ -1106,6 +1137,11 @@ static void fiq_record_sample(void)
     __asm__ volatile("dsb" ::: "memory");
     if (pc >= 0x8050b19cu && pc < 0x8050c104u)
         fiq_capture_sha(now, pc, lr, spsr, thread, cpu_data);
+    fiq_prev_pc = pc;
+    fiq_prev_lr = lr;
+    fiq_prev_spsr = spsr;
+    fiq_prev_thread = thread;
+    fiq_prev_timer = now;
 }
 
 static uint32_t fiq_write_header_sector(uint32_t base)
@@ -1214,6 +1250,19 @@ static void fiq_maybe_persist(void)
         else {
             meta[31] = 0;
             meta[28] = 0;
+        }
+    }
+    if (meta[46]) {
+        volatile uint32_t *g = (volatile uint32_t *)(uintptr_t)FIQ_GAP_BASE;
+        g[4]++;
+        st = 0;
+        int rc_gap = sdhost_xfer(1, 24u, base + 37u, 1u,
+                                 (void *)(uintptr_t)FIQ_GAP_BASE, &st);
+        if (rc_gap)
+            g[5] = st ? st : (0x80000000u | (uint32_t)(-rc_gap));
+        else {
+            g[5] = 0;
+            meta[46] = 0;
         }
     }
     int write_ring = due_common || do_high_ring;

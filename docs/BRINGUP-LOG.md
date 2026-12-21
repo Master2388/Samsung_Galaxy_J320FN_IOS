@@ -2384,3 +2384,38 @@ display/UI shim. Expected local file:
     eMMC writes ~60% while keeping final-sample header and SHA capture
     within 100 ms and window persistence unchanged.  Exact Run106 layout
     preserved (top=0x81278000, rootdisk=0x81275000; core 3764 < 3824).
+
+* Run 118 result (diag118; var118 pull failed with gzip error 28/no space on
+  /cache, file truncated at 4,124,672 bytes, so userspace logs are
+  unavailable for this run): separated timing metrics show the Run 117
+  large overshoot was NOT our FIQ handler.  Max FIQ handler duration was
+  only 7 ms (handler >5 ms =3, >50 ms=0), while max **external** gap
+  overshoot was **195 ms** (external gaps >5 ms=2, >50 ms=1, >250 ms=0),
+  i.e. there was a real ~196 ms window with ID63 FIQ not running while the
+  alarm was 1 ms.  Stop at t=112.539 s; last persisted sample at
+  t=112.5364 s was again inside the kpi.bsd SHA-256 transform
+  (PC=0x8050bdc4, SPSR=0x20000013 SVC ARM I/F enabled, thread c06fdd10,
+  SP=0xc98db9a0), with SHA record count47 at same t, r2=0x3c (60 blocks
+  remaining ≈3840 bytes), r4=0xc98dbaf0 state, r5=0x81a29140 data; the
+  64-byte block at r5-64 is executable Thumb code, confirming code-signing
+  page hashing; saved caller LR=0x804fb6a1 in the same hash-update routine
+  (extra candidates 0x8024ec25, 0x80404818, 0x802d0ad7).  No panic,
+  no forced reset (`max_busy_ms=50`, `forced=0`), err=0.  Thus the stop
+  still happens during active code-signing/SHA or HFS/eMMC work, but the
+  new hard clue is the ~195 ms external FIQ-off gap; a long FIQ-masked
+  kernel critical section is real and may be the same mechanism that never
+  re-enables at the final stop.
+* Run 119 prep: record the context of long external FIQ gaps.  Rootfs
+  unchanged; kernel only (`out/xnu-boot.img` sha256
+  `f4a9d0e0efe65915193524cbdeb86eb27f4f35080ffa9d62b342f0ee79af37d6`,
+  core 3796 < 3824, layout unchanged).  On every external gap overshoot
+  >5 ms, a ring of up to 8 events is stored at 0x9ff61000 and persisted
+  to sector `diag_base+37` (byte offset 18944, included in the 5-block
+  pull).  Sector layout: word0 magic GAP1, 1 total count, 2 max overshoot,
+  3 head, 4 persist attempts, 5 last write error, 6 max gap ms; events
+  start word8, 13 words each: prev_timer, exit_sc, entry_sc, gap_ms,
+  over_ms, prev_pc, prev_lr, prev_spsr, prev_thread, cur_pc, cur_lr,
+  cur_spsr, cur_thread.  This will show what the CPU was doing immediately
+  before and after the ~195 ms FIQ-off window (e.g., a specific HFS/eMMC
+  or code-signing critical section), distinguishing it from a hardware
+  delivery stall.
