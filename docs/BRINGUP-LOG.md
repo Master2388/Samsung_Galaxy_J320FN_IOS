@@ -2017,3 +2017,22 @@ display/UI shim. Expected local file:
   5 s and `taskinfo` for SpringBoard/backboardd every 10 s.  Rootfs diff vs
   Run 106: 73 4 KiB blocks / 10 runs; var unchanged; kernel back to exact
   Run 106 `e6da1884...`.
+
+* Run 109 result (var109 + diag109): with the exact Run 106 kernel
+  (`e6da1884...`) and Run 106 rootfs minus the heavy spindump job, the
+  device again reached the Apple-logo display (`FDISP swap=1/2 rows=1280`)
+  and userspace ran normally until ~02:48:32 (diag timer 112.3 s).  All
+  real daemons were present; lockdownd PID12 completed `identity check`,
+  `MAEGate_GetActivationState`, `no activation state yet`, notification
+  worker and configd/USB notify by 02:48:29 and was idle.  At the final ps
+  snapshot securityd PID39, MobileGestaltHelper PID41 and distnoted PID40
+  had just appeared; keychain `-shm` mtime is 02:48:32.  taskinfo at rt59
+  showed SpringBoard main-thread and backboardd main-thread both RUNNING
+  (45%/51% CPU over the last tick), then no further snapshots were written;
+  SpringBoard.log gained no new lines.  Disabling spindump alone did not
+  prevent the mid-activity stop, so Run 110 reduces diagnostics to a single
+  ultra-light `/bin/ps` every 10 s (disables taskinfo SpringBoard/backboardd
+  jobs) to test whether taskinfo/process-sampling load or spawn frequency is
+  disturbing startup, while keeping a minimal process log.  Rootfs backup
+  `out/rootfs-j3-run109.hfsx`, diff 73 4 KiB blocks / 9 runs; kernel exact
+  Run 106 `e6da1884...`; userdata unchanged.
