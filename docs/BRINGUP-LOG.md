@@ -1909,3 +1909,28 @@ display/UI shim. Expected local file:
   `taskinfo lockdownd`/`SpringBoard` every 2 s, `/bin/ps` every 1 s.
   Rootfs backup `out/rootfs-j3-run103.hfsx`, diff 43 4 KiB blocks / 12 runs;
   kernel and userdata unchanged.
+
+* Run 104 result (var104 + diag104): still Apple logo.  `lsd` now runs
+  (PID15) alongside real `installd`, `powerd`, `assertiond`,
+  MobileInstallationHelperService, containermanagerd and securityd, but
+  `/var/db/lsd` stayed empty and installd logged only `Reboot detected` /
+  `checkMountPoint` — no `Fetch installed apps requested by lsd` request yet.
+  Lockdownd PID12 completed `identity check`, `MAEGate_GetActivationState`,
+  `no activation state yet`, notification worker and configd/USB notify by
+  02:48:38 and all its threads were waiting by rt70.  The securityd spindumps
+  captured PID140 cleanly: `securityd_140` (02:48:30) shows startup/ASL+notify
+  work, and `securityd_140.2` (02:48:36) shows all threads waiting/sleeping —
+  it was not stuck or uninterruptible at that point (taskinfo rt17/rt19 also
+  all waiting).  SpringBoard PID14 was all waiting by rt70 with no new
+  SpringBoard.log logger lines; backboardd was still only ProgressUI/Apple
+  logo; keychain `-shm` mtime updated at 02:48:39 and all logs stopped then.
+  The last ps snapshot (579) was unusual: diagnostic jobs were appearing as
+  `xpcproxy com.apple.ReportCrash.{StackShot,Jetsam,SafetyNet}` placeholders
+  and securityd PID140 had just disappeared, consistent with launchd
+  stopping/blocking as it tried to spawn the next diagnostic cycle.  Run 105
+  targets that exact point: `spindump launchd 1 1000 -wait -onlyTarget -proc
+  SpringBoard -proc lsd` every 2 s, `taskinfo lsd` every 2 s (log
+  `/var/log/j3task_lsd.log`), `taskinfo lockdownd`/`SpringBoard` every 2 s,
+  `/bin/ps` every 1 s, and adds `/var/mobile/Library/Logs/j3lsd.log` as
+  lsd's StandardOut/ErrorPath.  Rootfs backup `out/rootfs-j3-run104.hfsx`,
+  diff 71 4 KiB blocks / 9 runs; kernel and userdata unchanged.
