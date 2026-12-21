@@ -2036,3 +2036,22 @@ display/UI shim. Expected local file:
   disturbing startup, while keeping a minimal process log.  Rootfs backup
   `out/rootfs-j3-run109.hfsx`, diff 73 4 KiB blocks / 9 runs; kernel exact
   Run 106 `e6da1884...`; userdata unchanged.
+
+* Run 110 result (var110 + diag110): with diagnostics cut to a single
+  `/bin/ps` every 10 s (no spindump/taskinfo), the system still stopped at
+  ~02:48:31 (diag timer 111.7 s), essentially identical to Run 109
+  (~02:48:32).  `FDISP swap=1/2` occurred and SpringBoard/backboardd were
+  still `Rs` at the last snapshot; lockdownd finished `identity check`,
+  activation-state fallback, notifications and configd/USB handling at
+  02:48:30; securityd PID27, MobileGestaltHelper PID28 and distnoted PID29
+  appeared in the final snapshot; keychain `-shm` mtime 02:48:31;
+  SpringBoard.log stayed unchanged.  Therefore diagnostic load is not the
+  cause: this is a wider kernel/system-level stop while SpringBoard/
+  backboardd are still progressing.  The strongest repeating correlate is
+  securityd/keychain activity (`keychain-2.db-shm` mtime matches the stop
+  second in Runs 100-110).  Run 111 keeps the exact Run 106 kernel/rootfs
+  baseline but disables `com.apple.securityd` to test whether removing the
+  keychain/SHM writer prevents the global stop; if lockdownd then fails or
+  crashes, that itself will be visible and tell us whether securityd is the
+  trigger.  Rootfs backup `out/rootfs-j3-run110.hfsx`, diff 5 blocks / 2
+  runs; kernel and userdata unchanged.
