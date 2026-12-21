@@ -2419,3 +2419,17 @@ display/UI shim. Expected local file:
   before and after the ~195 ms FIQ-off window (e.g., a specific HFS/eMMC
   or code-signing critical section), distinguishing it from a hardware
   delivery stall.
+
+* Run 118 var re-pull (streamed via `adb exec-out ... | gzip -c` to host):
+  `var118.img.gz` is now valid (6,549,182 bytes, gzip test OK).  It
+  confirms the same userspace stage as Runs 114-117: `ps` appended 5
+  snapshots, final snapshot has lockdownd 12, SpringBoard 14, lsd 15,
+  backboardd 17, containermanagerd 22, MobileInstallationHelper 25,
+  securityd 27, MobileGestaltHelper 28, distnoted 29; lockdownd completed
+  identity check / no activation state at 02:48:31-32 and configd/USB
+  notify at 02:48:32 (matching diag118 stop t=112.539 s); backboardd reached
+  apple-logo image load at 02:48:30; SpringBoard.log unchanged; no new
+  files or crash logs in var118.  So userspace is still healthily reaching
+  the same startup stage before the kernel-side abrupt stop; the 195 ms
+  external FIQ-off gap in diag118 remains the key lead and Run 119 is ready
+  to record its previous/next context.
