@@ -9,7 +9,7 @@
 #define FIQ_RING_SLOTS     64u
 #define FIQ_RING_WORDS     16u
 
-extern uintptr_t gicd, gicc, gpt0;
+extern uintptr_t gicd, gicc, gpt0, syscnt;
 extern volatile uint32_t exy_fiq_sample[8];
 extern volatile uint32_t exy_fiq_dbg[24];
 extern uint32_t exy_dbg[16];
@@ -89,7 +89,7 @@ void exy_diag_fill_drv(void)
         exy_diag_buf[101] = rd(gpt0 + 0x30u);
     }
     {
-        volatile uint32_t *sc = (volatile uint32_t *)(uintptr_t)0x40230000u;
+        volatile uint32_t *sc = (volatile uint32_t *)(uintptr_t)syscnt;
         exy_diag_buf[102] = sc[1];
         exy_diag_buf[103] = sc[3];
         exy_diag_buf[104] = sc[2];

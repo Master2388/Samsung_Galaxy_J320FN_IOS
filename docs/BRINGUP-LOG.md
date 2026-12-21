@@ -2244,3 +2244,33 @@ display/UI shim. Expected local file:
     watchdog-feeding loop, covering terminal halt paths that bypass the two
     panic entry hooks.  Exact Run106 layout preserved
     (top=0x81278000, rootdisk=0x81275000; core 3692 < 3824).
+
+* Run 115 result (var115 + diag115): the 100 Hz FIQ window worked and
+  narrowed the stop to <50 ms.  157 high-rate header writes succeeded
+  (last_high_sc=114912, last header/sample timer 110.846 s, err=0);
+  max_busy_ms=48, forced=0, panic_count=0, no eMMC errors.  The last
+  persisted sample at t=110.846 s was SVC ARM with I/F enabled
+  (SPSR=0x20000013), PC=0x8050b720 in `com.apple.kpi.bsd`, thread
+  c06d4000, cpu_data=0x803ff000; live GIC/timer registers normal
+  (HPPIR=0x3ff, ISENABLER1=0x90000000, SYSCNT alarm 10 ms ahead), and the
+  10 ms SYSCNT alarm due ~110.856-110.896 s never produced another
+  persisted sample.  The persisted high-rate ring (110.326..110.716 s at
+  10 ms) shows continuous kernel/user activity across many threads with
+  interrupts enabled; last ring sample at 110.716 was thread c06ed450 in
+  AppleEffaceableNANDNOR (`0x80f1729a`).  var115 reached the same stage
+  (lockdownd identity check/no activation state 02:48:30, ps 5 snapshots,
+  backboardd apple-logo load, SpringBoard.log unchanged).  Importantly,
+  auditing the FIQ path found a concrete latent bug: while Run 68 moved
+  GICD/GICC/GPTIMER0 to TTBR1 high VAs, the debug FIQ still accessed
+  SYSCNT at low identity VA `0x40230000` in `fiq.S` (ID63 ack) and in
+  `exy_debug_poll`/`fiq_record_sample`/`fiq_maybe_persist`/`exy_diag_fill_drv`.
+  During `__ARM_USER_PROTECT__` copyin TTBR0 switches to the user page
+  table, so a debug FIQ in that window can take a data abort in FIQ mode
+  and freeze without reaching the panic/halt hooks or producing another
+  FIQ — matching the abrupt, panic-free, <50 ms stop.  Run 116 maps
+  SYSCNT with `ml_io_map(SYSCNT_PA, 0x1000)` in `exy_remap_periph` into a
+  new global `syscnt` high VA and updates `fiq.S`, `emmc.c` and `diag.c`
+  to use only that VA on the FIQ path.  Rootfs unchanged; kernel-only
+  flash.  New `out/xnu-boot.img` sha256
+  `d7d33fbd63f4154a93a2bcb3e1286d6f40b5de72eeeb2b8265ebdd0ed84b6ef8`
+  (core 3728 < 3824, layout unchanged top=0x81278000/rootdisk=0x81275000).

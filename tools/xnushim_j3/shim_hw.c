@@ -149,7 +149,7 @@ extern volatile uint32_t exy_fb_ready;
 extern void fbcon_attach(uint32_t *va);
 extern void fbcon_putc(char c);
 
-uintptr_t gicd, gicc, gpt0, wdt_ap, wdt_ca7, adi_ctl, adi_slave, fb_va;
+uintptr_t gicd, gicc, gpt0, syscnt, wdt_ap, wdt_ca7, adi_ctl, adi_slave, fb_va;
 volatile uint32_t exy_dbg_watch;
 volatile uint32_t exy_display_active;
 uint8_t exy_fiq_stack[2048] __attribute__((aligned(8)));
@@ -384,11 +384,13 @@ void exy_remap_periph(void)
     uintptr_t ngicd = ml_io_map(GICD_PA, 0x1000);
     uintptr_t ngicc = ml_io_map(GICC_PA, 0x1000);
     uintptr_t ngpt0 = ml_io_map(GPTIMER0_PA, 0x1000);
-    if (!ngicd || !ngicc || !ngpt0)
+    uintptr_t nsc = ml_io_map(SYSCNT_PA, 0x1000);
+    if (!ngicd || !ngicc || !ngpt0 || !nsc)
         return;
     gicd = ngicd;
     gicc = ngicc;
     gpt0 = ngpt0;
+    syscnt = nsc;
     uint8_t *cpu = cpu_data_ptr();
     if (cpu)
         *(volatile uint32_t *)(cpu + 0x84) = (uint32_t)gpt0;
@@ -421,6 +423,7 @@ uintptr_t exy_timer_init(uintptr_t aic_unused)
     gicc = GICC_PA;
     fb_puts(" gicc="); fb_puthex((uint32_t)gicc); fb_puts("\n");
     gpt0 = GPTIMER0_PA;
+    syscnt = SYSCNT_PA;
     fb_puts(" gpt0="); fb_puthex((uint32_t)gpt0); fb_puts("\n");
     wdt_ap = WDT_AP_PA;
     wdt_ca7 = WDT_CA7_PA;

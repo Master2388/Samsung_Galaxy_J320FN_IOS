@@ -106,8 +106,9 @@ Ldbg_done:
         cmp     r11, #63                @ AP system timer -> ack SYSCNT
         bne     4f
         mov     sp, #8
-        ldr     r9, =0x40230000
-        str     sp, [r9, #8]            @ SYSCNT_CTL = 8 (clear)
+        ldr     r9, =syscnt
+        ldr     r9, [r9]
+        str     sp, [r9, #8]            @ SYSCNT_CTL = 8 (clear), high VA
         mrc     p15, 0, r9, c0, c0, 5
         and     r9, r9, #3
 4:

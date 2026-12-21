@@ -49,7 +49,7 @@ extern volatile uint32_t exy_fiq_id;
 extern volatile uint32_t exy_dbg_watch;
 extern volatile uint32_t exy_display_active;
 extern volatile uint32_t exy_diag_fast;
-extern uintptr_t gicd, gicc;
+extern uintptr_t gicd, gicc, syscnt;
 void (*volatile exy_panic_entry_fn)(uint32_t, uint32_t, uint32_t);
 #ifndef FIQ_RING_META
 #define FIQ_RING_BASE      0x9ff40000u
@@ -141,7 +141,7 @@ void exy_debug_poll(void)
     }
     /* Use the independent AP system timer (SYSCNT, 1 kHz, GIC ID 63)
      * so debug sampling never disturbs XNU's GPTIMER0 timer0 decrementer. */
-    volatile uint32_t *sc = (volatile uint32_t *)0x40230000u;
+    volatile uint32_t *sc = (volatile uint32_t *)syscnt;
     uint32_t now_t = ticks_now();
     uint32_t step = (now_t >= FIQ_HIGH_START && now_t < FIQ_HIGH_END) ? 10u : 250u;
     sc[0] = sc[3] + step;   /* SYSCNT_ALARM = SHADOW_CNT + step ms */
@@ -201,7 +201,7 @@ extern uintptr_t gpt0;
 static inline uint32_t rd32(uintptr_t a) { return *(volatile uint32_t *)a; }
 static inline void wr32(uintptr_t a, uint32_t v) { *(volatile uint32_t *)a = v; }
 static inline uint32_t ticks_now(void) { return ~rd32(gpt0 + 0x30u); }
-static inline uint32_t syscnt_ms(void) { return rd32(0x40230000u + 0x0cu); }
+static inline uint32_t syscnt_ms(void) { return rd32(syscnt + 0x0cu); }
 
 static void delay_ticks(uint32_t t)
 {
@@ -951,7 +951,7 @@ static void fiq_record_sample(void)
     uint32_t cpu_data = 0;
     if (thread >= 0x80000000u && thread < 0xffff0000u)
         cpu_data = *(volatile uint32_t *)(uintptr_t)(thread + 0x5acu);
-    volatile uint32_t *sc = (volatile uint32_t *)(uintptr_t)0x40230000u;
+    volatile uint32_t *sc = (volatile uint32_t *)(uintptr_t)syscnt;
 
     volatile uint32_t *dst = (volatile uint32_t *)(uintptr_t)
         (FIQ_RING_BASE + idx * (FIQ_RING_WORDS * 4u));
@@ -1011,7 +1011,7 @@ static void fiq_maybe_persist(void)
     if (meta[0] != FIQ_RING_MAGIC)
         return;
     uint32_t now = ticks_now();
-    volatile uint32_t *sc = (volatile uint32_t *)(uintptr_t)0x40230000u;
+    volatile uint32_t *sc = (volatile uint32_t *)(uintptr_t)syscnt;
     uint32_t sc_now = sc[3];
     uint32_t busy_flags = (emmc_in_strategy ? 1u : 0u) |
                           (emmc_io_busy ? 2u : 0u);
@@ -1312,7 +1312,7 @@ void exy_md_strategy(buf_t bp)
             exy_dbg_watch = 1;
             /* Arm the independent AP system timer (SYSCNT IRQ ID63) for
              * 250 ms debug FIQ sampling.  Leave timer0 to XNU. */
-            volatile uint32_t *sc = (volatile uint32_t *)0x40230000u;
+            volatile uint32_t *sc = (volatile uint32_t *)syscnt;
             volatile uint32_t *gd = (volatile uint32_t *)0x12001000u;
             volatile uint8_t *gdb = (volatile uint8_t *)gd;
             volatile uint32_t *gc = (volatile uint32_t *)0x12002000u;
