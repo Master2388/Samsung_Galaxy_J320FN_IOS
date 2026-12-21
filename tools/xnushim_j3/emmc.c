@@ -140,13 +140,14 @@ void exy_debug_poll(void)
     /* Count XNU's own timer0 FIQ (ID60) as well as the debug SYSCNT FIQ
      * (ID63); this tells us whether timer IRQ activity continues after a
      * userspace stall. */
-    if (exy_fiq_id != 63u) {
-        fiq_count_other(exy_fiq_id);
+    if (exy_fiq_id != 63u)
         return;
-    }
     /* Use the independent AP system timer (SYSCNT, 1 kHz, GIC ID 63)
      * so debug sampling never disturbs XNU's GPTIMER0 timer0 decrementer. */
     volatile uint32_t *sc = (volatile uint32_t *)syscnt;
+    sc[0] = sc[3] + 250u;
+    sc[2] = 1u;
+    return; /* Run 121 controlled test: FIQ payload/recording disabled. */
     uint32_t now_t = ticks_now();
     uint32_t entry_sc = sc[3];
     uint32_t step = (now_t >= FIQ_HIGH_START && now_t < FIQ_HIGH_END) ? 1u : 250u;
@@ -946,7 +947,7 @@ static inline uint32_t fiq_rd_thread(void)
     return v;
 }
 
-static void fiq_count_other(uint32_t id)
+static void __attribute__((unused)) fiq_count_other(uint32_t id)
 {
     volatile uint32_t *meta = (volatile uint32_t *)(uintptr_t)FIQ_RING_META;
     if (meta[0] != FIQ_RING_MAGIC)

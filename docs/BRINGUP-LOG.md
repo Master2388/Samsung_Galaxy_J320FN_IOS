@@ -2474,3 +2474,27 @@ display/UI shim. Expected local file:
   diagnostics are exonerated; if it survives past that point / reaches
   further startup, the diagnostics writes are the trigger and should be
   redesigned or removed.
+
+* Run 120 result (var120 + stale diag120): disabling all periodic raw-eMMC
+  diagnostic writes (FIQ persistence + strategy snapshots) did **not**
+  prevent the stop.  var120 appended 5 ps snapshots, final snapshot has
+  lockdownd 12, SpringBoard 14, lsd 15, backboardd 17,
+  MobileInstallationHelper 25, distnoted 27, securityd 28,
+  MobileGestaltHelper 29; lockdownd again reached identity check /
+  no activation state (02:48:30) and configd/USB notify; backboardd
+  apple-logo load 02:48:30; SpringBoard.log unchanged; no new files.
+  diag120 is byte-equivalent to Run119 (expected: no periodic writes or
+  panic snapshot).  Therefore the periodic raw-eMMC diagnostic writes are
+  exonerated as the trigger.
+* Run 121 prep: isolate whether the FIQ debug payload itself is causing
+  the stop.  Rootfs unchanged; kernel only (`out/xnu-boot.img` sha256
+  `98fd6c09512deb416f1c9f9f9ceb4dea32a4730f19a854585b2b10750669cb39`).
+  The critical `is_scan_read` GIC/SYSCNT arming block is unchanged and
+  `exy_dbg_watch` remains set, so ID63 FIQ still enters exy_debug_poll and
+  re-arms SYSCNT every 250 ms, but all payload is disabled: no fiq_sample
+  ring, no SHA/gap capture, no eMMC persistence, no fb status, no ID60
+  counting (fiq_record_sample/fiq_maybe_persist remain compiled).  Panic
+  entry and halt_restart snapshot paths remain active.  If the system now
+  survives past ~113 s / progresses, the FIQ diagnostic payload is the
+  trigger; if it still stops at the same stage, FIQ payload is exonerated
+  and the remaining cause is the underlying kernel/HFS/eMMC/platform path.
