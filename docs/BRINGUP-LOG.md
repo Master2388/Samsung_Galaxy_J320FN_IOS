@@ -2333,3 +2333,34 @@ display/UI shim. Expected local file:
     high mapping in Runs 112-116); that word is now max overshoot.  SHA
     metadata lives in meta[28..31] (dirty/capture/persist/error), gap stats
     in meta[32..37], and meta zeroing expanded to 40 words.
+
+* Run 117 result (var117 + diag117): 1 ms sampling and SHA capture worked,
+  and moved the final path out of SHA-256.  Stop at t=112.741 s (last
+  persisted ring sample t=112.7394 s, header write 112.741 s); no panic
+  (`panic_count=0`), no forced reset (`busy_ms=0`, `max_busy_ms=50`,
+  `forced=0`), err=0, same userspace stage (lockdownd identity/no
+  activation state 02:48:32, ps 5 snapshots, backboardd apple-logo load,
+  SpringBoard.log unchanged).
+  The dedicated SHA record captured 45 entries; latest at t=112.586 s
+  (155 ms before stop): PC=0x8050b520 inside the kpi.bsd SHA-256
+  transform, SPSR=0x20000013 (SVC ARM, I/F enabled), thread c06a5a20,
+  SP=0xc984b9a0, r2=5 blocks remaining (~320 bytes), r4=0xc984baf0
+  (state/stack), r5=0x82be9f00 (data pointer), saved caller LR=0x804fb6a1
+  inside the hash-update routine at 0x804fb65c (kpi.bsd), with stack
+  candidates 0x804fb65d, 0x805278f4, 0x80326bab, 0x8002d5af, 0x80026ebf,
+  0x800c2803; 64 bytes at r5-64 and state words were captured.  SHA
+  activity ended by ~112.6 s; the last 64 ms ring (1 ms samples,
+  112.676..112.7394 s) is almost entirely thread c05fe2e0 in our eMMC path
+  (`ticks_now`/`sdhost_xfer`/`copy_in`, plus brief IRQ-masked I=1,F=0
+  samples at112.733-112.735) and ends at PC=0x800dc35a inside
+  `_buf_flushdirtyblks` (HFS dirty-buffer flush) with SPSR=0x60000033
+  (SVC Thumb, I/F enabled).  So the freeze is not inside SHA-256; it occurs
+  shortly after 112.739 s during HFS buffer flush / eMMC I/O.
+  Gap stats: max reported overshoot 166 ms, gaps>5 ms=6, >50 ms=2,
+  >250 ms=0; however the current metric measures entry-to-entry and
+  therefore includes time spent inside our own FIQ eMMC persistence writes,
+  so a 166 ms FIQ handler cannot yet be distinguished from an external
+  IRQs-off section.  Next run should store FIQ exit SC time and maximum
+  handler duration separately (external gap = next entry - last exit), and
+  reduce/test the high-rate ring-block writes that are adding heavy FIQ
+  eMMC load near the stop.
