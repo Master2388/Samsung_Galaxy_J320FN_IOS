@@ -155,6 +155,8 @@ Ldbg_done:
         ldr     sp, =exy_fiq_stack
         add     sp, sp, #2048
         stmdb   sp!, {r0-r12, lr}
+        ldr     r12, =exy_fiq_regs
+        stmia   r12, {r0-r7}
         ldr     r12, =exy_debug_poll
         blx     r12
         ldmia   sp!, {r0-r12, lr}

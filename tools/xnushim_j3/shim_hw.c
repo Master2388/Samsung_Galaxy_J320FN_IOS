@@ -483,7 +483,7 @@ uintptr_t exy_timer_init(uintptr_t aic_unused)
     wdt_feed();
     {
         volatile uint32_t *meta = (volatile uint32_t *)(uintptr_t)FIQ_RING_META;
-        for (uint32_t i = 0; i < 32u; i++)
+        for (uint32_t i = 0; i < 40u; i++)
             meta[i] = 0;
         meta[0] = FIQ_RING_MAGIC;
         volatile uint32_t *ring = (volatile uint32_t *)(uintptr_t)FIQ_RING_BASE;
@@ -492,6 +492,9 @@ uintptr_t exy_timer_init(uintptr_t aic_unused)
         volatile uint32_t *win = (volatile uint32_t *)(uintptr_t)FIQ_WIN_BASE;
         for (uint32_t i = 0; i < FIQ_WIN_SLOTS * FIQ_RING_WORDS; i++)
             win[i] = 0;
+        volatile uint32_t *sha = (volatile uint32_t *)(uintptr_t)0x9ff60000u;
+        for (uint32_t i = 0; i < 128u; i++)
+            sha[i] = 0;
     }
     return gpt0;
 }

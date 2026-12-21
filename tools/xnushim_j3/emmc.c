@@ -51,6 +51,7 @@ extern volatile uint32_t exy_display_active;
 extern volatile uint32_t exy_diag_fast;
 extern uintptr_t gicd, gicc, syscnt;
 void (*volatile exy_panic_entry_fn)(uint32_t, uint32_t, uint32_t);
+volatile uint32_t exy_fiq_regs[8];
 #ifndef FIQ_RING_META
 #define FIQ_RING_BASE      0x9ff40000u
 #define FIQ_RING_META      0x9ff41000u
@@ -61,8 +62,9 @@ void (*volatile exy_panic_entry_fn)(uint32_t, uint32_t, uint32_t);
 #define FIQ_RING_WORDS     16u
 #define FIQ_WIN_START      (85u * 32768u)
 #define FIQ_WIN_END        (125u * 32768u)
-#define FIQ_HIGH_START     (100u * 32768u)
-#define FIQ_HIGH_END       (122u * 32768u)
+#define FIQ_HIGH_START     (108u * 32768u)
+#define FIQ_HIGH_END       (121u * 32768u)
+#define FIQ_SHA_BASE       0x9ff60000u
 #endif
 static void (*volatile emmc_putc)(char);
 static void puts_(const char *s);
@@ -143,14 +145,21 @@ void exy_debug_poll(void)
      * so debug sampling never disturbs XNU's GPTIMER0 timer0 decrementer. */
     volatile uint32_t *sc = (volatile uint32_t *)syscnt;
     uint32_t now_t = ticks_now();
-    uint32_t step = (now_t >= FIQ_HIGH_START && now_t < FIQ_HIGH_END) ? 10u : 250u;
-    sc[0] = sc[3] + step;   /* SYSCNT_ALARM = SHADOW_CNT + step ms */
-    sc[2] = 1u;             /* SYSCNT_CTL enable */
+    uint32_t step = (now_t >= FIQ_HIGH_START && now_t < FIQ_HIGH_END) ? 1u : 250u;
 
     /* Run 112: record PC/CPSR/thread/interrupt state and periodically
-     * persist it to raw eMMC from the 250 ms debug FIQ itself. */
+     * persist it to raw eMMC from the debug FIQ itself. */
     fiq_record_sample();
+    {
+        volatile uint32_t *meta = (volatile uint32_t *)(uintptr_t)FIQ_RING_META;
+        if (meta[0] == FIQ_RING_MAGIC)
+            meta[37] = step;   /* expected interval for next gap check */
+    }
     fiq_maybe_persist();
+    /* Re-arm after persistence work so a slow eMMC write cannot queue a
+     * backlog of 1 ms FIQs. */
+    sc[0] = sc[3] + step;   /* SYSCNT_ALARM = SHADOW_CNT + step ms */
+    sc[2] = 1u;             /* SYSCNT_CTL enable */
 
     if (!exy_display_active) {
         char b[40];
@@ -933,6 +942,88 @@ static void fiq_count_other(uint32_t id)
         meta[11]++;
 }
 
+static uint32_t fiq_get_interrupted_sp(void)
+{
+    uint32_t sp;
+    __asm__ volatile(
+        "mrs r0, spsr\n"
+        "and r1, r0, #0x1f\n"
+        "cmp r1, #0x10\n"
+        "it eq\n"
+        "moveq r1, #0x1f\n"
+        "mrs r2, cpsr\n"
+        "bic r3, r2, #0x1f\n"
+        "orr r1, r3, r1\n"
+        "msr cpsr_c, r1\n"
+        "mov r3, sp\n"
+        "msr cpsr_c, r2\n"
+        "mov %0, r3\n"
+        : "=r"(sp) :: "r0", "r1", "r2", "r3", "cc", "memory");
+    return sp;
+}
+
+static void fiq_capture_sha(uint32_t now, uint32_t pc, uint32_t lr,
+                            uint32_t spsr, uint32_t thread, uint32_t cpu_data)
+{
+    volatile uint32_t *rec = (volatile uint32_t *)(uintptr_t)FIQ_SHA_BASE;
+    volatile uint32_t *regs = (volatile uint32_t *)exy_fiq_regs;
+    uint32_t isp = fiq_get_interrupted_sp();
+    rec[0] = 0x53484131u; /* "SHA1" */
+    rec[1]++;
+    rec[2] = now;
+    rec[3] = pc;
+    rec[4] = lr;
+    rec[5] = spsr;
+    rec[6] = thread;
+    rec[7] = cpu_data;
+    rec[8] = isp;
+    for (uint32_t i = 0; i < 8u; i++)
+        rec[9u + i] = regs[i];
+    uint32_t mode = spsr & 0x1fu;
+    uint32_t n = 0;
+    for (uint32_t i = 0; i < 16u; i++)
+        rec[18u + i] = 0;
+    for (uint32_t i = 0; i < 32u; i++)
+        rec[34u + i] = 0;
+    for (uint32_t i = 0; i < 16u; i++)
+        rec[66u + i] = 0;
+    for (uint32_t i = 0; i < 8u; i++)
+        rec[82u + i] = 0;
+    if ((mode == 0x13u || mode == 0x12u || mode == 0x17u || mode == 0x1bu) &&
+        isp >= 0x80000000u && isp < 0xffff0000u && (isp & 3u) == 0u) {
+        volatile uint32_t *stk = (volatile uint32_t *)(uintptr_t)isp;
+        for (uint32_t off = 0; off < 128u; off++) {
+            uint32_t v = stk[off];
+            if (v >= 0x80002000u && v < 0x81125000u && n < 8u) {
+                rec[18u + n * 2u] = off * 4u;
+                rec[19u + n * 2u] = v;
+                n++;
+            }
+        }
+        for (uint32_t i = 0; i < 32u; i++)
+            rec[34u + i] = stk[60u + i]; /* SP+240..SP+364 */
+    }
+    rec[17] = n;
+    uint32_t r4 = regs[4];
+    if (r4 >= 0x80000000u && r4 < 0xffff0000u && (r4 & 3u) == 0u) {
+        volatile uint32_t *st = (volatile uint32_t *)(uintptr_t)r4;
+        for (uint32_t i = 0; i < 8u; i++)
+            rec[82u + i] = st[i];
+    }
+    uint32_t r5 = regs[5];
+    if (r5 >= 0x80000000u && r5 < 0xffff0000u && (r5 & 3u) == 0u) {
+        volatile uint32_t *d = (volatile uint32_t *)(uintptr_t)(r5 - 64u);
+        for (uint32_t i = 0; i < 16u; i++)
+            rec[66u + i] = d[i];
+    }
+    __asm__ volatile("dsb" ::: "memory");
+    volatile uint32_t *meta = (volatile uint32_t *)(uintptr_t)FIQ_RING_META;
+    if (meta[0] == FIQ_RING_MAGIC) {
+        meta[29]++;
+        meta[28] = 1u;
+    }
+}
+
 static void fiq_record_sample(void)
 {
     volatile uint32_t *meta = (volatile uint32_t *)(uintptr_t)FIQ_RING_META;
@@ -952,6 +1043,7 @@ static void fiq_record_sample(void)
     if (thread >= 0x80000000u && thread < 0xffff0000u)
         cpu_data = *(volatile uint32_t *)(uintptr_t)(thread + 0x5acu);
     volatile uint32_t *sc = (volatile uint32_t *)(uintptr_t)syscnt;
+    uint32_t sc_now = sc[3];
 
     volatile uint32_t *dst = (volatile uint32_t *)(uintptr_t)
         (FIQ_RING_BASE + idx * (FIQ_RING_WORDS * 4u));
@@ -969,8 +1061,24 @@ static void fiq_record_sample(void)
     dst[11] = rd32(gicd + 0x204u);  /* GICD_ISPENDR1 */
     dst[12] = rd32(gpt0 + 0x08u);   /* TMR_CTL(0) */
     dst[13] = rd32(gpt0 + 0x0cu);   /* TMR_INT(0) */
-    dst[14] = sc[3];                /* SYSCNT 1 kHz counter */
+    dst[14] = sc_now;               /* SYSCNT 1 kHz counter */
     dst[15] = fiq_rd_cpsr();
+
+    uint32_t last_sc = meta[32];
+    if (last_sc) {
+        uint32_t expected = meta[37] ? meta[37] : 250u;
+        uint32_t gap = (uint32_t)(sc_now - last_sc);
+        uint32_t over = gap > expected ? gap - expected : 0u;
+        if (over > meta[33])
+            meta[33] = over;
+        if (over > 5u)
+            meta[34]++;
+        if (over > 50u)
+            meta[35]++;
+        if (over > 250u)
+            meta[36]++;
+    }
+    meta[32] = sc_now;
 
     if (now >= FIQ_WIN_START && now < FIQ_WIN_END) {
         uint32_t slot = (now - FIQ_WIN_START) >> 13; /* 8192 ticks = 250 ms */
@@ -985,6 +1093,8 @@ static void fiq_record_sample(void)
     meta[2] = (total + 1u) & (FIQ_RING_SLOTS - 1u);
     meta[1] = total + 1u;
     __asm__ volatile("dsb" ::: "memory");
+    if (pc >= 0x8050b19cu && pc < 0x8050c104u)
+        fiq_capture_sha(now, pc, lr, spsr, thread, cpu_data);
 }
 
 static uint32_t fiq_write_header_sector(uint32_t base)
@@ -1047,7 +1157,7 @@ static void fiq_maybe_persist(void)
     int do_high_hdr = high && (meta[24] == 0u ||
                                (uint32_t)(sc_now - meta[24]) >= 50u);
     int do_high_ring = high && (meta[26] == 0u ||
-                                (uint32_t)(sc_now - meta[26]) >= 250u);
+                                (uint32_t)(sc_now - meta[26]) >= 100u);
     if (!due_common && !do_win && !do_high_hdr && !do_high_ring)
         return;
     if (!card_ready || !exy_var_lba || (busy_flags && !stuck)) {
@@ -1081,6 +1191,18 @@ static void fiq_maybe_persist(void)
             meta[13] = 0;
             meta[14] = now;
             meta[15] = 0;
+        }
+    }
+    if (meta[28]) {
+        meta[30]++;
+        st = 0;
+        int rc_sha = sdhost_xfer(1, 24u, base + 36u, 1u,
+                                 (void *)(uintptr_t)FIQ_SHA_BASE, &st);
+        if (rc_sha)
+            meta[31] = st ? st : (0x80000000u | (uint32_t)(-rc_sha));
+        else {
+            meta[31] = 0;
+            meta[28] = 0;
         }
     }
     int write_ring = due_common || do_high_ring;

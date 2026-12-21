@@ -101,12 +101,12 @@ void exy_diag_fill_drv(void)
     exy_diag_buf[109] = meta[8];
     exy_diag_buf[110] = meta[9];
     exy_diag_buf[111] = meta[10];
-    exy_diag_buf[112] = meta[11];
+    exy_diag_buf[112] = meta[34] | (meta[35] << 10) | (meta[36] << 20);
     exy_diag_buf[113] = meta[12];
     exy_diag_buf[114] = meta[13];
     exy_diag_buf[115] = meta[14];
     exy_diag_buf[116] = meta[15];
-    exy_diag_buf[117] = (uint32_t)sh_base;
+    exy_diag_buf[117] = meta[33]; /* max FIQ sample overshoot ms */
     exy_diag_buf[118] = meta[16]; /* panic count */
     exy_diag_buf[119] = meta[17]; /* panic arg0 */
     exy_diag_buf[120] = meta[18]; /* panic caller LR */

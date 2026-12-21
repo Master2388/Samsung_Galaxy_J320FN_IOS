@@ -2300,3 +2300,36 @@ display/UI shim. Expected local file:
   prefetch abort, undefined, Debugger) or a controlled run with kernel
   raw-eMMC/FIQ persistence writes suppressed while keeping ps/console to
   rule out the diagnostic path itself.
+
+* Run 117 prep: characterise the SHA-256 / code-signing path at freeze and
+  raise sampling resolution.  Rootfs unchanged (kernel-only flash).  Kernel
+  (`out/xnu-boot.img` sha256
+  `fc24fbc7cc2514fb495d7b9d4870de9902fd45bba5372374ebe68e611cbd49ec`)
+  keeps Run 116's SYSCNT high-VA fix and adds:
+  - ID63 FIQ sampling at **1 ms** in the 108..121 s window (extended
+    slightly around the requested 110..120 s to cover all observed stop
+    times), 250 ms elsewhere; SYSCNT alarm is re-armed after persistence
+    work to avoid backlog from slow eMMC writes.
+  - Recent ring remains 64 entries (now ~64 ms at 1 ms sampling); high-rate
+    ring persistence every ~100 ms and header persistence every ~50 ms.
+    Header word117 now reports maximum FIQ sample overshoot (ms beyond the
+    requested interval), and word112 packs counts of overshoots >5 ms
+    (bits0..9), >50 ms (bits10..19) and >250 ms (bits20..29), directly
+    testing the long IRQs-off critical-section hypothesis.
+  - `fiq.S` saves the interrupted r0-r7 for `exy_debug_poll`; when the
+    sampled PC is inside the SHA-256 transform range 0x8050b19c..0x8050c104,
+    a dedicated 512-byte record is captured at 0x9ff60000 and persisted to
+    raw userdata sector `diag_base+36` (byte offset 18432 from diag base,
+    included in the existing 20 KiB/5-block pull).  It records timer, PC,
+    LR, SPSR, thread, cpu_data, interrupted SP (via a temporary mode switch
+    to read the interrupted bank, using SYS for USR), r0-r7 (r2 = remaining
+    blocks, r4 = SHA state pointer, r5 = data-block pointer, LR = return),
+    up to 8 stack return-address candidates (offset+value), a 32-word stack
+    window at SP+240..SP+364 (which contains the saved caller LR and
+    arguments), 64 bytes at r5-64 (current SHA data block when kernel VA),
+    and 8 words of SHA state at r4.  The SHA record is persisted whenever
+    dirty on the next header persist.
+  - `sh_base` is no longer exposed in word117 (already verified constant
+    high mapping in Runs 112-116); that word is now max overshoot.  SHA
+    metadata lives in meta[28..31] (dirty/capture/persist/error), gap stats
+    in meta[32..37], and meta zeroing expanded to 40 words.
