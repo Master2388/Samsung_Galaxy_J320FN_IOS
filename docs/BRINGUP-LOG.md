@@ -1983,3 +1983,22 @@ display/UI shim. Expected local file:
   previous Run 92-106 kernel backed up as `out/xnu-boot-run106.img`).
   Rootfs (Run 106 light diagnostics) and userdata are unchanged.  This tests
   whether the debug FIQ status poll is what freezes userland mid-progress.
+
+* Run 107 result (var107 + diag107): regression — the device stayed on the
+  kernel framebuffer console before backboardd took over the Apple-logo
+  display.  Console showed launchd boot messages up to 02:48:16 (notifyd
+  PID19 activated much later than normal, then launchd +85529 0x3), diag
+  timer only 97.6 s, and var107 was unchanged from var106 except a single
+  0-byte `/tmp/SpringBoard_14.14.spindump.txt`; no diagnostic logs were
+  flushed, consistent with the system stalling/slowing before normal userspace
+  mounts/logging.  The Run 107 patch set `is_scan_read = 0`, which removed not
+  only the debug FIQ status poll but also the GIC/SYSCNT reconfiguration block
+  (GICC_PMR/CTLR, ID63 group/enable, SYSCNT alarm) that proved to be needed
+  for normal interrupt/timing behavior.  Run 108 restores the full
+  `is_scan_read` block and keeps only `exy_dbg_watch = 0` (so the GIC/SYSCNT
+  reconfiguration still runs, but the periodic debug status poll is not
+  enabled).  Kernel rebuilt: sha256
+  `e2300f11d27d9b0b425f4c54b1a39f2292c4bc60d22e5704a7efc766a3cbe1cd`
+  (Run 107 image backed up as `out/xnu-boot-run107.img`; Run 106 working
+  kernel remains `out/xnu-boot-run106.img`).  Rootfs and userdata unchanged
+  from Run 106.

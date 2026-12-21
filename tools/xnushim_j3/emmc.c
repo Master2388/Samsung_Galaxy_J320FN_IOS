@@ -985,7 +985,7 @@ void exy_md_strategy(buf_t bp)
             }
         }
 
-        int is_scan_read = 0; /* Run 107: runtime FIQ debug watch disabled (was minor==1 && !write && count>=32768) */
+        int is_scan_read = (minor == 1u && !write && count >= 32768u);
         if (!err) {
             if (dbg) emmc_putc('L');
             void *mtx = get_mtx();
@@ -1031,7 +1031,9 @@ void exy_md_strategy(buf_t bp)
             emmc_putc('\n');
         }
         if (is_scan_read) {
-            exy_dbg_watch = 1;
+            /* Run 108: keep the GIC/SYSCNT reconfiguration below, but do not
+             * enable the leftover FIQ status-poll (exy_dbg_watch was 1). */
+            exy_dbg_watch = 0;
             /* Arm the independent AP system timer (SYSCNT IRQ ID63) for
              * 250 ms debug FIQ sampling.  Leave timer0 to XNU. */
             volatile uint32_t *sc = (volatile uint32_t *)0x40230000u;
