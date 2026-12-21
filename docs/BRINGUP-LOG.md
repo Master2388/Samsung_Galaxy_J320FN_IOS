@@ -1879,3 +1879,33 @@ display/UI shim. Expected local file:
   so launchd launches the real targets directly instead of through the
   xpcproxy trampoline.  Rootfs backup `out/rootfs-j3-run102.hfsx`, diff 147
   4 KiB blocks / 40 runs; kernel and userdata unchanged.
+
+* Run 103 result (var103 + diag103): still Apple logo, but several major
+  userspace blockers cleared.  Converting Adaptive→Interactive worked:
+  `installd` PID13, `powerd` PID15, `assertiond` PID17,
+  `com.apple.MobileInstallationHelperService` PID93, `MobileGestaltHelper`,
+  `containermanagerd`, `securityd` and `distnoted` all ran as their real
+  binaries (no stuck `xpcproxy` placeholders in the final snapshots).
+  Lockdownd PID12 reached `__check_on_identity_block_invoke: identity check`
+  at 02:48:37, logged `MAEGate_GetActivationState`, returned
+  `no activation state yet` at 02:48:38, then ran the notification worker
+  and configd/USB notification through 02:48:38.  SpringBoard PID14 made
+  real UI progress: `lockdownd_12.46` at 02:48:30 shows its main thread
+  actively in dyld/ITMLKit/libxml2 loading/parsing, and backboardd was in
+  QuartzCore/CoreGraphics/CoreBrightness plus BaseBoard/MobileGestalt and
+  containermanagerd waits; installd logged `Reboot detected` and
+  `checkMountPoint`, and its MobileInstallation helper was running.  The
+  system still silenced at ~02:48:38 with keychain `-shm` mtime 02:48:38:
+  securityd PID132 had run its keychain queue at 44% CPU (taskinfo rt4) then
+  went waiting by rt6, but ps left it in `Us` and taskinfo still showed
+  thread 0x1f7 `TH_STATE_UNINTERRUPTIBLE`.  SpringBoard taskinfo at rt68 was
+  all waiting; SpringBoard.log gained no new logger lines and backboardd had
+  only Apple-logo ProgressUI lines.  lsd never ran and `/var/db/lsd` stayed
+  empty.  Run 104 keeps activation disabled, sets `RunAtLoad=true` on lsd
+  (now Interactive) so it builds the app-library database early for
+  SpringBoard/installd, and retargets diagnostics to capture the 02:48:38
+  stop: `spindump securityd 1 500 -wait -onlyTarget -proc lockdownd` every
+  1 s (idle until securityd appears), `taskinfo securityd` every 1 s,
+  `taskinfo lockdownd`/`SpringBoard` every 2 s, `/bin/ps` every 1 s.
+  Rootfs backup `out/rootfs-j3-run103.hfsx`, diff 43 4 KiB blocks / 12 runs;
+  kernel and userdata unchanged.
