@@ -985,7 +985,7 @@ void exy_md_strategy(buf_t bp)
             }
         }
 
-        int is_scan_read = (minor == 1u && !write && count >= 32768u);
+        int is_scan_read = 0; /* Run 107: runtime FIQ debug watch disabled (was minor==1 && !write && count>=32768) */
         if (!err) {
             if (dbg) emmc_putc('L');
             void *mtx = get_mtx();

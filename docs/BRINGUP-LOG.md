@@ -1960,3 +1960,26 @@ display/UI shim. Expected local file:
   (`com.apple.ReportCrash.Jetsam`) diagnostic job.  Rootfs backup
   `out/rootfs-j3-run105.hfsx`, diff 75 4 KiB blocks / 9 runs; kernel and
   userdata unchanged.
+
+* Run 106 result (var106 + diag106): reducing diagnostics ~4x did not stop
+  the silence, which occurred mid-activity around 02:48:36 (diag timer
+  115.3 s, keychain `-shm` mtime 02:48:36).  All daemons remained running;
+  `SpringBoard_14.12` (02:48:24) and `SpringBoard_14.13` (02:48:31) show
+  SpringBoard's main thread actively loading MediaLibraryCore, while
+  backboardd's main thread was actively decoding
+  `ProgressUI.framework/apple-logo@2x~iphone.png` through ImageIO/AppleJPEG/
+  libz at 02:48:31.  taskinfo at rt66 showed backboardd still active (thread
+  0x1b1 had 82% CPU over the last tick) and SpringBoard waiting, and
+  launchd_1.8 was idle.  No single stable userland wait was blocking — the
+  whole system stopped while SpringBoard/backboardd were mid-startup.
+  Across Runs 103-106 the last console ring lines before the stop are always
+  a late `watch armed` pair, i.e., a large md1 read re-arming the shim's
+  debug SYSCNT FIQ status poll (`exy_dbg_watch=1` -> `exy_debug_poll` every
+  250 ms).  Since that debug poll is leftover instrumentation (and can be
+  re-armed even after the first display swap cleared it), Run 107 disables
+  runtime FIQ debug-watch arming in `tools/xnushim_j3/emmc.c`
+  (`is_scan_read = 0`) and rebuilds the kernel (sha256
+  `de1dea4d2a206d21b59d90715b47ee69768aef3a534f84fe85c4d11a5cb6993d`;
+  previous Run 92-106 kernel backed up as `out/xnu-boot-run106.img`).
+  Rootfs (Run 106 light diagnostics) and userdata are unchanged.  This tests
+  whether the debug FIQ status poll is what freezes userland mid-progress.
