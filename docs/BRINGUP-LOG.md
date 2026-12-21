@@ -2547,3 +2547,25 @@ display/UI shim. Expected local file:
   118..121) and then loop.  If diag123 changes with panic_kind=9 or 10,
   the stop is the kernel sleep/debugger path; if diag stays stale both
   are exonerated too.
+
+* Run 123 result (var123 + stale diag123): neither `_ml_arm_sleep` nor
+  `_Debugger` was called — diag123 stayed byte-equivalent to Run119 with
+  panic_count=0/kind0, while var123 again reached the same userspace stage
+  (5 ps snapshots, lockdownd identity/no activation state at 02:48:31,
+  securityd/MobileGestaltHelper present, backboardd apple-logo load,
+  SpringBoard.log unchanged, no new files).  So kernel sleep/system-debugger
+  terminal paths are exonerated.
+* Run 124 prep: test the XNU ARM idle loop / WFI path.  The idle loop at
+  0x800bd2ec performs cache maintenance and calls the WFI helper at
+  0x800c835c; the helper executes WFI (`0x800c838c`) once per idle pass.
+  Since startup has continuously runnable work until the ~113 s point, this
+  may be the first sustained idle/WFI entry; if WFI does not wake on this
+  platform (or the idle path masks interrupts), the CPU would stop exactly
+  like the observed freeze, with no panic/FIQ/logs.  Run 124 patches the
+  WFI helper entry (0x800c835c, first 8 bytes) to `cpsie if; bx lr`,
+  disabling WFI and ensuring IRQ/FIQ are enabled before returning to the
+  idle polling loop.  Rootfs unchanged; kernel only
+  (`out/xnu-boot.img` sha256
+  `70424637105d684f29b2e7d3a4a9eeb767f7c912915808cfb9a10206b6a718ad`).
+  If the system now survives past ~113 s / progresses, the idle WFI/wakeup
+  path is the root cause; if it still stops, idle/WFI is exonerated too.
