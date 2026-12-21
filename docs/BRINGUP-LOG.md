@@ -2274,3 +2274,29 @@ display/UI shim. Expected local file:
   flash.  New `out/xnu-boot.img` sha256
   `d7d33fbd63f4154a93a2bcb3e1286d6f40b5de72eeeb2b8265ebdd0ed84b6ef8`
   (core 3728 < 3824, layout unchanged top=0x81278000/rootdisk=0x81275000).
+
+* Run 116 result (var116 + diag116): mapping SYSCNT to a TTBR1 high VA
+  removed the latent low-VA FIQ hazard but did **not** stop the global
+  freeze.  The system again reached the same stage (lockdownd identity
+  check / no activation state at 02:48:32, ps 5 snapshots ending with
+  securityd PID28/MobileGestaltHelper PID27, backboardd apple-logo load,
+  SpringBoard.log unchanged) and stopped at t=113.006 s (<50 ms after the
+  last persisted high-rate header; next high-rate header was due ~113.056 s).
+  High-rate counters: high_hdr_count=165, attempts=21, err=0, max_busy_ms=49,
+  forced=0, panic_count=0, restarts=0, last_exc=0; no eMMC errors.  The
+  last persisted sample (t=113.006 s) was SVC ARM with I/F enabled
+  (SPSR=0x20000013), PC=0x8050bb04, thread c0910740, cpu_data=0x803ff000;
+  PC 0x8050bb04 and Run 115's 0x8050b720 are both inside the same SHA-256
+  transform in `com.apple.kpi.bsd` (NEON/ARM code; SHA256 K0 constant at
+  ���8050c4f0).  The persisted 10 ms ring (112.146..112.776 s) shows the
+  CPU running our eMMC path (thread c090f5d0, c0771ba0, c07738b0) and
+  userland (c090f5d0 at 0x24b235fc) with interrupts enabled; no idle/masked
+  state.  Thus the next issue is still the same abrupt platform stop, not
+  a new userspace failure; remaining candidates are a fatal exception/halt
+  path not reaching the hooked panic/halt_restart entries, an interrupt-
+  masked spin, or a CPU/hardware state stop.  The repeated final samples in
+  kpi.bsd SHA-256 (both Runs 115/116) and the lack of post-stop activity
+  suggest next testing either exception-vector/fatal-path capture (data/
+  prefetch abort, undefined, Debugger) or a controlled run with kernel
+  raw-eMMC/FIQ persistence writes suppressed while keeping ps/console to
+  rule out the diagnostic path itself.
