@@ -2055,3 +2055,21 @@ display/UI shim. Expected local file:
   crashes, that itself will be visible and tell us whether securityd is the
   trigger.  Rootfs backup `out/rootfs-j3-run110.hfsx`, diff 5 blocks / 2
   runs; kernel and userdata unchanged.
+
+* Run 111 result (var111 + diag111): disabling `com.apple.securityd` worked
+  (securityd is absent from all Run 111 ps snapshots) and
+  `keychain-2.db-shm` was not modified, yet the system still stopped at
+  ~02:48:32 (diag timer 111.2 s; lockdownd last log 02:48:28; SpringBoard/
+  backboardd still active; `FDISP swap=1/2`; MobileGestaltHelper appeared in
+  the final snapshot).  This eliminates securityd/keychain as the cause.
+  Across Runs 100, 103-106, 109-111 (and the earlier keypair-store runs
+  90/91/97), the stop consistently follows **lockdownd finishing its startup
+  sequence** within 0-4 s, regardless of diagnostics, keychain or securityd.
+  The remaining fork is whether the trigger is lockdownd's completion/ready
+  handoff (or SpringBoard's reaction to it) or an independent system-wide
+  issue.  Run 112 resets to the Run 110 rootfs (Run 106 kernel + minimal ps
+  every 10 s) and disables `com.apple.mobile.lockdown` to test if the stop
+  disappears when lockdownd never completes/SpringBoard stays blocked on it.
+  Rootfs backup `out/rootfs-j3-run110.hfsx` (also saved Run 111 as
+  `out/rootfs-j3-run111.hfsx`), diff 64 4 KiB blocks / 6 runs; kernel exact
+  Run 106 `e6da1884...`; userdata unchanged.
