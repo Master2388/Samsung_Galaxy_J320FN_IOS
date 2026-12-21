@@ -2194,3 +2194,34 @@ display/UI shim. Expected local file:
   New `out/xnu-boot.img` sha256
   `97e38c10f5de164c7a756837eeae7adc137389ef18defe3accded325a88f829c`
   (layout unchanged top=0x81278000/rootdisk=0x81275000).
+
+* Run 114 result (var114 + diag114): the Run 113 eMMC regression is gone
+  and the normal baseline behavior is restored.  The system reached
+  launchd, lockdownd completed `identity check` / `MAEGate_GetActivationState`
+  / `no activation state yet` at 02:48:30, ps appended 5 snapshots with
+  final PIDs including lockdownd 12, SpringBoard 14, lsd 15, backboardd 17,
+  securityd 27, MobileGestaltHelper 28 and distnoted 29; backboardd reached
+  the apple-logo image load at 02:48:30; SpringBoard.log gained no lines;
+  Keychains/-shm changed and `/run/lockdown.sock` was created.  The corrected
+  eMMC busy tracker reports `max_busy_ms=49`, `busy_ms=0`,
+  `forced_count=0`, so there was no eMMC busy/stuck transfer and no forced
+  reset or read failure.  No panic entry fired (`panic_count=0`), no
+  exception/restart (`restarts=0,last_exc=0`).  The FIQ still stopped
+  abruptly at the same stage: last ID63 sample t=112.808 s
+  (PC=0x2499250a in libdispatch, USR Thumb, SPSR=0x20000030, thread
+  c070b8b0), followed by a successful FIQ persist at t=112.815 s (header
+  reason=1, err=0); no ID63 sample at the next 250 ms tick (113.058 s) or
+  later.  Window 85..112.8 s had 110 samples, 33 user / 76 SVC / 1 IRQ,
+  all with I/F enabled except the IRQ-mode entry (I=1,F=0); CPU was active
+  in libsystem_pthread (thread c0703170, 46 samples) and the eMMC path
+  (thread c0702ba0, 45 samples); GIC/timer state at the last persist was
+  normal (HPPIR=0x3ff at sample, ISENABLER1=0x90000000, GPTIMER0/SYSCNT
+  running).  Thus the global stop is reproducible at ~108-113 s despite
+  rule-outs of diagnostics, securityd, lockdownd, eMMC busy/forced reset,
+  panic entry paths, and interrupts-enabled blocking; CPU/FIQ/timer do not
+  continue after the stop.  Remaining possibilities are an interrupt-masked
+  kernel spin/deadlock or exception/halt path not reaching either hooked
+  panic entry, or a hardware/CPU state stop; next diagnostics should
+  capture the post-stop state through an independent path (e.g. a periodic
+  non-maskable/WDT-like reset with pre-reset RAM marker, or hooks on kernel
+  fatal/abort/spin paths) rather than more userspace toggles.
