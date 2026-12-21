@@ -2105,3 +2105,44 @@ display/UI shim. Expected local file:
     expose the new state (magic J3D2), and strategy snapshots now copy the
     full 512-byte header.  TWRP diag pull must read 5 blocks (20 KiB)
     instead of 1 to include the rings.
+
+* Run 112 result (var112 + diag112 20 KiB): the extended kernel FIQ/timer
+  diagnostics worked and persisted 16 FIQ raw-eMMC checkpoints (err=0, four
+  85-125 s window writes err=0, SDHOST high VA `sh_base=0xc37ad000`).
+  The minimal 10 s ps log appended one new boot with lockdownd absent
+  (PIDs shifted: 12=installd, 13=SpringBoard, 16=backboardd; no
+  lockdownd/securityd in the final snapshot, MobileGestaltHelper PID26 and
+  distnoted PID27 just appeared), lockdownd.log unchanged, SpringBoard.log
+  gained no lines, and backboardd only reached the apple-logo image load at
+  02:48:28 before stopping.  So disabling lockdownd does not prevent the
+  stop (last timer 108.755 s vs 111.2-112.3 s in Runs 109-111).
+  The FIQ window (85..108.6 s, 92 nonzero samples at 250 ms) shows the CPU
+  was actively running in both userspace and kernel right up to the end:
+  59 SVC / 32 USR-mode samples; in the window every SPSR except one brief
+  kernel entry at t=86.522 had I=0 and F=0 (only 68 of 13117 total FIQs
+  ever saw IRQ masked), so there was no idle/halt or IRQ/FIQ-masked spin
+  before the stop.  Dominant sample PCs were our eMMC path in `.drv`
+  (`ticks_now` 0x81100a6c, `sdhost_xfer` 0x81100e70, `copy_in`
+  0x81100c2a; 58/92 window samples) and userland libsystem_pthread
+  (0x24b2xxxx) / QuartzCore (0x274fc1fc, 0x27545488), with threads
+  c06b32e0 (46) and c06172e0 (40).  Last ID63 sample was t=108.082
+  (PC=0x8004f3f4, SPSR=a0001833, thread c0790170), then a 108.582 sample
+  PC=0x81100c2a SVC I=F=0; at the final strategy snapshot t=108.755 the
+  latest raw FIQ (ID60) was PC=0x81100a6e (`ticks_now`), SPSR=0x80000033,
+  total FIQ count 13117 (10143 ID60 since watch armed, 239 ID63 samples),
+  wdt_feeds=150.  GIC/timer state was normal at that point (HPPIR=0x3ff,
+  ISENABLER1=0x90000000 for ID60+ID63, ISPENDR1=0, GPTIMER0 ctl=0x80,
+  SYSCNT running).  No panic/restart/exception (`restarts=0,last_exc=0`).
+  Thus there is no evidence of CPU halt/idle or interrupt masking before
+  the final 250 ms; the stop is abrupt between t=108.755 and the next
+  250 ms ID63 tick (or the next 1 s FIQ persist); no post-stop samples
+  reached eMMC, meaning timer/FIQ activity did not continue after the
+  stop.  Caveat: FIQ persistence is intentionally skipped while
+  `emmc_in_strategy`/`emmc_io_busy` is set, and the final header was a
+  strategy snapshot (t=108.755) while CPU samples were in the eMMC path;
+  a stop inside eMMC strategy/snapshot with eMMC busy would also block
+  FIQ persistence.  Next diagnostic should record/force a post-stall
+  checkpoint when eMMC busy is stuck >2-3 s (or record the busy-stuck
+  state in a persistable path), and hook `_panic`/other halt paths, to
+  distinguish an interrupt-masked kernel hang/panic from a stuck eMMC
+  strategy path.
