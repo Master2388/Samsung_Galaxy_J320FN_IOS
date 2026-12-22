@@ -1,6 +1,8 @@
 # Compatibility trust hashes kept in the AMFI trust cache during bring-up
 # a5c8c58a... = HorizonSetup before the securityd/installd ownership fix (Run 70-73 rootfs)
 a5c8c58a77e1524a051d71111a0d698efa474b2e
+# 7e582fb1... = HorizonSetup before Media/iTunes_Control seeding (Run 74-125 rootfs)
+7e582fb16fa863ec4e752dbcb95f641a04be0989
 # c394bc89... = containermanagerd with _cleanupOrphanedDataForUser:containerClass: skipped (Run 88 rootfs)
 c394bc89be53e722b9035c8462f4a2172123d007
 # 2c45a2fb... = lockdownd with boot keypair generation skipped (Run 92 rootfs)

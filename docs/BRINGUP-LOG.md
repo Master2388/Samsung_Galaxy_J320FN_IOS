@@ -2596,3 +2596,41 @@ display/UI shim. Expected local file:
   stop mechanism; if the same `sleh_abort at interrupt context` panic still
   appears, the panic is independent of the cpsie helper rewrite and the
   saved-state handler path needs decoding next.
+
+* Run 125 result (var125 + stale diag125): the minimal WFI NOP fixed the
+  global freeze.  `diag125` is byte-identical to `diag124` (same panic
+  snapshot from the previous run, no new panic); the system survives well
+  past the old ~113 s stop and stays alive (no reboot loop).  `var125`
+  contains two appended boots (the last Run124 loop boot plus Run125); the
+  Run125 boot reaches full SpringBoard startup: SpringBoard PID14 loads its
+  loggers, app/icon metadata and Spotlight/UI constraints, then aborts at
+  02:50:19 with uncaught `NSGenericException`, reason `Could not open
+  database file at /var/mobile/Media/iTunes_Control/iTunes/MediaLibrary.sqlitedb`.
+  backboardd logs `com.apple.springboard` disconnect, launchd respawns
+  SpringBoard PID43 at 02:50:47, and it begins another startup cycle (pull
+  ends at 02:51:00).  Root cause: `seed_var_skeleton()` created
+  `Media/{DCIM,PhotoData,Photos}` but not `Media/iTunes_Control` (the
+  stock rootfs skeleton is shadowed by md1).  Securityd's repeated
+  `bug_type 109` "SQL DB ... corrupted, trying to recover" entries are
+  simulated crash reports (same process launch times, keychain DB passes
+  `PRAGMA integrity_check`) and are not process crashes.  So display/UI now
+  runs to SpringBoard; the next blocker is the media-library crash loop
+  preventing SpringBoard from completing startup and launching Setup.app.
+* Run 126 prep: seed the missing media directories in
+  `HorizonSetup::seed_var_skeleton()`: `Media/ApplicationArchives` and
+  `Media/iTunes_Control/{iTunes,Music/F00,Artwork}` owned 501:501.  Rebuilt
+  HorizonSetup CDHash `5b24849542681ce8679b5b38f9a66cff6e682df6`; previous
+  `7e582fb16fa863ec4e752dbcb95f641a04be0989` is kept in
+  `tools/iosbin/compat-trust-cache.txt`.  Rootfs backup
+  `out/rootfs-j3-run125.hfsx` sha256
+  `8932758827241d42083a7f58b1e0db19adf827c502137083f733f116f4507ecc`;
+  updated `out/rootfs-j3.hfsx` sha256
+  `3aee9dedb63ca61aeb338b76aacdd30aa2e040eb85b5263fbe971867ef13f062`,
+  sparse SYSTEM diff 71 4 KiB blocks in 6 runs.  Kernel rebuilt with the
+  new HorizonSetup CDHash plus compat hashes; WFI NOP retained at
+  0x800c838c (`00f020e3`), layout top=0x81278000, rootdisk=0x81275000.
+  New `out/xnu-boot.img` sha256
+  `7efda20d6b7fae0a8bac0b8759f27a881d56ac2b3c8ef0b6ed4cf3d2181cc34f`.
+  Expectation: SpringBoard completes startup and launches
+  `com.apple.purplebuddy` (Setup.app); if MediaLibrary still complains,
+  inspect its next exception.

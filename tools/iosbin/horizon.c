@@ -137,9 +137,15 @@ static void seed_var_skeleton(void)
     mk_dir_mode("/private/var/mobile/Library/WebClips", 501, 501, 0700);
     mk_dir_mode("/private/var/mobile/Library/WebKit", 501, 501, 0700);
     mk_dir_mode("/private/var/mobile/Media", 501, 501, 0750);
+    mk_dir_mode("/private/var/mobile/Media/ApplicationArchives", 501, 501, 0750);
     mk_dir_mode("/private/var/mobile/Media/DCIM", 501, 501, 0750);
     mk_dir_mode("/private/var/mobile/Media/PhotoData", 501, 501, 0750);
     mk_dir_mode("/private/var/mobile/Media/Photos", 501, 501, 0750);
+    mk_dir_mode("/private/var/mobile/Media/iTunes_Control", 501, 501, 0755);
+    mk_dir_mode("/private/var/mobile/Media/iTunes_Control/iTunes", 501, 501, 0755);
+    mk_dir_mode("/private/var/mobile/Media/iTunes_Control/Music", 501, 501, 0755);
+    mk_dir_mode("/private/var/mobile/Media/iTunes_Control/Music/F00", 501, 501, 0755);
+    mk_dir_mode("/private/var/mobile/Media/iTunes_Control/Artwork", 501, 501, 0755);
     mk_dir_mode("/private/var/msgs", 0, 0, 0755);
     mk_dir_mode("/private/var/networkd", 0, 0, 0755);
     mk_dir_mode("/private/var/preferences", 0, 0, 0755);
