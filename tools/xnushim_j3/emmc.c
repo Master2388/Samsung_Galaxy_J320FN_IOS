@@ -773,6 +773,9 @@ static int emmc_xfer_retry(int write, uint8_t index, uint32_t lba, uint32_t n, v
         io_retries++;
         log_err("eMMC retry, status ", *err);
         sdhost_cmd(12, 0, RSP_48_BUSY, INT_CMD_END | INT_TRAN_END, &rsp, &e2); /* leave data state */
+        /* If the card was not in the data state, CMD12 was illegal, and the card says so in its next
+         * response.  Read that here so it is not taken for a failure of the retry. */
+        sdhost_cmd(13, card_rca << 16, RSP_48, INT_CMD_END, &rsp, &e2);
         delay_ms(2);
         if (i == 1 && bus_width == 8u) {
             sh_wr8(SH_HOST_CTRL, 0x00);

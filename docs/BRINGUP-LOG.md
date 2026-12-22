@@ -3406,7 +3406,7 @@ Proven:
 Not understood: backboardd warns `event with no senderID -- sender:(null)` for each event. The events
 do carry one, and the slider reacted, so it is treated as harmless for now.
 
-## Run 144 (built, UNTESTED): whole slides
+## Run 144: slide to unlock works, Setup reached "Connect to iTunes"
 
 - `j3touchd` replays the reports it missed from the kernel's ring of 16, so a release happens where
   the finger really lifted, with the time at which it happened. It also asks for real-time scheduling.
@@ -3415,7 +3415,10 @@ do carry one, and the slider reacted, so it is treated as harmless for now.
   the app launch trace.
 - boot.img sha256 `9ce8d035...b8e2`, rootfs sha256 `e8af5518...48d8`, 62 SYSTEM blocks changed from
   Run 143. Helper CDHash `f5a7aa140d2e6235833737c19f70606e5fc990f2`; all 17 hashes in the kernel once.
-- Still a guess: that a complete slide is enough for Setup to move on.
+- **Result (seen by the user; logs not read yet):** the first slide opened Setup, and the user got as
+  far as "Connect to iTunes". Hello appeared roughly 13 minutes after the reboot, as before.
+- Proven: a complete slide is enough for Setup to move on, and taps work on the screens after it.
+- Not known yet: whether buttons work, how long each screen took, and what starts MobileMail.
 
 The earlier two-core build was not flashed. It becomes the run after this one: build with
 `J3_CPUS=2 make xnu ...` and look for `[J3C]` step 4 with `fiq1` rising.
@@ -3442,3 +3445,13 @@ How much of the boot each one costs has not been measured. Written, not in a fla
 - Probe CDHash `afcaec05a7fcb4f286732849a564f9b7053319e1`: not yet in the trust cache or a rootfs.
 
 Guesses: nothing else uses the added memory; the modem's processor stays out of it.
+
+## Run 145 (built, UNTESTED): second core, 8-line storage, counters
+
+- `J3_CPUS=2`, 120 MiB as before (the larger memory gets its own run, because it has no fallback).
+- Contains the 8-line eMMC mode and the `[J3I]` / `[J3M]` counters described above. Probe CDHash
+  `afcaec05...19e1` is now in the trust cache; all 17 hashes are in the kernel once.
+- Fixed before flashing: after a failed transfer the retry could be rejected because of the card's
+  report about an unneeded CMD12. CMD13 now reads that report first.
+- boot.img sha256 `674338ac...0814`, rootfs sha256 `145d5829...b7c5`, 205 SYSTEM blocks changed.
+- To compare with Run 144: time to Hello, `[J3C]` step 4 with a rising `fiq1`, `[J3I]` lines = 8.
