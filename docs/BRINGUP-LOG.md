@@ -3079,3 +3079,40 @@ display/UI shim. Expected local file:
   The third boot was started with the restored var; result pending. The cause of
   the var damage is a likely explanation (forced power-off while writing), not
   a proven one.
+
+## Run 137, third boot (restored var): SpringBoard is starving Setup
+
+The var restore worked: var mounted, the Apple logo appeared and the Run 137 code ran for
+about 24 minutes. The pulled var has no inconsistency flag and its catalog parses cleanly.
+
+**Proven**
+- The 2 h launch limit works: Setup was not killed. SpringBoard still logged no
+  `TX_DID_COMPLETE` and no `OVERLAY_*`, so the logo was never dismissed.
+- Setup runs. Its main thread was sampled in its launch code (status bar, images, WebKit init).
+- In the second half of the process list, CPU time was SpringBoard 134 s, Setup 39 s,
+  MobileMail 15 s, backboardd 8 s, launchd 8 s.
+- 683 of 2261 samples were image cache threads in `mkstemp`'s `open()`. They were runnable, and
+  several were released together at t+295 s.
+- Most of the other samples are XPC connection set-up and teardown. Those with a named owner are
+  `MCProfileConnection` (`profiled`) and `IDSDaemonController` (`identityservicesd`). Both
+  services are disabled on this port, so each connection fails at once and is retried without a
+  delay. This is the same kind of loop as the telephony one stopped in Run 136.
+
+**Still a guess**
+- That the `mkstemp` threads are only starved of CPU, not stuck in the kernel.
+- That Setup will finish launching once the loops stop. The end of its log was lost in the
+  power-off, so what it was doing after t+336 s is unknown.
+
+## Run 138 (built, UNTESTED): stop the profiled and identityservicesd reconnect loops
+
+- `j3probe.c`, in SpringBoard and Setup: `-[MCProfileConnection _createAndResumeXPCConnection]`
+  and `_createAndResumePublicXPCConnection` do nothing. Only the invalidation handlers use them.
+- `-[IDSDaemonController _connectToDaemonWithLaunch:services:commands:capabilities:]` and
+  `blockUntilConnected` return at once, as Apple's code does when `isNonUIInstall` is set.
+- Sampler: every 8 s instead of 4 s, always includes the main thread, and flushes the log every
+  fourth sample so that less is lost in the power-off.
+- Other processes that use these frameworks (MobileMail, for example) are not changed.
+- Markers to look for: `MC_RECONNECT skipped`, `MC_RECONNECT_PUBLIC skipped`,
+  `IDS_CONNECT skipped`, then `TX_DID_COMPLETE` and `OVERLAY_DISMISS`.
+- dylib CDHash `50ddee3df68423d8d17eaf6717bf05e01f307eef`; boot.img sha256 `2ecb3be4…d64084`;
+  rootfs sha256 `abdb4691…7d474c`. Host tests 13/13.

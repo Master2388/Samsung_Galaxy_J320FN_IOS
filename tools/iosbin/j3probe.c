@@ -1,7 +1,8 @@
 /* Temporary SpringBoard dylib: device-lock/wipe and setup diagnostics (Run 131/133), plus
- * three behavior changes: the Run 134 boot-to-Setup fix (rep_lock_ui), the Run 135
- * launch watchdog extension (rep_wd_interval) and the Run 136 telephony retry stop
- * (rep_ct_error).
+ * four behavior changes: the Run 134 boot-to-Setup fix (rep_lock_ui), the Run 135
+ * launch watchdog extension (rep_wd_interval), the Run 136 telephony retry stop
+ * (rep_ct_error) and the Run 138 profiled/identityservicesd reconnect stop
+ * (stop_reconnect_loops, also used in Setup.app).
  * Logs directly to stderr (fd 2, already redirected to SpringBoard.log by launchd)
  * to avoid sandbox/file issues. */
 typedef signed char BOOL;
@@ -627,15 +628,65 @@ static void install_class(const char *clsname, const char *selname, IMP repl, IM
     wselhook("HOOKC", clsname, selname, "ok");
 }
 
-/* Run 137 CPU sampler (diagnostic only).  Every few seconds log the user-space stack of each
- * thread that is running, to find what keeps the CPU busy.  Kernel calls are looked up with
+/* Run 138: profiled and identityservicesd are disabled on this port, so every connection to
+ * them fails at once.  MCProfileConnection reconnects from its invalidation handler and
+ * IDSDaemonController reconnects on the next message, both with no delay; the Run 137 samples
+ * showed SpringBoard spending most of its CPU time there.
+ * MCProfileConnection: only the two invalidation handlers use these methods, so skipping them
+ * leaves the invalid connection in place and later calls get an error from it.
+ * IDSDaemonController: both methods already return early when isNonUIInstall is set; do that. */
+ORIG(mc_reconnect, void0_step_fn_t);
+ORIG(mc_reconnect_pub, void0_step_fn_t);
+static void rep_mc_reconnect(id self, SEL cmd)
+{
+    static unsigned long n;
+    (void)self; (void)cmd;
+    if (n++ == 0) wtime("MC_RECONNECT skipped");
+}
+static void rep_mc_reconnect_pub(id self, SEL cmd)
+{
+    static unsigned long n;
+    (void)self; (void)cmd;
+    if (n++ == 0) wtime("MC_RECONNECT_PUBLIC skipped");
+}
+typedef void (*ids_connect_fn_t)(id, SEL, BOOL, id, id, unsigned int);
+ORIG(ids_connect, ids_connect_fn_t);
+ORIG(ids_block, void0_step_fn_t);
+static void rep_ids_connect(id self, SEL cmd, BOOL launch, id services, id commands, unsigned int caps)
+{
+    static unsigned long n;
+    (void)self; (void)cmd; (void)launch; (void)services; (void)commands; (void)caps;
+    if (n++ == 0) wtime("IDS_CONNECT skipped");
+}
+static void rep_ids_block(id self, SEL cmd)
+{
+    static unsigned long n;
+    (void)self; (void)cmd;
+    if (n++ == 0) wtime("IDS_BLOCK_UNTIL_CONNECTED skipped");
+}
+/* Safe to call again: a framework may be loaded after the constructor has run. */
+static void stop_reconnect_loops(void)
+{
+    if (!orig_mc_reconnect && objc_getClass("MCProfileConnection")) {
+        install_inst("MCProfileConnection", "_createAndResumeXPCConnection", (IMP)rep_mc_reconnect, (IMP *)&orig_mc_reconnect);
+        install_inst("MCProfileConnection", "_createAndResumePublicXPCConnection", (IMP)rep_mc_reconnect_pub, (IMP *)&orig_mc_reconnect_pub);
+    }
+    if (!orig_ids_connect && objc_getClass("IDSDaemonController")) {
+        install_inst("IDSDaemonController", "_connectToDaemonWithLaunch:services:commands:capabilities:", (IMP)rep_ids_connect, (IMP *)&orig_ids_connect);
+        install_inst("IDSDaemonController", "blockUntilConnected", (IMP)rep_ids_block, (IMP *)&orig_ids_block);
+    }
+}
+
+/* Run 137 CPU sampler (diagnostic only).  Every few seconds log the user-space stack of the
+ * main thread and of each thread that is running, to find what keeps the CPU busy.  Kernel calls are looked up with
  * dlsym; nothing here allocates memory, because a suspended thread may hold the malloc lock. */
 extern void *dlsym(void *handle, const char *name);
 extern int open(const char *path, int flags, ...);
 extern int dup2(int from, int to);
 extern int usleep(unsigned int us);
 extern unsigned int mach_task_self_;
-#define SAMPLE_US 4000000u
+#define SAMPLE_US 8000000u
+#define SAMPLE_SYNC 4 /* flush the log every Nth sample; runs end in a forced power-off */
 #define SAMPLE_FRAMES 40
 static int (*p_task_threads)(unsigned, unsigned **, unsigned *);
 static int (*p_thread_info)(unsigned, int, int *, unsigned *);
@@ -646,6 +697,7 @@ static int (*p_vm_read_overwrite)(unsigned, unsigned, unsigned, unsigned, unsign
 static int (*p_vm_deallocate)(unsigned, unsigned, unsigned);
 static int (*p_port_deallocate)(unsigned, unsigned);
 static unsigned (*p_thread_self)(void);
+static int (*p_fsync)(int);
 
 static void sample_thread(unsigned th, unsigned idx)
 {
@@ -673,22 +725,24 @@ static void sample_thread(unsigned th, unsigned idx)
 
 static void *sampler_main(void *arg)
 {
-    unsigned self = p_thread_self();
+    unsigned self = p_thread_self(), ticks = 0;
     (void)arg;
     for (;;) {
         unsigned *list = 0, count = 0, i;
         usleep(SAMPLE_US);
+        stop_reconnect_loops();
         if (p_task_threads(mach_task_self_, &list, &count)) continue;
         wtime("SAMPLE");
         for (i = 0; i < count; i++) {
             int info[10];
             unsigned ic = 10;
-            /* THREAD_BASIC_INFO: info[6] is run_state, 1 = running */
-            if (list[i] != self && !p_thread_info(list[i], 3, info, &ic) && info[6] == 1)
+            /* THREAD_BASIC_INFO: info[6] is run_state, 1 = running.  Thread 0 is the main one. */
+            if (list[i] != self && !p_thread_info(list[i], 3, info, &ic) && (i == 0 || info[6] == 1))
                 sample_thread(list[i], i);
             p_port_deallocate(mach_task_self_, list[i]);
         }
         p_vm_deallocate(mach_task_self_, (unsigned)list, count * sizeof(*list));
+        if (++ticks % SAMPLE_SYNC == 0 && p_fsync) p_fsync(2);
     }
     return 0;
 }
@@ -709,6 +763,7 @@ static void start_sampler(void)
     SYM(p_vm_deallocate, "vm_deallocate");
     SYM(p_port_deallocate, "mach_port_deallocate");
     SYM(p_thread_self, "mach_thread_self");
+    SYM(p_fsync, "fsync");
     SYM(p_pthread_create, "pthread_create");
     SYM(p_slide, "_dyld_get_image_vmaddr_slide");
 #undef SYM
@@ -727,14 +782,16 @@ static void start_sampler(void)
 __attribute__((constructor)) static void probe_init(void)
 {
     if (!objc_getClass("SpringBoard")) {
-        /* Setup.app: sampler only, no hooks.  Its stderr is not captured, so use a file. */
+        /* Setup.app: sampler and reconnect stop only.  Its stderr is not captured, so use a file. */
         int fd = open("/var/mobile/Library/Logs/J3Setup.log", 0x0209 /* WRONLY|APPEND|CREAT */, 0644);
         if (fd >= 0) dup2(fd, 2);
         wtime("SETUP_PROBE constructor");
+        stop_reconnect_loops();
         start_sampler();
         return;
     }
     wmsg("constructor");
+    stop_reconnect_loops();
     start_sampler();
     install_class("SBFDeviceLockController", "_selectDeviceLockModel", (IMP)rep_select_model, (IMP *)&orig_select_model);
     install_inst("SBFDeviceLockController", "deviceLockModelRequestsDeviceWipe:", (IMP)rep_wipe_req, (IMP *)&orig_wipe_req);
