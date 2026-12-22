@@ -3415,10 +3415,18 @@ do carry one, and the slider reacted, so it is treated as harmless for now.
   the app launch trace.
 - boot.img sha256 `9ce8d035...b8e2`, rootfs sha256 `e8af5518...48d8`, 62 SYSTEM blocks changed from
   Run 143. Helper CDHash `f5a7aa140d2e6235833737c19f70606e5fc990f2`; all 17 hashes in the kernel once.
-- **Result (seen by the user; logs not read yet):** the first slide opened Setup, and the user got as
+- **Result (seen by the user):** the first slide opened Setup, and the user got as
   far as "Connect to iTunes". Hello appeared roughly 13 minutes after the reboot, as before.
 - Proven: a complete slide is enough for Setup to move on, and taps work on the screens after it.
-- Not known yet: whether buttons work, how long each screen took, and what starts MobileMail.
+- From the logs (var147): the slide was reported whole, x = 97 to 589 in 1.9 s, and the three taps
+  after it arrived within 0.3 to 0.5 s of lifting; no reports were missed. The helper got real-time
+  scheduling (`realtime=0` is success). Slide to last tap: about 62 s.
+- SpringBoard "finished startup after 531 s" (508 s in Run 143), of which about 223 s was its own CPU
+  time by the end of the run. TRANSITION_BOOT took 181 s (152 s in Run 143).
+- MobileMail was not launched in this run, so the trace could not show what starts it.
+- Setup logs "Couldn't find a WiFi device", as expected without a driver.
+- Not known: buttons. The helper logged no button events in this run (it did see volume up in an
+  earlier one). What the 300 s of start-up outside SpringBoard's CPU time goes to is still a guess.
 
 The earlier two-core build was not flashed. It becomes the run after this one: build with
 `J3_CPUS=2 make xnu ...` and look for `[J3C]` step 4 with `fiq1` rising.
