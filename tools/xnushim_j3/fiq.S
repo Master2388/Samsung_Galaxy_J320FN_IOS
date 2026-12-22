@@ -127,8 +127,8 @@ Ldbg_done:
         ldr     sp, [sp]
         str     r12, [sp, #0x10]        @ GICC_EOIR
         ubfx    sp, r12, #0, #10
-        cmp     sp, #16                 @ SGI? hand back as group 1 IRQ
-        bhs     2f
+        cmp     sp, #15                 @ SGI? hand back as group 1 IRQ.  SGI 15 is core 0
+        bhs     2f                      @ asking core 1 for a sample: nothing to hand back
         mov     r12, #1
         lsl     r12, r12, r9
         orr     sp, sp, r12, lsl #16
@@ -145,7 +145,13 @@ Ldbg_done:
         add     sp, sp, r9, lsl #2
         str     r12, [sp, #16]
         cmp     r9, #0
-        bne     3f
+        beq     7f
+        ldr     sp, =exy_core1_sample   @ for the status line
+        str     lr, [sp]
+        mrs     r12, spsr
+        str     r12, [sp, #4]
+        b       3f
+7:
         ldr     sp, =exy_fiq_sample
         str     lr, [sp]
         ldr     r12, [sp, #4]
@@ -273,6 +279,7 @@ exy_smp_entry:
         mvn     r1, #0
         str     r1, [r0, #0x180]        @ banked IDs 0..31: off, not pending, group 1
         str     r1, [r0, #0x280]
+        mvn     r1, #0x8000             @ except SGI 15: group 0 (FIQ)
         str     r1, [r0, #0x080]
         ldr     r1, =0x80808080
         add     r3, r0, #0x400
@@ -280,8 +287,8 @@ exy_smp_entry:
 1:      str     r1, [r3], #4
         subs    r4, r4, #1
         bne     1b
-        mov     r1, #1
-        str     r1, [r0, #0x100]        @ SGI 0 (IPI)
+        ldr     r1, =0x8001
+        str     r1, [r0, #0x100]        @ SGI 0 (IPI), SGI 15 (sample)
         ldr     r0, =0x12002000         @ GICC
         mov     r1, #0xf0
         str     r1, [r0, #0x04]
@@ -309,6 +316,9 @@ exy_mem_holes:                          @ start, end; sorted (Samsung DTS /memre
         .global exy_fiq_sample
 exy_fiq_sample:
         .word   0, 0, 0, 0, 0, 0, 0, 0
+        .global exy_core1_sample
+exy_core1_sample:                       @ core 1's last FIQ: lr, spsr
+        .word   0, 0
         .global exy_fiq_id
 exy_fiq_id:
         .word   0

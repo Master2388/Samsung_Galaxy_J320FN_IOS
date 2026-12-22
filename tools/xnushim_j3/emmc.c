@@ -83,6 +83,9 @@ static inline uint32_t ticks_now(void);
 /* Draw a fixed non-scrolling status strip (y=1250..1265, between the
  * text console rows and the heartbeat block at y=1268) directly from FIQ.
  * No console scrolling / shared cursor state, so no recursion. */
+extern uint32_t exy_ncpus;
+extern uintptr_t gicd;
+extern volatile uint32_t exy_smp_status[4], exy_core1_sample[2];
 static void fb_status(const char *s)
 {
     volatile uint32_t *fb = (volatile uint32_t *)0x9eb74000u;
@@ -174,7 +177,25 @@ void exy_debug_poll(void)
         }
     }
 
-    if (!exy_display_active) {
+    /* Two cores: "lr0 lr1 spsr1 step count1".  Ask core 1 for a fresh sample by FIQ, so its place
+     * shows even if its own timer has stopped.  Step 4: core 1 reached our entry code (smp.c). */
+    if (!exy_display_active && exy_ncpus > 1u) {
+        char b[40];
+        uint32_t p = 0;
+        status_hex(b, &p, exy_fiq_sample[0], 8);
+        b[p++] = ' ';
+        status_hex(b, &p, exy_core1_sample[0], 8);
+        b[p++] = ' ';
+        status_hex(b, &p, exy_core1_sample[1], 8);
+        b[p++] = ' ';
+        status_dec(b, &p, exy_smp_status[0]);
+        b[p++] = ' ';
+        status_dec(b, &p, exy_fiq_sample[5]);
+        b[p] = 0;
+        fb_status(b);
+        if (exy_smp_status[0] == 4u)
+            *(volatile uint32_t *)(gicd + 0xf00u) = (2u << 16) | 15u;   /* GICD_SGIR, group 0 */
+    } else if (!exy_display_active) {
         char b[40];
         uint32_t p = 0;
         b[p++] = 'P'; b[p++] = '=';

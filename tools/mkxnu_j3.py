@@ -703,6 +703,12 @@ def build(cmdline, emmc_root=False, emmc_var=False, trust_cache=()):
     ncpus = next((int(t[5:]) for t in cmdline.split() if t.startswith("cpus=")), 1)
     assert ncpus in (1, 2), "only cores 0 and 1 have a timer"
     put(syms["exy_ncpus"], struct.pack("<I", ncpus))
+    if ncpus > 1:
+        # cpu_idle takes the core out of cache coherency (bic r5, r5, #0x40: ACTLR.SMP) on each idle
+        # pass.  That is Cortex-A9 code; a Cortex-A7 must keep the bit set while its caches are on.
+        site, old = 0x800bd404, bytes.fromhex("25f04005")
+        assert img[site - start:site - start + 4] == old, "cpu_idle moved"
+        put(site, bytes.fromhex("25f00005"))
     put(syms["exy_smp_boot_info"] + 12, struct.pack("<2I", MEMSIZE, top))
     if emmc_root:
         put(syms["exy_emmc_lba"], struct.pack("<I", EMMC_SYSTEM_LBA))

@@ -3478,8 +3478,16 @@ Guesses: nothing else uses the added memory; the modem's processor stays out of 
 - For the next two-core build: keep ACTLR.SMP set in idle, and show core 1's PC, step and timer count on
   the status line.
 
-## Run 146 (built, UNTESTED): one core, 8-line storage
+## Run 146 (flashed 00:31, result pending): one core, 8-line storage
 
 - The Run 145 kernel with `J3_CPUS=1`; SYSTEM is unchanged. Separates the two changes and measures
   what the storage mode does to the boot time (`[J3I]`, `[J3M]`).
 - boot.img sha256 `bd35323f...f4b3`.
+
+## Next two-core build (code ready, UNTESTED, not in Run 146)
+
+- With more than one core, `cpu_idle` no longer clears ACTLR.SMP (`0x800bd404`). Still a guess that
+  this caused the Run 145 freeze.
+- Status line with two cores: core 0 address, core 1 address, core 1 CPSR, start step, core 1 FIQ count.
+  Core 0 asks core 1 for a sample by SGI 15 (a FIQ), so core 1's place shows even if its timer has
+  stopped. An address and count that no longer change mean core 1 does not take FIQs at all.
