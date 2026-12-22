@@ -3500,15 +3500,26 @@ Guesses: nothing else uses the added memory; the modem's processor stays out of 
 - Checked in the kernel: nothing clears the mappings above the memory size when phys == virt, and the
   kernel's own address range starts at `0xc0000000` for any memory size.
 - No fallback: if iOS cannot use the added memory it will probably stop early in the boot.
-- **Result (user's timing, logs not read yet):** Hello after 6:30 to 7 minutes (8 in Run 146). Proven:
-  iOS boots to Hello with the added memory. Not known yet: how much of it is used.
+- **Result:** Hello after 6:30 to 7 minutes (user's timing; 8 in Run 146). Slide, taps and Setup up to
+  "Connect to iTunes" work; no glitch at Hello this time. SpringBoard start-up 356 s (403 s).
+- Memory: about 200 MiB still free at the end, no page-outs. Storage: 256 MiB read (1,129 MiB in Run 146),
+  24 s in transfers, no retries. So most of the earlier reads were the same data read again.
+- CPU time at the end: SpringBoard 30 s (223 s in Run 144), backboardd 26 s, Setup 3 s.
+- **What the boot waits for:** 42 of the 45 SpringBoard main thread samples up to 420 s are inside
+  `+[AVSystemController sharedAVSystemController]` (Celestial). mediaserverd is disabled, so creating
+  the controller fails. The function tries 25 times with a 0.25 s sleep each, returns nil and does not
+  remember it; SpringBoard's media and volume code calls it again and again.
 
-## Run 148 (built, UNTESTED): two cores, 418 MiB
+## Run 148 (built, UNTESTED): one core, no repeated waits for the audio service
 
-- `J3_CPUS=2 J3_MEM=big`, with the idle change and the two-core status line below. SYSTEM is unchanged.
-  boot.img sha256 `a445acd6...a56d`.
+- `libj3probe` replaces `sharedAVSystemController`: one attempt, then the same nil at once; it looks again
+  after a minute. When an attempt succeeds the original function runs. Used in SpringBoard and Setup.
+- `J3_CPUS=1 J3_MEM=big`. boot.img sha256 `502b505f...521c`, rootfs sha256 `451f1c46...fa89`, 51 SYSTEM
+  blocks changed. Probe CDHash `e4a52684e85690959292762197f27586270fcfbd`; all 17 hashes in the kernel once.
+- Still a guess: how much of the 350 s disappears, and whether other waits show up behind it.
+- The second core moves to a later run: with 60 s of CPU time in a 7 minute boot it could not help much.
 
-## Changes for the second core after Run 145 (UNTESTED, in Run 148)
+## Changes for the second core after Run 145 (UNTESTED)
 
 - With more than one core, `cpu_idle` no longer clears ACTLR.SMP (`0x800bd404`). Still a guess that
   this caused the Run 145 freeze.

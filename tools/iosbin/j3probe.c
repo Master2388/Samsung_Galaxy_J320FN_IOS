@@ -679,8 +679,39 @@ static void rep_ids_block(id self, SEL cmd)
     if (n++ == 0) wtime("IDS_BLOCK_UNTIL_CONNECTED skipped");
 }
 /* Safe to call again: a framework may be loaded after the constructor has run. */
+/* Run 148: mediaserverd is disabled on this port.  sharedAVSystemController then tries to create the
+ * controller 25 times, sleeping 0.25 s before each, returns nil and does not remember that, so every
+ * caller waits again (42 of 45 main thread samples in Run 147's first 420 s).  Try once; after a
+ * failure return the same nil at once, and look again after a minute in case audio has appeared. */
+ORIG(av_shared, sel_fn_t);
+static id rep_av_shared(id self, SEL cmd)
+{
+    static volatile long failed_at;
+    static volatile unsigned long skipped;
+    struct timeval tv = { 0 };
+    id o;
+    gettimeofday(&tv, 0);
+    if (failed_at && tv.tv_sec - failed_at < 60) {
+        skipped++;
+        return 0;
+    }
+    o = m0(m0(self, "alloc"), "init");
+    if (o) {
+        failed_at = 0;
+        m0(o, "release");
+        return orig_av_shared(self, cmd);
+    }
+    gettimeofday(&tv, 0);
+    failed_at = tv.tv_sec;
+    wtime("AV_CONTROLLER unavailable");
+    wkv("AV_CONTROLLER", "skipped", skipped);
+    return 0;
+}
+
 static void stop_reconnect_loops(void)
 {
+    if (!orig_av_shared && objc_getClass("AVSystemController"))
+        install_class("AVSystemController", "sharedAVSystemController", (IMP)rep_av_shared, (IMP *)&orig_av_shared);
     if (!orig_mc_reconnect && objc_getClass("MCProfileConnection")) {
         install_inst("MCProfileConnection", "_createAndResumeXPCConnection", (IMP)rep_mc_reconnect, (IMP *)&orig_mc_reconnect);
         install_inst("MCProfileConnection", "_createAndResumePublicXPCConnection", (IMP)rep_mc_reconnect_pub, (IMP *)&orig_mc_reconnect_pub);
