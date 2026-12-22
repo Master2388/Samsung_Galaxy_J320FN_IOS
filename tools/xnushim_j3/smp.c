@@ -1,0 +1,125 @@
+/*
+ * Second CPU core (Cortex-A7 core 1) for the iPhone4,1 kernel on SC9830.
+ *
+ * Kernel side (cpu_data lookup, entry through start_cpu at 0x800c7010) follows m0xnu (GPL-3.0),
+ * where the same kernel runs on four cores.  Power-on order: Samsung's platsmp.c.
+ * Only used when the boot arguments ask for more than one CPU (exy_ncpus, set by mkxnu_j3.py).
+ */
+#include <stdint.h>
+
+#define AP_AHB_PA      0x20e00000u
+#define CA7_RST_SET    0x08u        /* bit n: core n held in reset */
+#define HOLDING_PEN    0x14u        /* bit n: core n may leave the boot ROM */
+#define CPU_JUMP       0x18u        /* + 4n: address the boot ROM jumps to */
+#define PMU_PA         0x402b0000u
+#define PD_C1_CFG      0x08u
+#define PD_AUTO        (1u << 24)
+#define PD_FORCE_OFF   (1u << 25)
+#define PD_DELAYS      ((4u << 16) | (4u << 8) | 4u)
+#define PWR_STATUS0    0xbcu
+
+#define CPU_DATA_ENTRIES (*(uint32_t **)0x803e60b0u)   /* {pa, va, 0, 0} per CPU */
+#define KERN_FAILURE   5
+
+typedef uintptr_t (*ml_io_map_t)(uintptr_t pa, uint32_t size);
+#define ml_io_map ((ml_io_map_t)0x800c0bf5)
+
+extern uintptr_t syscnt;
+extern void exy_smp_timer_init(void);
+extern void exy_smp_entry(void);
+
+uint32_t exy_smp_boot_info[5] __attribute__((aligned(64))) = {
+    0x00020001u, 0x80000000u, 0x80000000u, 0u, 0u  /* memory size, page tables: mkxnu_j3.py */
+};
+uint32_t exy_smp_cpu_data_pa[4] __attribute__((aligned(64)));
+volatile uint32_t exy_smp_entered[4] __attribute__((aligned(64)));
+volatile uint32_t exy_smp_status[4];    /* step reached, reset reg, power config, power status */
+
+static inline uint32_t rd(uintptr_t a) { return *(volatile uint32_t *)a; }
+static inline void wr(uintptr_t a, uint32_t v) { *(volatile uint32_t *)a = v; }
+
+/* Core 1 starts with its caches off, so what it reads must be in RAM. */
+static void clean(const volatile void *p, uint32_t len)
+{
+    uintptr_t a = (uintptr_t)p & ~63u, e = (uintptr_t)p + len;
+    for (; a < e; a += 64u)
+        __asm__ volatile("mcr p15, 0, %0, c7, c10, 1" :: "r"(a) : "memory");
+    __asm__ volatile("dsb" ::: "memory");
+}
+
+static void delay_ms(uint32_t ms)
+{
+    uint32_t t = rd(syscnt + 0x0cu);
+    for (uint32_t i = 0; i < 20000000u && rd(syscnt + 0x0cu) - t <= ms; i++)
+        ;
+}
+
+int j3_find_cpu(void *iocpu)
+{
+    uint32_t *e = CPU_DATA_ENTRIES;
+    for (int i = 0; e && iocpu && i < 4; i++) {
+        uint8_t *va = (uint8_t *)(uintptr_t)e[i * 4 + 1];
+        if (va && *(void **)(va + 0x2c) == iocpu)
+            return i;
+    }
+    return -1;
+}
+
+int exy_cpu_start(void *self, uint32_t start_pa, uint32_t arg_pa)
+{
+    (void)start_pa; (void)arg_pa;
+    int cpu = j3_find_cpu(self);
+    if (cpu == 0)
+        return 0;
+    if (cpu != 1 || exy_smp_status[0])
+        return KERN_FAILURE;            /* only core 1 has a timer here, and it starts once */
+    exy_smp_status[0] = 1;
+
+    uint32_t *e = CPU_DATA_ENTRIES;
+    uint8_t *cpu0 = (uint8_t *)(uintptr_t)e[1], *cpu1 = (uint8_t *)(uintptr_t)e[5];
+    uintptr_t ahb = ml_io_map(AP_AHB_PA, 0x1000), pmu = ml_io_map(PMU_PA, 0x1000);
+    if (!cpu0 || !e[4] || !ahb || !pmu)
+        return KERN_FAILURE;
+
+    /* timer callbacks, timebase address and interrupt handler, as on core 0 */
+    for (uint32_t off = 0x74u; off <= 0x88u; off += 4u)
+        *(uint32_t *)(cpu1 + off) = *(uint32_t *)(cpu0 + off);
+    if (!*(uint32_t *)(cpu1 + 0xbcu))
+        *(uint32_t *)(cpu1 + 0xbcu) = *(uint32_t *)(cpu0 + 0xbcu);
+    exy_smp_timer_init();
+
+    exy_smp_cpu_data_pa[1] = e[4];
+    clean(cpu1, 0x2c0u);
+    clean((void *)0x800c7440u, 4u);     /* start_cpu's jump target, filled in at run time */
+    clean((void *)exy_smp_boot_info[4], 0x8000u);
+    clean(exy_smp_boot_info, sizeof(exy_smp_boot_info));
+    clean(exy_smp_cpu_data_pa, sizeof(exy_smp_cpu_data_pa));
+    clean(exy_smp_entered, sizeof(exy_smp_entered));
+    /* core 1 updates this line with its caches off: drop our copy */
+    __asm__ volatile("mcr p15, 0, %0, c7, c14, 1\ndsb" :: "r"(exy_smp_entered) : "memory");
+    exy_smp_status[0] = 2;
+
+    wr(ahb + CPU_JUMP + 4u, (uint32_t)(uintptr_t)exy_smp_entry & ~3u);
+    wr(ahb + HOLDING_PEN, rd(ahb + HOLDING_PEN) | 2u);
+    wr(ahb + CA7_RST_SET, rd(ahb + CA7_RST_SET) | 2u);
+    wr(pmu + PD_C1_CFG, PD_DELAYS);
+    wr(pmu + PD_C1_CFG, PD_DELAYS | PD_AUTO);
+    __asm__ volatile("dsb" ::: "memory");
+    delay_ms(1);
+    exy_smp_status[1] = rd(ahb + CA7_RST_SET);
+    exy_smp_status[2] = rd(pmu + PD_C1_CFG);
+    if ((exy_smp_status[2] & PD_FORCE_OFF) || !(exy_smp_status[1] & 2u))
+        return KERN_FAILURE;            /* registers did not take: leave the core off */
+    wr(ahb + CA7_RST_SET, rd(ahb + CA7_RST_SET) & ~2u);
+    __asm__ volatile("dsb\nsev" ::: "memory");
+
+    for (int i = 0; i < 100; i++) {
+        __asm__ volatile("mcr p15, 0, %0, c7, c6, 1\ndsb" :: "r"(exy_smp_entered) : "memory");
+        if (exy_smp_entered[1])
+            break;
+        delay_ms(1);
+    }
+    exy_smp_status[3] = rd(pmu + PWR_STATUS0);
+    exy_smp_status[0] = exy_smp_entered[1] ? 4 : 3;
+    return exy_smp_entered[1] ? 0 : KERN_FAILURE;
+}

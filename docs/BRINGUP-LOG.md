@@ -3334,3 +3334,23 @@ up outside the repository, each checked by SHA-256.
 - Guesses: launchd starts the new service, and backboardd accepts its events.
 - j3touchd CDHash `f5c0d5f317e9413841a75901d5b8cfbead327e20`; boot.img sha256 `5ac90b9f…2cfd`; rootfs
   sha256 `dcb6a7a7…0f68`; 58 SYSTEM blocks changed. Host tests 13/13 and four C tests OK.
+
+## Second CPU core: first version written (UNTESTED, not in any flashed build)
+
+m0xnu runs this same iOS kernel on four cores (its README lists `cpus=4` as working), so the kernel
+side follows its method. The SC9830 parts come from Samsung's `platsmp.c` and `timer_sc8830.c`.
+
+- `smp.c`: gives core 1 its CPU data, sets the boot ROM jump address (`0x20e00018 + 4`), releases it
+  from the holding pen, powers it on (PMU `0x402b0008`) and waits up to 100 ms for it to report in.
+  If it does not, the kernel is told that the start failed.
+- `fiq.S`: core 1's entry (own interrupt registers, then the kernel's `start_cpu` at `0x800c7010`).
+- Core 1's timer is APTIMER0 (`0x40220000`), interrupt ID 61. Core 0 keeps GPTIMER0, ID 60.
+- The PMIC bus is now locked across cores. It was only protected against interrupts on the same
+  core, which was enough for one core. eMMC transfers already use a kernel mutex.
+- Off by default. `cpus=2` in the boot arguments turns it on; the two images differ in 2 bytes.
+
+Checked: both images build, core 1's entry code disassembles as written, host tests pass. The iPhone
+device tree already describes `cpu1`.
+
+Guesses: core 1 leaves the boot ROM in the same (secure) state as core 0; the rest of the shim
+(display, touch, logging) copes with two cores.

@@ -617,10 +617,10 @@ def build_shim(text_va, data_va):
     with tempfile.TemporaryDirectory() as d:
         elf = os.path.join(d, "shim.elf")
         objs = []
-        for src in ("shim.c", "fb.c", "font8x8.c", "shim_hw.c", "emmc.c", "aks.c", "disp.c", "touch.c", "buttons.c", "gpu.c", "diag.c"):
+        for src in ("shim.c", "fb.c", "font8x8.c", "shim_hw.c", "emmc.c", "aks.c", "disp.c", "touch.c", "buttons.c", "gpu.c", "smp.c", "diag.c"):
             obj = os.path.join(d, src[:-2] + ".o")
             subprocess.run([CC, *cflags, "-c", "-o", obj, f"{SHIM_DIR}/{src}"], check=True)
-            if src in ("emmc.c", "aks.c", "disp.c", "touch.c", "buttons.c", "gpu.c", "diag.c"):
+            if src in ("emmc.c", "aks.c", "disp.c", "touch.c", "buttons.c", "gpu.c", "smp.c", "diag.c"):
                 subprocess.run([CROSS + "objcopy", "--prefix-alloc-sections=.drv", obj], check=True)
             objs.append(obj)
         # Everything executable must live in the kernel __TEXT padding:
@@ -692,6 +692,10 @@ def build(cmdline, emmc_root=False, emmc_var=False, trust_cache=()):
         put(tc_phys, tc)
         put(syms["exy_tc_head"], struct.pack("<I", tc_phys))
     put(DRV_AREA[0], drv)
+    ncpus = next((int(t[5:]) for t in cmdline.split() if t.startswith("cpus=")), 1)
+    assert ncpus in (1, 2), "only cores 0 and 1 have a timer"
+    put(syms["exy_ncpus"], struct.pack("<I", ncpus))
+    put(syms["exy_smp_boot_info"] + 12, struct.pack("<2I", MEMSIZE, top))
     if emmc_root:
         put(syms["exy_emmc_lba"], struct.pack("<I", EMMC_SYSTEM_LBA))
     if emmc_var:

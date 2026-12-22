@@ -109,17 +109,9 @@ static inline uint32_t ticks(void) { return ~rd(gpt0 + 0x30u); } /* 32.768 kHz, 
 static inline void dmb(void) { __asm__ volatile("dmb" ::: "memory"); }
 
 /* ---- PMIC over ADI.  The watchdog feed uses the same bus from the timer FIQ, so FIQ and IRQ
- * are off for each access (a few microseconds). ---- */
-static inline uint32_t irq_off(void)
-{
-    uint32_t f;
-    __asm__ volatile("mrs %0, cpsr\ncpsid if" : "=r"(f) :: "memory");
-    return f;
-}
-static inline void irq_restore(uint32_t f)
-{
-    __asm__ volatile("msr cpsr_c, %0" :: "r"(f) : "memory");
-}
+ * are off and the bus is locked for each access (a few microseconds). ---- */
+extern uint32_t j3_adi_lock(void);
+extern void j3_adi_unlock(uint32_t f);
 
 int j3_pmic_read(uint32_t off, uint32_t *out)
 {
@@ -129,14 +121,14 @@ int j3_pmic_read(uint32_t off, uint32_t *out)
     if (bits < 8 || bits > 15)
         return -1;
     mask = (1u << bits) - 1u;
-    f = irq_off();
+    f = j3_adi_lock();
     wr(adi + 0x24u, want);
     for (i = 0; i < 2000u; i++) {
         v = rd(adi + 0x28u);
         if (!(v & 0x80000000u))
             break;
     }
-    irq_restore(f);
+    j3_adi_unlock(f);
     /* the reply carries the register address; do not trust a value without it */
     if ((v & 0x80000000u) || ((v >> 16) & mask) != (want & mask))
         return -1;
@@ -146,7 +138,7 @@ int j3_pmic_read(uint32_t off, uint32_t *out)
 
 int j3_pmic_write(uint32_t off, uint32_t v)
 {
-    uint32_t i, ok = 0, got = 0, f = irq_off();
+    uint32_t i, ok = 0, got = 0, f = j3_adi_lock();
     for (i = 0; i < 2000u && !ok; i++)
         ok = rd(adi + 0x2cu) & (1u << 10);  /* write queue empty */
     if (ok) {
@@ -154,7 +146,7 @@ int j3_pmic_write(uint32_t off, uint32_t v)
         for (i = 0, ok = 0; i < 2000u && !ok; i++)
             ok = rd(adi + 0x2cu) & (1u << 10);
     }
-    irq_restore(f);
+    j3_adi_unlock(f);
     return ok && !j3_pmic_read(off, &got) && got == v ? 0 : -1;
 }
 

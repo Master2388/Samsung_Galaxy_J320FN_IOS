@@ -103,6 +103,17 @@ Ldbg_done:
         str     sp, [r10, #0x0c]
         b       4f
 5:
+        cmp     r11, #61                @ core 1's timer -> clear APTIMER0 TMR_INT(0)
+        bne     6f
+        ldr     r9, =apt0
+        ldr     r9, [r9]
+        ldr     sp, [r9, #0x0c]
+        orr     sp, sp, #8
+        str     sp, [r9, #0x0c]
+        mrc     p15, 0, r9, c0, c0, 5
+        and     r9, r9, #3
+        b       4f
+6:
         cmp     r11, #63                @ AP system timer -> ack SYSCNT
         bne     4f
         mov     sp, #8
@@ -218,6 +229,46 @@ exy_get_decrementer:                    @ ticks to exy_deadline[cpu]
         cmpeq   r0, #0x80000000
         mvnhs   r0, #0x80000000
         bx      lr
+        .ltorg
+
+/*
+ * Core 1 arrives here from the boot ROM: MMU and caches off, physical = virtual.
+ * Sets up its own (banked) interrupt registers and enters the kernel's start_cpu.
+ */
+        .section .drv.text, "ax", %progbits
+        .balign 4
+        .global exy_smp_entry
+exy_smp_entry:
+        cpsid   aif, #0x13
+        mrc     p15, 0, r2, c0, c0, 5
+        and     r2, r2, #3
+        ldr     r0, =0x12001000         @ GICD
+        mvn     r1, #0
+        str     r1, [r0, #0x180]        @ banked IDs 0..31: off, not pending, group 1
+        str     r1, [r0, #0x280]
+        str     r1, [r0, #0x080]
+        ldr     r1, =0x80808080
+        add     r3, r0, #0x400
+        mov     r4, #8
+1:      str     r1, [r3], #4
+        subs    r4, r4, #1
+        bne     1b
+        mov     r1, #1
+        str     r1, [r0, #0x100]        @ SGI 0 (IPI)
+        ldr     r0, =0x12002000         @ GICC
+        mov     r1, #0xf0
+        str     r1, [r0, #0x04]
+        mov     r1, #0x0f               @ as on core 0
+        str     r1, [r0, #0x00]
+        ldr     r3, =exy_smp_entered
+        mov     r4, #1
+        str     r4, [r3, r2, lsl #2]
+        ldr     r0, =exy_smp_boot_info
+        ldr     r3, =exy_smp_cpu_data_pa
+        ldr     r1, [r3, r2, lsl #2]
+        dsb
+        isb
+        ldr     pc, =0x800c7010         @ start_cpu
         .ltorg
 
         .data
