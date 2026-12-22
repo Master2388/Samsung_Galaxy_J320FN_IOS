@@ -3527,7 +3527,7 @@ Guesses: nothing else uses the added memory; the modem's processor stays out of 
   18 s later, with SpringBoard and Setup starting again, so the end of that restart was not recorded.
 - The second core moves to a later run: with 60 s of CPU time in a 7 minute boot it could not help much.
 
-## Run 149 (built, UNTESTED): lock and home screen instead of Setup
+## Run 149: the home screen works, and Settings opens
 
 - `libj3probe` answers SpringBoard's two questions (`J3_SKIP_SETUP`): `-[SBSetupManager updateInSetupMode]`
   returns NO and clears setup mode; `-[SBLockdownManager lockdownState]` returns 3 (what SpringBoard stores
@@ -3537,6 +3537,10 @@ Guesses: nothing else uses the added memory; the modem's processor stays out of 
   blocks changed. Probe CDHash `5204927aafb0b166ce9987941cd47c59eb873ac4`; all 17 hashes once.
 - Expected: the boot goes through `lockUIFromSource:7`, which Setup boots skip, so the lock screen comes
   first. Neither it nor the home screen has been shown on this phone before.
+- **Result (seen by the user, logs not read yet):** the home screen appeared in about the same time as
+  Hello did in Run 148. It works but is quite slow; Settings opened and could be used.
+- Not known yet: what the slowness comes from (drawing without the GPU is the first suspect), and which
+  other apps start.
 
 ## Changes for the second core after Run 145 (UNTESTED)
 
