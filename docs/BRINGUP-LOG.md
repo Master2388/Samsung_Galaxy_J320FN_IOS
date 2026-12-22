@@ -3136,7 +3136,7 @@ healthy.
 - That Setup draws its first screen once it is past this call. `run` goes on to use Wi-Fi,
   telephony, location and other services, and any of them could block as well.
 
-## Run 139 (built, UNTESTED): limit Setup's waits for disabled services
+## Run 139: limit Setup's waits for disabled services
 
 - Setup.app only: `ACDispatchCerberus` waits at most 2 s. The caller then gets nil, and
   `-[SetupController run]` has a branch for having no account.
@@ -3146,3 +3146,23 @@ healthy.
 - Markers in `J3Setup.log`: `UNSTICK ready=1`, `AC_WAIT timed out`, `SEM_STUCK signalled`.
 - dylib CDHash `0591688121f3739b2f6f2abc0bf696e52fd98b52`; boot.img sha256 `8a6be447…cc04f4`;
   rootfs sha256 `cdb1ef96…f52b41`. Host tests 13/13.
+
+### Run 139 result (var143): the Setup "Hello" screen is on the display
+
+**Milestone.** About 14 minutes after the reboot the Apple logo went away and Setup's Hello screen
+appeared, not stretched and with no visible faults, changing language very slowly. Reported by the
+user from the device; photo to follow. var is healthy.
+
+**Proven (log)**
+- `TX_DID_COMPLETE` was logged for the first time, 78 s after SpringBoard began the switch to Setup.
+- The 2 s limit was enough: `AC_WAIT timed out` five times, `SEM_STUCK` never.
+- The languages later stopped changing. That was not a crash or a hang: both logs run to the end
+  and both main threads are idle in their run loops. 265 s after the switch completed, SpringBoard
+  logged "screen turning off" and `LOCK_UI enter source=5`.
+
+**Likely, not proven**
+- That lock is the idle auto-lock, because without a touch driver there is no user activity.
+- The last frame stayed visible because the display shim does not turn the panel off.
+- The empty battery icon is not a real reading: there is no battery driver.
+
+**Next:** stop the auto-lock while there is no touch input, then the IST3038C touch driver (M4).
