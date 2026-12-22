@@ -161,4 +161,12 @@ tests/test_tools.py        host unit tests
   `3.10.100`) and firmware dump (`leddaz-dump-stash/samsung_j3xnlte_dump`)
   for hardware facts only; no vendor files are redistributed here.
 
+### AI assistance
+
+This port was developed by [Master2388](https://github.com/Master2388) with
+help from:
+
+* DeepSeek Flash v4.1 1214 (DeepSeek)
+* Claude Opus 5.6 (Anthropic), through Claude Code
+
 License: GPL-3.0 (see `LICENSE`).
