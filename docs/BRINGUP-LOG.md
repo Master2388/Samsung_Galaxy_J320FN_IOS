@@ -2742,3 +2742,25 @@ display/UI shim. Expected local file:
   and wipe-request stack lines will identify the model and trigger; if it
   never appears, dyld ignored the inserted library and the next step is a
   non-env injection or a less invasive SpringBoard patch.
+
+* Run 128 pull check (var128): `var128` is the **same boot continued**
+  from Run 127, not a fresh Run 128 boot: `SpringBoard.log` bytes are an
+  exact prefix of var128 (115938 -> 148050), SpringBoard is still PID14
+  (same boot line/pointers), and no `/var/mobile/Library/Logs/j3probe.log`
+  exists. Therefore the injected probe did not execute yet (rootfs not
+  booted/rebooted into the Run 128 image). The extra ~4 minutes of the same
+  boot (ps snapshots 818..840, final PID 52 tccd) still give useful data:
+  SpringBoard stays alive and reaches lock-screen setup-mode state
+  (`ISRootSettings_10.plist` missing 02:52:57; `Can't show lock screen
+  camera grabber! ... isUserFullySetUp: 0, userSetUpExplanation: "In setup
+  mode"` at 02:53:27 and 02:54:12), a second `PUIProgressWindow` init at
+  02:54:03, `_UIGraphicsDrawIntoImageContextWithOptions: cannot draw into
+  NULL context` at 02:54:53, and `UITextEffectsWindow`/`UIInputSetContainerView`
+  constraint logs at 02:54:56; still no Setup.app `purplebuddy` process in
+  ps and no `com.apple.purplebuddy.plist`/sentinel. `keybagd.log.0` now has
+  repeated `Could not open /private/var/keybags/systembag.kb: No such file
+  or directory` / `KBLoadLoadKeyBagFile: Unable to load keybag: -1` at
+  02:52:59, 02:53:07 and 02:53:13; `/private/var/keybags` remains empty.
+  Next step is to actually apply the Run 128 SYSTEM diff, reboot to a new
+  boot, and pull the fresh var image; the probe log should then identify
+  the wipe model/HasSEP and trigger.
