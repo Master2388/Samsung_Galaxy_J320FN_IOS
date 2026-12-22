@@ -3419,7 +3419,7 @@ do carry one, and the slider reacted, so it is treated as harmless for now.
   far as "Connect to iTunes". Hello appeared roughly 13 minutes after the reboot, as before.
 - Proven: a complete slide is enough for Setup to move on, and taps work on the screens after it.
 - From the logs (var147): the slide was reported whole, x = 97 to 589 in 1.9 s, and the three taps
-  after it arrived within 0.3 to 0.5 s of lifting; no reports were missed. The helper got real-time
+  after it (each held 0.3 to 0.5 s) arrived complete; the helper logged no missed reports. The helper got real-time
   scheduling (`realtime=0` is success). Slide to last tap: about 62 s.
 - SpringBoard "finished startup after 531 s" (508 s in Run 143), of which about 223 s was its own CPU
   time by the end of the run. TRANSITION_BOOT took 181 s (152 s in Run 143).
