@@ -48,6 +48,11 @@ uint32_t finger_mask(const struct finger *prev, const struct finger *cur)
     return 0;
 }
 
+/* Buttons from tools/xnushim_j3/buttons.c: home, power, volume up, volume down. */
+static const uint16_t button_usage[4] = { 0x40, 0x30, 0xe9, 0xea }; /* consumer page */
+/* Power is only logged for now: iOS would switch the screen off, and this port cannot wake it. */
+#define BUTTONS_SENT 0xdu
+
 #ifndef J3_HOST_TEST
 typedef const void *CFTypeRef;
 extern uint32_t kIOMasterPortDefault;
@@ -64,6 +69,7 @@ extern CFTypeRef IOHIDEventCreateDigitizerEvent(CFTypeRef, uint64_t, uint32_t, u
     uint32_t, uint32_t, float, float, float, float, float, uint32_t, uint32_t, uint32_t);
 extern CFTypeRef IOHIDEventCreateDigitizerFingerEvent(CFTypeRef, uint64_t, uint32_t, uint32_t,
     uint32_t, float, float, float, float, float, uint32_t, uint32_t, uint32_t);
+extern CFTypeRef IOHIDEventCreateKeyboardEvent(CFTypeRef, uint64_t, uint32_t, uint32_t, uint32_t, uint32_t);
 extern void IOHIDEventAppendEvent(CFTypeRef, CFTypeRef, uint32_t);
 extern void IOHIDEventSetIntegerValue(CFTypeRef, uint32_t, long);
 extern void IOHIDEventSetSenderID(CFTypeRef, uint64_t);
@@ -215,6 +221,26 @@ static void send_touch(void *client, const struct finger *prev, const struct fin
     CFRelease(hand);
 }
 
+static void send_buttons(void *client, uint32_t prev, uint32_t cur)
+{
+    uint32_t i;
+    for (i = 0; i < 4u; i++) {
+        uint32_t down = (cur >> i) & 1u;
+        CFTypeRef e;
+        if (!(((prev ^ cur) >> i) & 1u))
+            continue;
+        LOG("button 0x%x %s\n", button_usage[i], down ? "down" : "up");
+        if (!((BUTTONS_SENT >> i) & 1u))
+            continue;
+        e = IOHIDEventCreateKeyboardEvent(0, mach_absolute_time(), 0x0c, button_usage[i], down, 0);
+        if (!e)
+            continue;
+        IOHIDEventSetSenderID(e, sender);
+        IOHIDEventSystemClientDispatchEvent(client, e);
+        CFRelease(e);
+    }
+}
+
 /* The client's server port; 0 while backboardd is not reachable (same field m0xnu checks). */
 static uint32_t client_port(void *c) { return c ? ((const uint32_t *)c)[2] : 0; }
 
@@ -222,7 +248,8 @@ int main(void)
 {
     const volatile struct share_head *sh = (const volatile struct share_head *)0xffff4e00u;
     struct finger slot[TP_MAX] = {{0}}, prev[TP_MAX] = {{0}}, t[TP_MAX];
-    uint32_t seen = 0, ticks = 0, logged = 0, i;
+    const volatile uint32_t *btn = (const volatile uint32_t *)0xffff4fc0u;
+    uint32_t held = 0, seen = 0, ticks = 0, logged = 0, i;
     void *dev, *client = 0;
     int down = 0;
 
@@ -245,6 +272,11 @@ int main(void)
             find_sender(client);
         } else if (!sender_known && ticks % 256u == 0) {
             find_sender(client);
+        }
+        if (btn[0] == 0x4a33424eu && btn[1] != held) {
+            uint32_t now = btn[1];
+            send_buttons(client, held, now);
+            held = now;
         }
         seq = sh->w[W_SEQ];
         if (sh->w[W_MAGIC] != TP_MAGIC || seq == seen || (seq & 1u))

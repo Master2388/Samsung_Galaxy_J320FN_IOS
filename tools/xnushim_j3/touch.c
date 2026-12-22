@@ -97,6 +97,7 @@ typedef uintptr_t (*tp_io_map_t)(uintptr_t, uint32_t);
 #define commpage_ptr (*(uint8_t *volatile *)0x80457114)
 
 extern uintptr_t gpt0, syscnt;
+extern void j3_buttons_start(void);
 static uintptr_t i2c, adi;
 static void *tp_tc;
 static struct tp_share *sh;
@@ -120,7 +121,7 @@ static inline void irq_restore(uint32_t f)
     __asm__ volatile("msr cpsr_c, %0" :: "r"(f) : "memory");
 }
 
-static int pmic_read(uint32_t off, uint32_t *out)
+int j3_pmic_read(uint32_t off, uint32_t *out)
 {
     uint32_t cfg = rd(adi + 0x1cu), v = 0, i, f;
     int bits = (int)(cfg & 0x3fu) - (int)((cfg >> 11) & 0x1fu) + 1;
@@ -143,7 +144,7 @@ static int pmic_read(uint32_t off, uint32_t *out)
     return 0;
 }
 
-static int pmic_write(uint32_t off, uint32_t v)
+int j3_pmic_write(uint32_t off, uint32_t v)
 {
     uint32_t i, ok = 0, got = 0, f = irq_off();
     for (i = 0; i < 2000u && !ok; i++)
@@ -154,25 +155,25 @@ static int pmic_write(uint32_t off, uint32_t v)
             ok = rd(adi + 0x2cu) & (1u << 10);
     }
     irq_restore(f);
-    return ok && !pmic_read(off, &got) && got == v ? 0 : -1;
+    return ok && !j3_pmic_read(off, &got) && got == v ? 0 : -1;
 }
 
 /* 3.0 V first, then on; only the vddsim2 bits change. */
 static int tp_power(void)
 {
     uint32_t pd, vol, want;
-    if (pmic_read(PMIC_LDO_PD, &pd) || pmic_read(PMIC_LDO_V5, &vol))
+    if (j3_pmic_read(PMIC_LDO_PD, &pd) || j3_pmic_read(PMIC_LDO_V5, &vol))
         return -1;
     if (!sh->pd0 && !sh->vol0) {
         sh->pd0 = pd | 0x10000u;
         sh->vol0 = vol | 0x10000u;
     }
     want = (vol & 0xffu) | SIM2_3V0;
-    if (vol != want && pmic_write(PMIC_LDO_V5, want))
+    if (vol != want && j3_pmic_write(PMIC_LDO_V5, want))
         return -1;
-    if ((pd & SIM2_PD) && pmic_write(PMIC_LDO_PD, pd & ~SIM2_PD))
+    if ((pd & SIM2_PD) && j3_pmic_write(PMIC_LDO_PD, pd & ~SIM2_PD))
         return -1;
-    if (pmic_read(PMIC_LDO_PD, &sh->pd1) || pmic_read(PMIC_LDO_V5, &sh->vol1))
+    if (j3_pmic_read(PMIC_LDO_PD, &sh->pd1) || j3_pmic_read(PMIC_LDO_V5, &sh->vol1))
         return -1;
     return 0;
 }
@@ -359,6 +360,8 @@ static void tp_step(void *p0, void *p1)
     if (tp_state == 1u) {
         if (!adi)
             adi = tp_io_map(ADI_PA, 0x9000u);
+        if (adi)
+            j3_buttons_start();
         err = !adi ? 1u : tp_power() ? 2u : 0u;
         next = 300u;                /* the chip loads its firmware after power-on */
     } else if (tp_state == 2u) {

@@ -3262,3 +3262,20 @@ Run 140 plus the touch driver's first hardware test. It does not pass touches to
   release bit, hold the core in reset, power it up, release the reset.
 - Missing: a timer for each core (all timing now uses the single GPTIMER0), interrupts between
   cores, start-up code that turns on the MMU and caches coherently, and device tree entries.
+
+### Physical buttons (written, NOT in a flashed build)
+
+- `tools/xnushim_j3/buttons.c`: home and volume up from the SCI keypad (`0x40250000`), power and
+  volume down from PMIC EIC inputs 2 and 10, polled every 40 ms and shared at commpage + `0xfc0`.
+- `j3touchd` sends home and volume to iOS. Power is only logged: iOS would switch the screen off,
+  and this port cannot wake it yet.
+- Proven on the Mac only: decoding (`tests/buttons_test.c`), and that the full kernel links with it.
+
+## GPU: how close m0xnu's driver is (read from code, nothing tried)
+
+- Same family: Mali-400 here (`0x60000000`, 2 pixel processors) and in m0xnu (4 pixel processors),
+  on the same iOS kernel. m0xnu supplies a kernel driver, a Mesa Lima build and an iOS GL driver.
+- Needs replacing for this phone: GPU power, clock and voltage control, all physical addresses,
+  the memory pools (m0xnu's are at `0x62000000` to `0x7e000000`), the outer cache handling (PL310)
+  and the display hand-over.
+- Needs checking: whether its code can be told to use 2 pixel processors throughout.
