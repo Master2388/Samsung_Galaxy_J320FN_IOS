@@ -15,7 +15,7 @@
 #include <stdint.h>
 
 #define PHYS_TO_KV_OFF   0u          /* SC9830 XNU identity map (phys == virt) */
-#define XNU_RAM_END_PA   0x87800000u /* PHYS + MEMSIZE (120 MiB) */
+#define XNU_RAM_END_PA   0x9eb00000u /* largest MEMSIZE in mkxnu_j3.py; a sanity check only */
 #define DISP_FB_PA       0x9eb74000u /* loader / DISPC0 OSD base buffer */
 #define DISP_W           720u
 #define DISP_H           1280u

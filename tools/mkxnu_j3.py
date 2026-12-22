@@ -28,7 +28,9 @@ READELF = CROSS + "readelf"
 # SC9830: DRAM at 0x80000000 and XNU virtual base is also 0x80000000.
 PHYS = 0x80000000
 VIRT = 0x80000000
-MEMSIZE = 0x07800000        # 120 MiB (up to SMEM at 0x87800000)
+# J3_MEM=big: up to just below the framebuffer's 1 MiB section (0x9eb00000).  exy_page_skip keeps
+# iOS out of the modem's areas on the way.  Default: 120 MiB, up to the first of them.
+MEMSIZE = 0x1eb00000 if os.environ.get("J3_MEM") == "big" else 0x07800000
 PRAM_PA = 0x94000000        # persistent RAM (unused by XNU MEMSIZE)
 FB_PA = 0x9eb74000
 FB_W, FB_H, FB_BPP = 720, 1280, 32
@@ -692,6 +694,12 @@ def build(cmdline, emmc_root=False, emmc_var=False, trust_cache=()):
         put(tc_phys, tc)
         put(syms["exy_tc_head"], struct.pack("<I", tc_phys))
     put(DRV_AREA[0], drv)
+    # pmap_startup: cmp r9, r3; beq 0x800330f2 -> bl exy_page_skip (Thumb to Thumb)
+    site, old = 0x80033086, bytes.fromhex("994533d0")
+    assert img[site - start:site - start + 4] == old, "pmap_startup loop moved"
+    d = (syms["exy_page_skip"] & ~1) - (site + 4)
+    assert 0 <= d < 1 << 22
+    put(site, struct.pack("<2H", 0xf000 | (d >> 12), 0xf800 | ((d >> 1) & 0x7ff)))
     ncpus = next((int(t[5:]) for t in cmdline.split() if t.startswith("cpus=")), 1)
     assert ncpus in (1, 2), "only cores 0 and 1 have a timer"
     put(syms["exy_ncpus"], struct.pack("<I", ncpus))

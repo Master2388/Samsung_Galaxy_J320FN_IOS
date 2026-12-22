@@ -846,6 +846,27 @@ static void log_smp(void)
     wraw("\n", 1);
 }
 
+/* Storage counters (tools/xnushim_j3/emmc.c, exy_emmc_publish) and iOS's own memory counters:
+ * free, active, inactive, wired pages, then page-ins and page-outs since boot. */
+static unsigned (*p_host_self)(void);
+static int (*p_host_stats)(unsigned, int, unsigned *, unsigned *);
+static void log_io(void)
+{
+    const volatile unsigned *w = (const volatile unsigned *)0xffff4fb0u;
+    unsigned v[16] = { 0 }, n = 15, i;
+    if (w[3]) {
+        wstr("[J3I] kib_read,kib_written,ms_busy,lines");
+        for (i = 0; i < 4; i++) { wstr(" "); whex(w[i]); }
+        wraw("\n", 1);
+    }
+    if (p_host_self && p_host_stats && !p_host_stats(p_host_self(), 2, v, &n)) {
+        wstr("[J3M] free,active,inactive,wired,pageins,pageouts");
+        for (i = 0; i < 4; i++) { wstr(" "); whex(v[i]); }
+        wstr(" "); whex(v[6]); wstr(" "); whex(v[7]);
+        wraw("\n", 1);
+    }
+}
+
 static void *sampler_main(void *arg)
 {
     unsigned self = p_thread_self(), ticks = 0;
@@ -856,7 +877,7 @@ static void *sampler_main(void *arg)
         stop_reconnect_loops();
         if (p_task_threads(mach_task_self_, &list, &count)) continue;
         wtime("SAMPLE");
-        if (!in_setup) { log_touch(); if (ticks % 4 == 0) log_smp(); }
+        if (!in_setup) { log_touch(); if (ticks % 4 == 0) { log_smp(); log_io(); } }
         for (i = 0; i < count; i++) {
             int info[10];
             unsigned ic = 10;
@@ -888,6 +909,8 @@ static void start_sampler(void)
     SYM(p_port_deallocate, "mach_port_deallocate");
     SYM(p_thread_self, "mach_thread_self");
     SYM(p_fsync, "fsync");
+    SYM(p_host_self, "mach_host_self");
+    SYM(p_host_stats, "host_statistics");
     SYM(p_pthread_create, "pthread_create");
     SYM(p_slide, "_dyld_get_image_vmaddr_slide");
 #undef SYM

@@ -28,6 +28,7 @@ extern uintptr_t syscnt;
 extern volatile uint32_t putc_smp;            /* shim.c: lock the console from now on */
 extern volatile uint32_t exy_fiq_sample[8];    /* fiq.S: [4 + n] counts core n's timer interrupts */
 extern uint32_t exy_ncpus;
+extern void exy_emmc_publish(volatile uint32_t *w);
 extern void exy_smp_timer_init(void);
 extern void exy_smp_entry(void);
 
@@ -68,6 +69,7 @@ void j3_smp_publish(void)
     volatile uint32_t *w = (volatile uint32_t *)commpage_ptr;
     if (!w)
         return;
+    exy_emmc_publish(w + 0xfb0u / 4u);
     w += SMP_SHARE_OFF / 4u;
     for (int i = 0; i < 4; i++)
         w[2 + i] = exy_smp_status[i];

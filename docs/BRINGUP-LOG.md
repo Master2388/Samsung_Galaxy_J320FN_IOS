@@ -3419,3 +3419,26 @@ do carry one, and the slider reacted, so it is treated as harmless for now.
 
 The earlier two-core build was not flashed. It becomes the run after this one: build with
 `J3_CPUS=2 make xnu ...` and look for `[J3C]` step 4 with `fiq1` rising.
+
+## Where the 13 minutes go: storage and memory (code ready, UNTESTED)
+
+Found while reviewing the boot, during Run 144:
+
+- eMMC runs on 1 of 8 data lines at 24 MHz: at most 3 MB/s, and the CPU waits in a loop meanwhile.
+- iOS gets 120 MiB of the phone's 1.5 GiB, because the modem's shared memory starts at `0x87800000`.
+  The iPhone 4S has 512 MiB. A guess: iOS keeps dropping code pages and reading them again.
+- SpringBoard's own start-up took 508 s in Run 143 (backboardd log).
+
+How much of the boot each one costs has not been measured. Written, not in a flashed build:
+
+- `emmc.c`: 8 data lines at the same clock (theoretical limit 24 MB/s). The GPT header is read 16 times
+  on the wide bus and compared with the 1-line copy before the wide bus is used. A failed transfer
+  is retried, and drops back to 1 line if it keeps failing. Before, a failed transfer was not retried.
+- `J3_MEM=big make xnu ...`: memory up to `0x9eb00000`. `exy_page_skip` in pmap_startup's loop steps
+  over shared memory, the modem area and the panic log, which leaves about 418 MiB. Default: 120 MiB.
+- The display code rejected surfaces above 120 MiB; it now accepts the larger range.
+- New lines in SpringBoard.log: `[J3I]` (KiB read and written, ms spent in transfers, data lines and
+  retries) and `[J3M]` (free, active, inactive, wired pages, page-ins, page-outs).
+- Probe CDHash `afcaec05a7fcb4f286732849a564f9b7053319e1`: not yet in the trust cache or a rootfs.
+
+Guesses: nothing else uses the added memory; the modem's processor stays out of it.

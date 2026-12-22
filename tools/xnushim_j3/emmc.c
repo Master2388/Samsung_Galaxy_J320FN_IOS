@@ -493,7 +493,7 @@ static int sdhost_host_init(void)
     sh_wr32(SH_DELAY_READ_POS, EMMC_DLY_RPOS);
     sh_wr32(SH_DELAY_READ_NEG, EMMC_DLY_RNEG);
 
-    /* 1-bit bus, SDMA, SDR12 legacy timing. */
+    /* 1-bit bus, SDMA, SDR12 legacy timing; emmc_try_8bit() widens the bus later. */
     sh_wr8(SH_HOST_CTRL, 0x00);
     sh_wr16(SH_HOST_CTRL_2, 0x0000);
     sdhost_set_clock(EMMC_INIT_CLK);
@@ -687,13 +687,6 @@ static int sdhost_xfer(int write, uint8_t index, uint32_t lba, uint32_t blocks,
     return 0;
 }
 
-static int sdhost_read_blocks_raw(uint8_t index, uint32_t arg,
-                                  uint32_t blocks, uint8_t *dst,
-                                  uint32_t *err_status)
-{
-    return sdhost_xfer(0, index, arg, blocks, dst, err_status);
-}
-
 static int sdhost_read_data(uint8_t index, uint32_t arg, uint8_t *dst,
                             uint32_t *err_status)
 {
@@ -715,6 +708,95 @@ static void unstuff_cid(uint32_t *cid, char *name)
 }
 
 static uint8_t emmc_ext_csd[512] __attribute__((aligned(8)));
+
+/* Data lines in use, and counters for tools/iosbin/j3probe.c (exy_emmc_publish). */
+static uint32_t bus_width = 1;
+static uint32_t io_read_blocks, io_write_blocks, io_busy_ticks, io_retries;
+
+/* CMD6 sets one EXT_CSD byte.  183 = bus width (0: 1 line, 2: 8 lines). */
+static int emmc_switch(uint32_t index, uint32_t value)
+{
+    uint32_t rsp = 0, sr = 0, err = 0;
+    if (sdhost_cmd(6, (3u << 24) | (index << 16) | (value << 8), RSP_48_BUSY,
+                   INT_CMD_END | INT_TRAN_END, &rsp, &err) != 0)
+        return -1;
+    if (sdhost_cmd(13, card_rca << 16, RSP_48, INT_CMD_END, &sr, &err) != 0)
+        return -2;
+    return (sr & 0x80u) ? -3 : 0;       /* SWITCH_ERROR */
+}
+
+static int emmc_set_width(uint32_t lines)
+{
+    int rc = emmc_switch(183, lines == 8u ? 2u : 0u);
+    if (rc)
+        return rc;
+    sh_wr8(SH_HOST_CTRL, lines == 8u ? 0x20u : 0x00u);
+    bus_width = lines;
+    delay_ms(1);
+    return 0;
+}
+
+/* The board wires all eight lines (Samsung DTS caps).  Same 24 MHz clock and timing as before, so
+ * only the number of lines changes.  Every block carries a CRC per line that the controller
+ * checks; on top of that, compare known data read both ways before trusting the wide bus. */
+static void emmc_try_8bit(void)
+{
+    static uint8_t one[512] __attribute__((aligned(8))), wide[512] __attribute__((aligned(8)));
+    uint32_t err = 0;
+    int ok;
+    if (sdhost_read_data(17, 1, one, &err) != 0)    /* GPT header */
+        return;
+    ok = emmc_set_width(8) == 0;
+    for (int n = 0; ok && n < 16; n++) {
+        ok = sdhost_read_data(17, 1, wide, &err) == 0;
+        for (uint32_t i = 0; ok && i < 512u; i++)
+            ok = wide[i] == one[i];
+    }
+    if (!ok) {
+        /* the card may already be wide while the host is not, or the reverse */
+        sh_wr8(SH_HOST_CTRL, 0x00);
+        emmc_set_width(1);
+        bus_width = 1;
+    }
+    puts_("[j3xnu] eMMC data lines: ");
+    putdec_(bus_width);
+    emmc_putc('\n');
+}
+
+/* One transfer; after an error on the wide bus try again, and go back to one line if it persists. */
+static int emmc_xfer_retry(int write, uint8_t index, uint32_t lba, uint32_t n, void *mem, uint32_t *err)
+{
+    uint32_t t0 = ticks_now();
+    int rc = sdhost_xfer(write, index, lba, n, mem, err);
+    for (int i = 0; rc != 0 && i < 4; i++) {
+        uint32_t rsp = 0, e2 = 0;
+        io_retries++;
+        log_err("eMMC retry, status ", *err);
+        sdhost_cmd(12, 0, RSP_48_BUSY, INT_CMD_END | INT_TRAN_END, &rsp, &e2); /* leave data state */
+        delay_ms(2);
+        if (i == 1 && bus_width == 8u) {
+            sh_wr8(SH_HOST_CTRL, 0x00);
+            emmc_set_width(1);
+        }
+        *err = 0;
+        rc = sdhost_xfer(write, index, lba, n, mem, err);
+    }
+    io_busy_ticks += ticks_now() - t0;
+    if (write)
+        io_write_blocks += n;
+    else
+        io_read_blocks += n;
+    return rc;
+}
+
+/* Commpage + 0xfb0: KiB read, KiB written, ms spent in transfers, lines | retries << 8. */
+void exy_emmc_publish(volatile uint32_t *w)
+{
+    w[0] = io_read_blocks / 2u;
+    w[1] = io_write_blocks / 2u;
+    w[2] = io_busy_ticks / 4096u * 125u + io_busy_ticks % 4096u * 125u / 4096u;
+    w[3] = bus_width | io_retries << 8;
+}
 
 static int emmc_init_card(void)
 {
@@ -807,6 +889,7 @@ static int emmc_init_card(void)
                    ((uint32_t)emmc_ext_csd[214] << 16) |
                    ((uint32_t)emmc_ext_csd[215] << 24);
 
+    emmc_try_8bit();
     card_ready = 1;
     return 0;
 }
@@ -819,8 +902,7 @@ static int emmc_read_blocks(uint32_t lba, uint32_t count, void *dst)
     while (count) {
         uint32_t n = count > EMMC_DMA_MAX_BLOCKS ? EMMC_DMA_MAX_BLOCKS : count;
         uint32_t err = 0;
-        int rc = sdhost_read_blocks_raw((uint8_t)(n > 1 ? 18 : 17),
-                                        lba, n, p, &err);
+        int rc = emmc_xfer_retry(0, (uint8_t)(n > 1 ? 18 : 17), lba, n, p, &err);
         if (rc != 0) {
             log_err("eMMC read fail err=", err ? err : (uint32_t)(-rc));
             return rc;
@@ -841,8 +923,7 @@ static int emmc_write_blocks(uint32_t lba, uint32_t count, const void *src)
         uint32_t n = count > EMMC_DMA_MAX_BLOCKS ? EMMC_DMA_MAX_BLOCKS : count;
         uint32_t err = 0;
         /* sdhost_xfer handles single and multi; 32 KiB chunks use CMD25. */
-        int rc = sdhost_xfer(1, (uint8_t)(n > 1 ? 25 : 24),
-                             lba, n, (void *)p, &err);
+        int rc = emmc_xfer_retry(1, (uint8_t)(n > 1 ? 25 : 24), lba, n, (void *)p, &err);
         if (rc != 0) {
             log_err("eMMC write fail err=", err ? err : (uint32_t)(-rc));
             return rc;

@@ -232,6 +232,33 @@ exy_get_decrementer:                    @ ticks to exy_deadline[cpu]
         .ltorg
 
 /*
+ * pmap_startup's loop hands every page from the end of the kernel to the end of memory to the VM.
+ * Its "cmp r9, r3; beq done" (0x80033086) calls this instead: r3 = next page, r9 = end.  Pages the
+ * phone reserves for the modem are stepped over.  They stay mapped but iOS never uses them.
+ */
+        .thumb
+        .thumb_func
+        .global exy_page_skip
+exy_page_skip:
+        push    {r0, r1, r2}
+        ldr     r0, =exy_mem_holes
+1:      ldm     r0!, {r1, r2}
+        cbz     r1, 2f
+        cmp     r3, r1
+        blo     1b
+        cmp     r3, r2
+        bhs     1b
+        mov     r3, r2
+        b       1b
+2:      pop     {r0, r1, r2}
+        cmp     r9, r3
+        beq     3f
+        bx      lr
+3:      ldr     pc, =0x800330f3         @ loop done
+        .ltorg
+        .arm
+
+/*
  * Core 1 arrives here from the boot ROM: MMU and caches off, physical = virtual.
  * Sets up its own (banked) interrupt registers and enters the kernel's start_cpu.
  */
@@ -272,6 +299,12 @@ exy_smp_entry:
         .ltorg
 
         .data
+        .balign 4
+exy_mem_holes:                          @ start, end; sorted (Samsung DTS /memreserve/)
+        .word   0x87800000, 0x87d00000  @ shared memory with the modem
+        .word   0x89600000, 0x8d980000  @ modem
+        .word   0x94000000, 0x94010000  @ PRAM_PA in mkxnu_j3.py: the kernel's panic log
+        .word   0, 0
         .balign 32
         .global exy_fiq_sample
 exy_fiq_sample:

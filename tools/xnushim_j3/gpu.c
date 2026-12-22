@@ -17,7 +17,7 @@
 struct gpu_share { uint32_t magic, step, err, pwr, pmu, gp_ver, pp_ver[MALI_PP_COUNT], l2_size, clk; };
 #define GPU_SHARE_OFF 0xf80u        /* in the commpage, between touch and buttons */
 #define GPU_MAGIC     0x4a334750u   /* J3GP */
-_Static_assert(sizeof(struct gpu_share) <= 0x40u, "commpage space");
+_Static_assert(sizeof(struct gpu_share) <= 0x30u, "commpage space; storage counters follow at 0xfb0");
 
 /* 0 = Mali-400 with both pixel processors, otherwise a bit for each part that did not match. */
 uint32_t j3_gpu_id_check(uint32_t gp, const uint32_t *pp)
