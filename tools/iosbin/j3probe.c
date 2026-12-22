@@ -172,6 +172,11 @@ typedef void (*void1_fn_t)(id, SEL, id);
 typedef void (*voidu_fn_t)(id, SEL, unsigned int);
 typedef id (*init_fn_t)(id, SEL);
 typedef void (*refresh_fn_t)(id, SEL, id, unsigned int);
+typedef BOOL (*bool_fn_t)(id, SEL);
+typedef BOOL (*bool_uint_fn_t)(id, SEL, unsigned int);
+typedef void (*void_bool_fn_t)(id, SEL, BOOL);
+typedef void (*void_ptr_fn_t)(id, SEL, unsigned char *);
+typedef id (*id_fn_t)(id, SEL);
 
 ORIG(select_model, sel_fn_t);
 static id rep_select_model(id self, SEL cmd)
@@ -282,6 +287,169 @@ static void rep_edu_refresh(id self, SEL cmd, id state, unsigned int notify)
     wkv("EDU_REFRESH exit", "pendingWipe", bivar(self, "_pendingWipe"));
 }
 
+ORIG(setup_update, bool_fn_t);
+static BOOL rep_setup_update(id self, SEL cmd)
+{
+    static int last = -1;
+    BOOL r;
+    wmsg("SETUP_UPDATE enter");
+    r = orig_setup_update(self, cmd);
+    if ((int)r != last) {
+        last = (int)r;
+        wkv("SETUP_UPDATE result", "inSetupMode", r ? 1UL : 0UL);
+    }
+    return r;
+}
+
+ORIG(setup_is, bool_fn_t);
+static BOOL rep_setup_is(id self, SEL cmd)
+{
+    static int last = -1;
+    BOOL r = orig_setup_is(self, cmd);
+    if ((int)r != last) {
+        last = (int)r;
+        wkv("SETUP_IS result", "inSetupMode", r ? 1UL : 0UL);
+    }
+    return r;
+}
+
+ORIG(setup_set, void_bool_fn_t);
+static void rep_setup_set(id self, SEL cmd, BOOL arg)
+{
+    wkv("SETUP_SET enter", "arg", arg ? 1UL : 0UL);
+    orig_setup_set(self, cmd, arg);
+    wkv("SETUP_SET exit", "arg", arg ? 1UL : 0UL);
+}
+
+ORIG(setup_app, id_fn_t);
+static id rep_setup_app(id self, SEL cmd)
+{
+    id r;
+    wmsg("SETUP_APP enter");
+    r = orig_setup_app(self, cmd);
+    wcls("SETUP_APP result", r);
+    if (r) {
+        id bid = m0(r, "bundleIdentifier");
+        wstr("[J3P] SETUP_APP id="); wstr(tostr(bid)); wraw("\n", 1);
+    }
+    return r;
+}
+
+ORIG(app_did_finish, void1_fn_t);
+static void rep_app_did_finish(id self, SEL cmd, id arg)
+{
+    wmsg("APP_DID_FINISH enter");
+    orig_app_did_finish(self, cmd, arg);
+    wmsg("APP_DID_FINISH exit");
+}
+
+ORIG(perform_deferred, void_fn_t);
+static void rep_perform_deferred(id self, SEL cmd)
+{
+    wmsg("PERFORM_DEFERRED enter");
+    orig_perform_deferred(self, cmd);
+    wmsg("PERFORM_DEFERRED exit");
+}
+
+ORIG(transition_boot, void_ptr_fn_t);
+static void rep_transition_boot(id self, SEL cmd, unsigned char *arg)
+{
+    wkv("TRANSITION_BOOT enter", "arg", arg ? (unsigned long)*arg : 0x100UL);
+    orig_transition_boot(self, cmd, arg);
+    wkv("TRANSITION_BOOT exit", "arg", arg ? (unsigned long)*arg : 0x100UL);
+}
+
+ORIG(maybe_buddy, void_bool_fn_t);
+static void rep_maybe_buddy(id self, SEL cmd, BOOL arg)
+{
+    wkv("MAYBE_BUDDY enter", "arg", arg ? 1UL : 0UL);
+    orig_maybe_buddy(self, cmd, arg);
+    wmsg("MAYBE_BUDDY exit");
+}
+
+ORIG(activation_changed, void1_fn_t);
+static void rep_activation_changed(id self, SEL cmd, id arg)
+{
+    wmsg("ACTIVATION_CHANGED enter");
+    orig_activation_changed(self, cmd, arg);
+    wmsg("ACTIVATION_CHANGED exit");
+}
+
+typedef BOOL (*launch_fn_t)(id, SEL, id, BOOL);
+ORIG(launch_app, launch_fn_t);
+static BOOL rep_launch_app(id self, SEL cmd, id ident, BOOL susp)
+{
+    BOOL r;
+    wstr("[J3P] LAUNCH_APP "); wstr(tostr(ident));
+    wkv(" LAUNCH_APP susp", "susp", susp ? 1UL : 0UL);
+    r = orig_launch_app(self, cmd, ident, susp);
+    wkv(" LAUNCH_APP result", "ok", r ? 1UL : 0UL);
+    return r;
+}
+
+/* MediaLibrary diagnostics: only installed if MusicLibrary is loaded. */
+ORIG(ml3_willopen, void1_fn_t);
+static void rep_ml3_willopen(id self, SEL cmd, id conn)
+{
+    wmsg("ML3_WILLOPEN enter");
+    if (conn) {
+        id p = m0(conn, "databasePath");
+        wstr("[J3P] ML3_WILLOPEN path="); wstr(tostr(p)); wraw("\n", 1);
+    }
+    orig_ml3_willopen(self, cmd, conn);
+    wmsg("ML3_WILLOPEN exit");
+}
+
+ORIG(ml3_open, bool_fn_t);
+static BOOL rep_ml3_open(id self, SEL cmd)
+{
+    BOOL r;
+    wmsg("ML3_OPEN enter");
+    r = orig_ml3_open(self, cmd);
+    wkv("ML3_OPEN result", "ok", r ? 1UL : 0UL);
+    return r;
+}
+
+ORIG(ml3_openflags, bool_uint_fn_t);
+static BOOL rep_ml3_openflags(id self, SEL cmd, unsigned int flags)
+{
+    BOOL r;
+    wkv("ML3_OPENFLAGS enter", "flags", flags);
+    r = orig_ml3_openflags(self, cmd, flags);
+    wkv("ML3_OPENFLAGS result", "ok", r ? 1UL : 0UL);
+    return r;
+}
+
+ORIG(ml3_handleopen, bool_uint_fn_t);
+static BOOL rep_ml3_handleopen(id self, SEL cmd, unsigned int code)
+{
+    BOOL r;
+    wkv("ML3_HANDLEOPEN enter", "code", code);
+    r = orig_ml3_handleopen(self, cmd, code);
+    wkv("ML3_HANDLEOPEN result", "ret", r ? 1UL : 0UL);
+    return r;
+}
+
+ORIG(ml3_writable, bool_fn_t);
+static BOOL rep_ml3_writable(id self, SEL cmd)
+{
+    BOOL r;
+    wmsg("ML3_WRITABLE enter");
+    r = orig_ml3_writable(self, cmd);
+    wkv("ML3_WRITABLE result", "ok", r ? 1UL : 0UL);
+    return r;
+}
+
+ORIG(ml3_fileexists, bool_fn_t);
+static BOOL rep_ml3_fileexists(id self, SEL cmd)
+{
+    BOOL r;
+    wmsg("ML3_FILEEXISTS enter");
+    r = orig_ml3_fileexists(self, cmd);
+    wkv("ML3_FILEEXISTS result", "ok", r ? 1UL : 0UL);
+    return r;
+}
+
 static void install_inst(const char *clsname, const char *selname, IMP repl, IMP *orig)
 {
     Class cls = objc_getClass(clsname);
@@ -320,5 +488,29 @@ __attribute__((constructor)) static void probe_init(void)
     install_inst("SBFDeviceLockModelJournaledDefaults", "_persistentStateQueue_evaluatePendingWipe", (IMP)rep_jd_eval, (IMP *)&orig_jd_eval);
     install_inst("SBFDeviceLockModelSEP", "_refreshStateForMkbState:notify:", (IMP)rep_sep_refresh, (IMP *)&orig_sep_refresh);
     install_inst("SBFDeviceLockModelEducationalMode", "_refreshStateForMkbState:notify:", (IMP)rep_edu_refresh, (IMP *)&orig_edu_refresh);
+    install_inst("SBSetupManager", "updateInSetupMode", (IMP)rep_setup_update, (IMP *)&orig_setup_update);
+    install_inst("SBSetupManager", "isInSetupMode", (IMP)rep_setup_is, (IMP *)&orig_setup_is);
+    install_inst("SBSetupManager", "_setInSetupMode:", (IMP)rep_setup_set, (IMP *)&orig_setup_set);
+    install_inst("SBApplicationController", "setupApplication", (IMP)rep_setup_app, (IMP *)&orig_setup_app);
+    install_inst("SBLockScreenManager", "activationChanged:", (IMP)rep_activation_changed, (IMP *)&orig_activation_changed);
+    install_inst("SBLockScreenManager", "_maybeLaunchBuddyForcingCheckIfNotBricked:", (IMP)rep_maybe_buddy, (IMP *)&orig_maybe_buddy);
+    install_inst("SpringBoard", "applicationDidFinishLaunching:", (IMP)rep_app_did_finish, (IMP *)&orig_app_did_finish);
+    install_inst("SpringBoard", "_performDeferredLaunchWork", (IMP)rep_perform_deferred, (IMP *)&orig_perform_deferred);
+    install_inst("SpringBoard", "_transitionToBootDestination:", (IMP)rep_transition_boot, (IMP *)&orig_transition_boot);
+    install_inst("SpringBoard", "launchApplicationWithIdentifier:suspended:", (IMP)rep_launch_app, (IMP *)&orig_launch_app);
+    if (objc_getClass("ML3MusicLibrary")) {
+        install_inst("ML3MusicLibrary", "connectionWillOpenDatabase:", (IMP)rep_ml3_willopen, (IMP *)&orig_ml3_willopen);
+    } else {
+        wmsg("ML3MusicLibrary no-class");
+    }
+    if (objc_getClass("ML3DatabaseConnection")) {
+        install_inst("ML3DatabaseConnection", "open", (IMP)rep_ml3_open, (IMP *)&orig_ml3_open);
+        install_inst("ML3DatabaseConnection", "_openWithFlags:", (IMP)rep_ml3_openflags, (IMP *)&orig_ml3_openflags);
+        install_inst("ML3DatabaseConnection", "_handleConnectionErrorWhileOpening:", (IMP)rep_ml3_handleopen, (IMP *)&orig_ml3_handleopen);
+        install_inst("ML3DatabaseConnection", "_databaseFilesAreWritable", (IMP)rep_ml3_writable, (IMP *)&orig_ml3_writable);
+        install_inst("ML3DatabaseConnection", "_databaseFileExists", (IMP)rep_ml3_fileexists, (IMP *)&orig_ml3_fileexists);
+    } else {
+        wmsg("ML3DatabaseConnection no-class");
+    }
     wmsg("constructor done");
 }

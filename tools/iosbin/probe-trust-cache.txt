@@ -1,5 +1,5 @@
-# Run130/131 temporary SpringBoard probe trust hashes
+# Run133 temporary SpringBoard probe trust hashes
 # patched SpringBoard (LC_LOAD_DYLIB libj3probe) preserving entitlements
 ed671ffbc3a2280892f64a503157246d2ef33a96
-# /usr/lib/libj3probe.dylib (stderr-logging build)
-9db30c09d2f13ca8ac86227a2599b184ba5a482b
+# /usr/lib/libj3probe.dylib (Run133 setup/medialibrary diagnostic build)
+932521ac3e96bf7388b6fd6ee2b301f85ca976a0

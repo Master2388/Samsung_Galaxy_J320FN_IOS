@@ -2891,3 +2891,61 @@ display/UI shim. Expected local file:
   glitched apple logo/wipe progress), then boot TWRP and pull the next var
   image. Expect `[J3P]` `WIPE_REQ`/`SB_WIPE`/`WIPE_NOW`/`BEGIN_RESET` or
   `BEGIN_RESETTING` lines revealing the actual trigger.
+
+* Run 132 result (var134): var134 contains **two probe boots** in the
+  raw image (`[J3P] sb_init done ret=0x18882820` and `ret=0x18882200`).
+  The latest boot's `j3ps.log` snapshot group (898..919) shows SpringBoard
+  PID14 alive through the final pull at ~3 minutes, alongside medialibraryd
+  19, DataMigrator 43, MobileGestaltHelper 45, tccd 49 and ps 52. There is
+  still no `Setup.app`/`purplebuddy` process and no Setup screen.
+  Earlier boot records in the same var image do show SpringBoard dying with
+  `NSGenericException: Could not open database file at
+  /var/mobile/Media/iTunes_Control/iTunes/MediaLibrary.sqlitedb` (PID14
+  thread 560/446/509) and respawning as PID43/PID46, confirming the
+  MediaLibrary failure is boot-state dependent rather than fixed by simply
+  leaving the daemon enabled. The raw image also holds a SpringBoard
+  `PUIProgressWindow initWithOptions: 0` record at 02:50:28 in the latest
+  PID14:272 log block, but the probe emitted no `WIPE_REQ`/`SB_WIPE`/
+  `WIPE_NOW`/`BEGIN_RESET`/`BEGIN_RESETTING` markers, so the old
+  "wipe progress" interpretation is not confirmed. Mounted/fsck'd
+  `SpringBoard.log` is truncated at 02:50:00 because the var HFS+ catalog/
+  extent state is inconsistent after the forced TWRP pull; raw carving is
+  required for the tail of the serial log.
+  Static analysis for the next blocker: `-[SpringBoard
+  _transitionToBootDestination:]` checks `-[SBSetupManager isInSetupMode]`
+  and has a dedicated "transitioning at boot to Setup" branch.
+  `-[SBSetupManager updateInSetupMode]` derives setup mode from
+  `BYSetupAssistantNeedsToRun()` (SetupAssistant.framework), which checks
+  `com.apple.purplebuddy.notbackedup` `SetupDone`, ManagedConfiguration
+  `shouldShowSetupAssistant`, managed-Apple-ID login state and mini-buddy
+  prefs. `SBLockScreenManager` also has `-_maybeLaunchBuddyForcingCheckIfNotBricked:`.
+  Since setup prefs are absent but Setup.app never launches, the exact
+  branch/return values need runtime capture.
+* Run 133 prep: extend `tools/iosbin/j3probe.c` with setup/buddy and
+  MediaLibrary diagnostics (no behavior changes): hooks for
+  `SBSetupManager updateInSetupMode/isInSetupMode/_setInSetupMode:`,
+  `SBApplicationController setupApplication`,
+  `SBLockScreenManager activationChanged:/_maybeLaunchBuddyForcingCheckIfNotBricked:`,
+  `SpringBoard applicationDidFinishLaunching:`,
+  `_performDeferredLaunchWork`, `_transitionToBootDestination:` and
+  `launchApplicationWithIdentifier:suspended:`, plus (when the classes are
+  loaded) `ML3MusicLibrary connectionWillOpenDatabase:` and
+  `ML3DatabaseConnection open/_openWithFlags:/_handleConnectionErrorWhileOpening:/_databaseFilesAreWritable/_databaseFileExists`.
+  New probe dylib sha256
+  `84ac02c578b6b8dc7d322c387b7b4e878f5b5eecff15f3ad01bad0fda2e0ee9a`,
+  CDHash `932521ac3e96bf7388b6fd6ee2b301f85ca976a0`; updated
+  `tools/iosbin/probe-trust-cache.txt`. Rootfs backup
+  `out/rootfs-j3-run132.hfsx` sha256
+  `6b7bfa06817e61330f9cc7ecc7d548d8f2b1a7b78820e273dc6a521bae78cb00`;
+  updated `out/rootfs-j3.hfsx` sha256
+  `b0c724ccf074a0343cd85aba4a86630ad4b94d6d9a0cfae4f049f2c1b09ec317`
+  (only `/usr/lib/libj3probe.dylib` replaced; SYSTEM sparse diff 57/515971
+  4 KiB blocks in 10 runs including HFS metadata). Rebuilt kernel
+  `out/xnu-boot.img` sha256
+  `10f826c0bc1f08733ee966b9f6cc7ab3e0ef34a426134b963830192e383e6aa3`
+  (`out/xnu_flat.bin` sha256
+  `134e0e52ae3279fc5e18b8ce96958d98d64d2195f4da0289eace4a3f29e196bf`);
+  new trust hashes verified present in the flat image. Next boot needs
+  the new KERNEL image and the 57-block SYSTEM diff; expect `[J3P]`
+  `SETUP_UPDATE/SETUP_IS/SETUP_SET/SETUP_APP/TRANSITION_BOOT/PERFORM_DEFERRED/LAUNCH_APP`
+  lines (and `ML3_*` lines if MediaLibrary open fails) in `SpringBoard.log`.
