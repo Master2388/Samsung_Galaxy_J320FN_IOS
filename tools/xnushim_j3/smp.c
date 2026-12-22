@@ -25,6 +25,9 @@ typedef uintptr_t (*ml_io_map_t)(uintptr_t pa, uint32_t size);
 #define ml_io_map ((ml_io_map_t)0x800c0bf5)
 
 extern uintptr_t syscnt;
+extern volatile uint32_t putc_smp;            /* shim.c: lock the console from now on */
+extern volatile uint32_t exy_fiq_sample[8];    /* fiq.S: [4 + n] counts core n's timer interrupts */
+extern uint32_t exy_ncpus;
 extern void exy_smp_timer_init(void);
 extern void exy_smp_entry(void);
 
@@ -54,6 +57,26 @@ static void delay_ms(uint32_t ms)
         ;
 }
 
+/* For tools/iosbin/j3probe.c, in the commpage after the buttons.  Steps: 1 asked to start,
+ * 2 data ready, 3 powered but silent, 4 running our entry code.  Core 1's timer count rising
+ * afterwards shows that iOS itself is running on it. */
+#define SMP_SHARE_OFF 0xfe0u
+#define SMP_MAGIC     0x4a33534du /* J3SM */
+#define commpage_ptr (*(uint8_t *volatile *)0x80457114)
+void j3_smp_publish(void)
+{
+    volatile uint32_t *w = (volatile uint32_t *)commpage_ptr;
+    if (!w)
+        return;
+    w += SMP_SHARE_OFF / 4u;
+    for (int i = 0; i < 4; i++)
+        w[2 + i] = exy_smp_status[i];
+    w[1] = exy_ncpus;
+    w[6] = exy_fiq_sample[4];
+    w[7] = exy_fiq_sample[5];
+    w[0] = SMP_MAGIC;
+}
+
 int j3_find_cpu(void *iocpu)
 {
     uint32_t *e = CPU_DATA_ENTRIES;
@@ -74,6 +97,7 @@ int exy_cpu_start(void *self, uint32_t start_pa, uint32_t arg_pa)
     if (cpu != 1 || exy_smp_status[0])
         return KERN_FAILURE;            /* only core 1 has a timer here, and it starts once */
     exy_smp_status[0] = 1;
+    putc_smp = 1;
 
     uint32_t *e = CPU_DATA_ENTRIES;
     uint8_t *cpu0 = (uint8_t *)(uintptr_t)e[1], *cpu1 = (uint8_t *)(uintptr_t)e[5];

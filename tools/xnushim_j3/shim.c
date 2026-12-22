@@ -35,10 +35,28 @@ void exy_mark_char(char c)
 
 void exy_putc(char c);
 
+/* Two cores share the console's cursor.  Only used once core 1 is started (exclusive accesses need
+ * the caches on), and bounded: a panic on one core must still print if the other stopped here. */
+volatile uint32_t putc_smp;
+static volatile uint32_t putc_lock;
+static int putc_trylock(void)
+{
+    for (uint32_t i = 0; i < 200000u; i++) {
+        uint32_t t, r = 1;
+        __asm__ volatile("ldrex %0, [%2]\n cmp %0, #0\n bne 1f\n mov %0, #1\n"
+                         " strex %1, %0, [%2]\n1: dmb ish\n"
+                         : "=&r"(t), "+&r"(r) : "r"(&putc_lock) : "cc", "memory");
+        if (!r)
+            return 1;
+    }
+    return 0;
+}
+
 void exy_putc(char c)
 {
     uint32_t cpsr;
     __asm__ volatile("mrs %0, cpsr\ncpsid i" : "=r"(cpsr) :: "memory");
+    int locked = putc_smp ? putc_trylock() : 0;
     if (!exy_ramlog_putc)
         exy_ramlog_putc = (void (*)(char))((uintptr_t)j3_ramlog_putc | 1u);
     exy_ramlog_putc(c);
@@ -63,5 +81,9 @@ void exy_putc(char c)
     }
     if (exy_console_dump_fn)
         exy_console_dump_fn(c);
+    if (locked) {
+        __asm__ volatile("dmb ish" ::: "memory");
+        putc_lock = 0;
+    }
     __asm__ volatile("msr cpsr_c, %0" :: "r"(cpsr) : "memory");
 }

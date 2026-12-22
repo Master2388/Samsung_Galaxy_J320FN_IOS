@@ -3354,3 +3354,14 @@ device tree already describes `cpu1`.
 
 Guesses: core 1 leaves the boot ROM in the same (secure) state as core 0; the rest of the shim
 (display, touch, logging) copes with two cores.
+
+### Two-core test: reporting and console lock (UNTESTED, for a later run)
+
+- The console shared one cursor between cores without a lock. It now takes one after core 1 is
+  asked to start. The wait is bounded, so a panic can still print.
+- `[J3C] ncpus,step,rst,pd,pwr,fiq0,fiq1` in SpringBoard.log shows how far core 1 got: 1 asked to
+  start, 2 data ready, 3 powered but silent, 4 running our entry code. `fiq1` rising afterwards means
+  that iOS itself is running on it.
+- `[J3P] LAUNCH_BT` records the call stack for each app launch, to find what starts MobileMail. The
+  Run 141 log only shows that it starts soon after the SpringBoard watchdog lines.
+- New probe CDHash `510feb69992af71bb1df1c0bc87062e4c4c7a6ba`: not yet in the trust cache or a rootfs.

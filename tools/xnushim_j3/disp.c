@@ -184,6 +184,8 @@ static int vbl_gated_action(void *owner, void *a0, void *a1, void *a2, void *a3)
     return 0;
 }
 
+extern void j3_smp_publish(void);
+
 static void exy_vsync_tick(void *p0, void *p1)
 {
     (void)p1;
@@ -193,6 +195,7 @@ static void exy_vsync_tick(void *p0, void *p1)
     vsync_next_dl = now + FRAME_TICKS;
     if (vsync_tc)
         tc_enter_delayed(vsync_tc, vsync_next_dl);
+    j3_smp_publish();
     if (!self)
         return;
     void *gate = *(void **)(self + 0x970);

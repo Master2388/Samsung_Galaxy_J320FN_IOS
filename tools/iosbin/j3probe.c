@@ -497,7 +497,18 @@ static void wapp(const char *tag, id app)
 ORIG(will_launch, void1_fn_t);
 static void rep_will_launch(id self, SEL cmd, id proc)
 {
+    /* who asked: return addresses up our own stack (MobileMail, Run 141) */
+    const unsigned *fp = __builtin_frame_address(0);
+    int i;
     wapp("PROC_WILL_LAUNCH", self);
+    wstr("[J3P] LAUNCH_BT proc="); wstr(tostr(proc));
+    for (i = 0; i < 24 && fp; i++) {
+        const unsigned *up = (const unsigned *)fp[0];
+        wstr(" "); whex(fp[1]);
+        if (up <= fp || (unsigned)up - (unsigned)fp > 0x8000u || ((unsigned)up & 3u)) break;
+        fp = up;
+    }
+    wraw("\n", 1);
     orig_will_launch(self, cmd, proc);
 }
 
@@ -824,6 +835,17 @@ static void log_touch(void)
     }
 }
 
+/* Second core: words from tools/xnushim_j3/smp.c, j3_smp_publish(). */
+static void log_smp(void)
+{
+    const volatile unsigned *w = (const volatile unsigned *)0xffff4fe0u;
+    unsigned i;
+    if (w[0] != 0x4a33534du) return;
+    wstr("[J3C] ncpus,step,rst,pd,pwr,fiq0,fiq1");
+    for (i = 1; i < 8; i++) { wstr(" "); whex(w[i]); }
+    wraw("\n", 1);
+}
+
 static void *sampler_main(void *arg)
 {
     unsigned self = p_thread_self(), ticks = 0;
@@ -834,7 +856,7 @@ static void *sampler_main(void *arg)
         stop_reconnect_loops();
         if (p_task_threads(mach_task_self_, &list, &count)) continue;
         wtime("SAMPLE");
-        if (!in_setup) log_touch();
+        if (!in_setup) { log_touch(); if (ticks % 4 == 0) log_smp(); }
         for (i = 0; i < count; i++) {
             int info[10];
             unsigned ic = 10;
