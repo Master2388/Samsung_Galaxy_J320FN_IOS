@@ -3519,6 +3519,12 @@ Guesses: nothing else uses the added memory; the modem's processor stays out of 
 - **Result (user's timing, logs not read yet):** Hello in under 2 minutes, from about 13 in Run 144. The
   status bar appears first and Hello follows quickly.
 - Proven: the audio service wait was most of the remaining boot time.
+- From the logs (var151): one failed attempt at 72 s, 34 further calls answered at once, one new attempt
+  after 77 s. TRANSITION_BOOT finished at 81 s (274 s in Run 147). About 180 MiB free, no page-outs, 259 MiB
+  read, no storage retries. Volume up, volume down and home reached the helper.
+- At 287 s SpringBoard restarted with "Relaunching SpringBoard for reason SetupLanguageChange": the region
+  had been changed in Setup (en-AF to en-AL). That is what iOS does, not a crash. The logs end about
+  18 s later, with SpringBoard and Setup starting again, so the end of that restart was not recorded.
 - The second core moves to a later run: with 60 s of CPU time in a 7 minute boot it could not help much.
 
 ## Changes for the second core after Run 145 (UNTESTED)
