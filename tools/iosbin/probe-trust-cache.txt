@@ -21,3 +21,5 @@ ed671ffbc3a2280892f64a503157246d2ef33a96
 a884c943e9723e97fea7f09e6977aca6c814143a
 # /usr/lib/libj3probe.dylib (Run141: log the touch contact test and CPU speed)
 923c5e44a6a03c4a324f348a5629235b1f671daf
+# /usr/libexec/j3touchd (Run142: passes touches and buttons to backboardd)
+f5c0d5f317e9413841a75901d5b8cfbead327e20

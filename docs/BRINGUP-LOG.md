@@ -3298,3 +3298,39 @@ Run 140 plus the touch driver's first hardware test. It does not pass touches to
   touch contact test and Run 140's changes did not stop the boot.
 - Still open: touch, CPU speed and idle lock results, which need the logs. Faint thin lines on the
   screen are either scratches or drawing leftovers.
+
+## Run 141 result: the touch chip works from our kernel
+
+Hello about 13 minutes after the reboot. Log from the `/var` pull after the run.
+
+Proven:
+- The chip answered at the first attempt: ID `0x038c` (IST3038C), `state=3`, `err=0`, 7,827 polls,
+  **0 failed reads**, 353 reports (252 distinct ones logged).
+- Positions are right and not flipped. Corner taps in order: top left (84, 86), top right (495, 126),
+  bottom left (30, 1186), bottom right (544, 1177), middle (259, 651). An earlier round gave
+  (96, 119), (632, 135), (68, 1194) and (339, 650). Two fingers at once were also reported.
+- A release is reported once as `0x0c000c00` (no fingers), and the chip repeats its last message
+  while nothing changes. The I2C1 pins are set up by the bootloader.
+- `vddsim2` was off at 1.8 V before the driver and on at 3.0 V after it.
+- CPU: **1,496 to 1,501 MHz** in every reading. Raising the CPU clock is therefore not an easy gain,
+  so that step is dropped and a second core comes next after touch.
+- Idle lock: `IDLE_LOCK skipped` was logged and the languages kept changing to the end of the run.
+- `AUTOLAUNCH skipped` and `BB_PLUGINS skipped` were logged.
+
+Disproved: `autoLaunchIfNecessaryOnBootOrInstall:` is not what starts MobileMail. It was still
+launched with that method disabled.
+
+The phone's unique partitions (efs, prodnv, modem settings and the other small ones) are now backed
+up outside the repository, each checked by SHA-256.
+
+## Run 142 (built, UNTESTED): touches and buttons passed to iOS
+
+- Kernel: `touch.c` polls every 12 ms while touched and 30 ms otherwise; `buttons.c` is included.
+- Rootfs: `/usr/libexec/j3touchd` and `/System/Library/LaunchDaemons/com.j3.touchd.plist`. The plist
+  reuses the disabled `com.apple.DumpBasebandCrash.plist` file so that it stays owned by root.
+- Power is only logged. The idle lock stays disabled.
+- Look for: `J3Touch.log` with `start device=1`, `connected`, `finger 1 down`; "slide to set up"
+  following the finger.
+- Guesses: launchd starts the new service, and backboardd accepts its events.
+- j3touchd CDHash `f5c0d5f317e9413841a75901d5b8cfbead327e20`; boot.img sha256 `5ac90b9f…2cfd`; rootfs
+  sha256 `dcb6a7a7…0f68`; 58 SYSTEM blocks changed. Host tests 13/13 and four C tests OK.
