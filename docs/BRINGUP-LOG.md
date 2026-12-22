@@ -3454,7 +3454,7 @@ How much of the boot each one costs has not been measured. Written, not in a fla
 
 Guesses: nothing else uses the added memory; the modem's processor stays out of it.
 
-## Run 145 (built, UNTESTED): second core, 8-line storage, counters
+## Run 145: second core, 8-line storage, counters: froze while launchd was starting services
 
 - `J3_CPUS=2`, 120 MiB as before (the larger memory gets its own run, because it has no fallback).
 - Contains the 8-line eMMC mode and the `[J3I]` / `[J3M]` counters described above. Probe CDHash
@@ -3463,3 +3463,23 @@ Guesses: nothing else uses the added memory; the modem's processor stays out of 
   report about an unneeded CMD12. CMD13 now reads that report first.
 - boot.img sha256 `674338ac...0814`, rootfs sha256 `145d5829...b7c5`, 205 SYSTEM blocks changed.
 - To compare with Run 144: time to Hello, `[J3C]` step 4 with a rising `fiq1`, `[J3I]` lines = 8.
+- **Result (photo):** the console stopped while launchd was starting its services. The last lines are
+  a launchd assertion message (seen twice) and four `watch armed` lines, about 49 s on the phone's
+  counter. No Apple logo or Hello.
+- The status line shows core 0 at `0x800c835c`, i.e. just after `cpsie if` in machine_idle
+  (`0x800c8354`): core 0 had nothing to run. The status line does not show core 1.
+- The log files did not grow, so our probe had not started. The log pull is incomplete (172 MB of
+  1 GiB): the phone dropped off USB while `/dev/mem` was being read for leftover memory, and that read
+  probably crashed it. **Do not read `/dev/mem` on this phone.**
+- Not proven: which change caused the freeze. An idle core 0 suggests that work given to core 1 never
+  finished. Storage had read launchd and its services by then, but it is not cleared either.
+- Suspect: `cpu_idle` clears ACTLR.SMP (`bic r5, r5, #0x40` at `0x800bd404`) on each idle pass. The
+  kernel and the four-core m0xnu port run on Cortex-A9; this phone has Cortex-A7 cores.
+- For the next two-core build: keep ACTLR.SMP set in idle, and show core 1's PC, step and timer count on
+  the status line.
+
+## Run 146 (built, UNTESTED): one core, 8-line storage
+
+- The Run 145 kernel with `J3_CPUS=1`; SYSTEM is unchanged. Separates the two changes and measures
+  what the storage mode does to the boot time (`[J3I]`, `[J3M]`).
+- boot.img sha256 `bd35323f...f4b3`.
