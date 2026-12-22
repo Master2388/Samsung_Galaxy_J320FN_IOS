@@ -2674,3 +2674,71 @@ display/UI shim. Expected local file:
   `7efda20d6b7fae0a8bac0b8759f27a881d56ac2b3c8ef0b6ed4cf3d2181cc34f`).
   Expectation: `medialibraryd` accepts SpringBoard's validation XPC, creates
   the schema, and SpringBoard finishes startup instead of aborting.
+
+* Run 127 result (var127 + stale diag127): `medialibraryd` PID19 started
+  and created `/var/mobile/Media/iTunes_Control/iTunes/MediaLibrary.sqlitedb`
+  (405504-byte database plus WAL); SQLite `integrity_check` is ok with 94
+  `sqlite_master` objects (0 item/container rows). SpringBoard PID14 no
+  longer hits the MediaLibrary exception and remains in the final ps
+  snapshot 817 alongside `medialibraryd` 19, DataMigrator 43,
+  MobileGestaltHelper 45 and tccd 49; ps appended 21 snapshots starting at
+  797 and UI caches generated through ~02:53:01 uptime. The Run 127 portion
+  of `SpringBoard.log` has no `Terminating` and ends at 02:50:27 with
+  `lockdown didn't have a ActivationState value set.`; however at 02:50:26
+  it logs `PUIProgressWindow initWithOptions: 0 contextLevel: 0 appearance: 0`
+  and `apple-logo@2x~iphone.png`. This is the reset/wipe progress UI, not
+  Setup Assistant.
+* Static analysis of the reset path: the only SpringBoard xref to
+  `PUIProgressWindow` is inside `-[SBSyncController _delayedBeginReset]`,
+  reached from `-[SBSyncController beginResetting:]`; the only caller of
+  `beginResetting:` is `-[SBResetManager beginReset]`; the only callers of
+  `beginReset` are `-[SpringBoard wipeDeviceNow]` and the entitlement-gated
+  `__SBXXDataReset`. `wipeDeviceNow` is called only from
+  `-[SBDeviceLockController _wipeDevice]`, which checks UIApp `sessionType`
+  and otherwise schedules `wipeDeviceNow` immediately; `_wipeDevice` is the
+  `SBFDeviceLockController deviceLockModelRequestsDeviceWipe:` delegate
+  target. Model selection in `SBFDeviceLockController init` calls
+  `+_selectDeviceLockModel`, which queries `MGGetBoolAnswer(@"HasSEP")`:
+  true selects `SBFDeviceLockModelSEP`, otherwise
+  `SBFDeviceLockModelJournaledDefaults`. `SBFDeviceLockModelSEP` requests a
+  wipe when keybag state `fa` (failed attempts) reaches `maxFailedAttempts`
+  (10 only if `isDeviceWipeEnabled`, otherwise -1, or an MC profile value).
+  `SBFDeviceLockModelJournaledDefaults` loads `_pendingWipe` from
+  `[[SBSecurityDefaults alloc] init] isPendingDeviceWipe`. In
+  `SBSecurityDefaults _bindAndRegisterDefaults`, `pendingDeviceWipe` binds
+  to `SBFDeviceLockPendingWipe` with nil default and `deviceWipeEnabled`
+  binds to `SBDeviceWipeEnabled` with default NO. var127 has neither key and
+  no `LockoutStateJournal.plist`; `/private/var/keybags` has no files. The
+  runtime `HasSEP` answer, selected model, keybag state and why the wipe
+  request fires (~02:50:26 in both Run 126 and Run 127) therefore need
+  direct runtime capture rather than more seed guesses.
+* Run 128 prep: add a temporary diagnostic dylib
+  `tools/iosbin/j3probe.c` (built by `tools/iosbin/build_probe.sh`) and
+  inject it only into SpringBoard via
+  `EnvironmentVariables: DYLD_INSERT_LIBRARIES=/usr/lib/libj3probe.dylib` in
+  `com.apple.SpringBoard.plist`. The probe logs to
+  `/var/mobile/Library/Logs/j3probe.log` and hooks model selection
+  (`SBFDeviceLockController +_selectDeviceLockModel` + `HasSEP`),
+  `SBFDeviceLockController deviceLockModelRequestsDeviceWipe:`,
+  `SBDeviceLockController -init/_wipeDevice/_keybagLockStateChangedTo:`,
+  `SpringBoard -wipeDeviceNow`, `SBResetManager -beginReset`,
+  `SBSyncController -beginResetting:`,
+  `SBFDeviceLockModelJournaledDefaults` load/evaluate-pending-wipe, and
+  `SBFDeviceLockModel{SEP,EducationalMode} _refreshStateForMkbState:notify:`;
+  it logs `SBSecurityDefaults` getter values and stacks relative to the
+  SpringBoard load base. Rootfs backup `out/rootfs-j3-run127.hfsx` sha256
+  `2625c44e6e5e8009c1d382068e967e13bc9aae2649519020ed5c592163ff12bf`;
+  updated `out/rootfs-j3.hfsx` sha256
+  `826a89667e1c9f60c26f4f70f0b43b7dc426e5b37fca71bf6cb57c1a03c0d094`
+  (sparse diff 108/515971 4 KiB blocks in 24 runs). New dylib
+  `/usr/lib/libj3probe.dylib` sha256
+  `bba6f8e70f88de4e322190f2c4093a1f4cca4c4bc060040a3691f8a0bb2134c7`,
+  CDHash `90168f4216d7c47e44cf4d651028de032fa4f295`; SpringBoard plist
+  remains binary root:wheel 0644 and kernel is unchanged from Run 126/127
+  (`out/xnu-boot.img` sha256
+  `7efda20d6b7fae0a8bac0b8759f27a881d56ac2b3c8ef0b6ed4cf3d2181cc34f`).
+  Existing periodic ps diagnostic remains active. If `j3probe.log` appears,
+  its `selectModel`, `HasSEP`, `securityDefaults_*`, `sep_state_dict`/`jd_*`
+  and wipe-request stack lines will identify the model and trigger; if it
+  never appears, dyld ignored the inserted library and the next step is a
+  non-env injection or a less invasive SpringBoard patch.
