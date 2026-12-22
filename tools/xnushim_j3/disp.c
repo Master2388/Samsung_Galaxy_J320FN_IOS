@@ -208,6 +208,8 @@ static void exy_vsync_tick(void *p0, void *p1)
     }
 }
 
+extern void j3_touch_start(void);
+
 int exy_clcd_start(void *self, void *provider)
 {
     int r = iomfb_start(self, provider);
@@ -218,6 +220,7 @@ int exy_clcd_start(void *self, void *provider)
             clk_int_deadline(100, 1000000, &dl);
             tc_enter_delayed(vsync_tc, dl);
         }
+        j3_touch_start();
     }
     return r;
 }

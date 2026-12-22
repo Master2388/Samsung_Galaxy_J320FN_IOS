@@ -798,6 +798,32 @@ static void sample_thread(unsigned th, unsigned idx)
     if (in_setup && idx == 0) unstick_main(st);
 }
 
+/* Run 141: log what the kernel's touch driver (tools/xnushim_j3/touch.c, struct tp_share) left in
+ * the spare part of the commpage.  Words: 0 magic, 1 seq, 2 state, 3 err, 4-7 PMIC, 8 i2c ctl,
+ * 9 chip id, 10 last message, 11 polls, 12 bad, 13 reports, 14 count; ring at byte 0x7c. */
+static void log_touch(void)
+{
+    static unsigned seen, last_state = ~0u, last_err = ~0u, last_bad, calls;
+    const volatile unsigned *w = (const volatile unsigned *)0xffff4e00u;
+    const volatile unsigned *ring = w + 0x7c / 4;
+    unsigned i, n;
+    if (w[0] != 0x4a335450u) return;
+    n = w[13];
+    if (w[2] != last_state || w[3] != last_err || w[12] != last_bad || n != seen || calls++ % 15 == 0) {
+        wstr("[J3T] state,err,pd0,vol0,pd1,vol1,ctl,chip,msg,polls,bad,reports,count");
+        for (i = 2; i < 15; i++) { wstr(" "); whex(w[i]); }
+        wraw("\n", 1);
+        last_state = w[2]; last_err = w[3]; last_bad = w[12];
+    }
+    if (n - seen > 16) seen = n - 16;
+    for (; seen != n; seen++) {
+        const volatile unsigned *r = ring + 4 * (seen % 16);
+        wstr("[J3T] report ms,msg,finger,n");
+        for (i = 0; i < 4; i++) { wstr(" "); whex(r[i]); }
+        wraw("\n", 1);
+    }
+}
+
 static void *sampler_main(void *arg)
 {
     unsigned self = p_thread_self(), ticks = 0;
@@ -808,6 +834,7 @@ static void *sampler_main(void *arg)
         stop_reconnect_loops();
         if (p_task_threads(mach_task_self_, &list, &count)) continue;
         wtime("SAMPLE");
+        if (!in_setup) log_touch();
         for (i = 0; i < count; i++) {
             int info[10];
             unsigned ic = 10;

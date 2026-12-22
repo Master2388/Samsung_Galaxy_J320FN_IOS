@@ -3197,3 +3197,23 @@ Run 140 was flashed to KERNEL and SYSTEM and read back correctly (41 SYSTEM bloc
 - Proven: only the decoder logic. Not tested on hardware: the I2C code and its clock enable.
 - Still to do: `vddsim2` power and the scan command, a kernel hook to expose touches, and a helper
   that passes them to backboardd (m0xnu's `touchd.c` is the reference design).
+
+## Run 141 (built, NOT flashed, UNTESTED): first contact with the touch chip
+
+Run 140 plus the touch driver's first hardware test. It does not pass touches to iOS yet.
+
+- `tools/xnushim_j3/touch.c`, started 5 s after the display driver from its own thread call:
+  1. Power: `vddsim2` to 3.0 V, then on (PMIC `0x40038814` bit 3, `0x4003882c` bits 15:8, step
+     10 mV from 1.2 V). Only the touchscreen uses this supply in all six device trees. Each read is
+     checked against the register address in the reply; the supply is only switched on after the
+     voltage reads back correctly.
+  2. Bus: enable the I2C1 clock, 100 kHz, hold the chip, read its ID, release it, start the scan.
+  3. Poll every 100 ms. Waits are bounded; three failed attempts turn the driver off.
+- Results are in the commpage at user address `0xffff4e00` (kernel pointer at `0x80457114`; the
+  kernel uses about the first 0x110 bytes). SpringBoard's probe logs them as `[J3T]` lines.
+- `state`: 1 power, 2 bus, 3 polling, ff off. `err` low byte: 1 map, 2 power, 3 map, 4 hold (no
+  answer), 5 chip ID, 6 release, 7 start; next byte: number of failures.
+- Guess: the I2C1 pins are still set up by the bootloader, and the chip repeats or clears its last
+  message when polled without its interrupt line.
+- dylib CDHash `c8262adbd81949460ab635d3093d43350ec0c1fa`; boot.img sha256 `bd7fc127…0c66f5`;
+  rootfs sha256 `ecc8ba2b…00070f`; 41 SYSTEM blocks changed. Host tests 13/13, decoder test OK.
