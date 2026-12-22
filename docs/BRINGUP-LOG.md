@@ -3186,3 +3186,14 @@ All in SpringBoard, all temporary:
 - The stock kernel drives the panel as `ist30xxc` at I2C1 `0x70600000`, address `0x50`, input device
   `sec_touchscreen`, interrupt `ist30xx_ts` (counting), supply `vddsim2` at 3.0 V.
 - Touch keys: `coreriver-tkey`, address `0x20` on a GPIO-driven I2C bus, interrupt GPIO 90.
+
+Run 140 was flashed to KERNEL and SYSTEM and read back correctly (41 SYSTEM blocks). Not booted yet.
+
+## Touch driver: first part written, NOT in any build
+
+- `tools/xnushim_j3/touch.c`: polled I2C1 transfers and the IST3038C message decoder, following the
+  GPL Samsung kernel for this phone. It compiles for the phone but is not in the kernel build.
+- `tests/touch_decode_test.c`: host test of the decoder with made-up messages; passes.
+- Proven: only the decoder logic. Not tested on hardware: the I2C code and its clock enable.
+- Still to do: `vddsim2` power and the scan command, a kernel hook to expose touches, and a helper
+  that passes them to backboardd (m0xnu's `touchd.c` is the reference design).
