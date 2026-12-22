@@ -21,7 +21,9 @@ LAUNCHD_DIR = "System/Library/LaunchDaemons"
 
 # Minimal graphical boot baseline (Run 79): launchd IPC, SystemConfiguration,
 # keybag/security, containers, and the backboardd -> SpringBoard/Lock Screen
-# path.  Everything else -- especially mediaserverd and media/audio daemons --
+# path.  Run 127 adds medialibraryd, which validates/creates MediaLibrary.sqlitedb
+# over com.apple.medialibraryd.xpc before SpringBoard/MediaPlayer opens it.
+# Everything else -- especially mediaserverd and media/audio daemons --
 # stays disabled until the Lock Screen is confirmed stable.
 KEEP = {
     "com.apple.SpringBoard.plist",
@@ -35,6 +37,7 @@ KEEP = {
     "com.apple.mobile.keybagd.plist",
     "com.apple.mobile.lockdown.plist",
     "com.apple.securityd.plist",
+    "com.apple.medialibraryd.plist",
     "com.apple.containermanagerd.plist",
     "com.apple.mobile.installd.plist",
     "com.apple.assertiond.plist",

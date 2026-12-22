@@ -21,8 +21,9 @@ are reversible file renames or isolated build-time patches.
 
 ## Stage 1 — LaunchDaemons whitelist (Run 70; stable baseline Run 79)
 
-The Run 79 minimal graphical boot baseline keeps only these 19 job plists,
-plus the non-service `com.apple.jetsamproperties.N94.plist` data file.
+The Run 79 minimal graphical boot baseline kept 19 job plists; Run 127 adds
+`com.apple.medialibraryd.plist` (20 job plists), plus the non-service
+`com.apple.jetsamproperties.N94.plist` data file.
 Everything else in `/System/Library/LaunchDaemons` stays renamed
 `*.plist.disabled` (242 job plists disabled), including every media/audio daemon.
 
@@ -39,6 +40,7 @@ Everything else in `/System/Library/LaunchDaemons` stays renamed
 | `com.apple.mobile.keybagd.plist` | keybag / lock-state daemon |
 | `com.apple.mobile.lockdown.plist` | lockdownd; SpringBoard SBLockdownManager/SBUserAgent connect at startup |
 | `com.apple.securityd.plist` | Security framework IPC |
+| `com.apple.medialibraryd.plist` | Run 127: validates/creates `MediaLibrary.sqlitedb` over `com.apple.medialibraryd.xpc`; enabled with `RunAtLoad` + log redirection |
 | `com.apple.containermanagerd.plist` | container path IPC |
 | `com.apple.mobile.installd.plist` | app/install metadata |
 | `com.apple.assertiond.plist` | process assertions |
@@ -58,8 +60,9 @@ Everything else in `/System/Library/LaunchDaemons` is renamed
 `*.plist.disabled`.  That includes the current noisy/failing groups:
 
 * media/audio/camera: `mediaserverd`, `mediaremoted`, `mediaartworkd`,
-  `medialibraryd`, `midiserver-ios`, `mediastream.mstreamd`, `cvmsServ`,
-  `cvmsCompAgent_armv7`, `assetsd*`, `healthd`;
+  `midiserver-ios`, `mediastream.mstreamd`, `cvmsServ`,
+  `cvmsCompAgent_armv7`, `assetsd*`, `healthd` (Run 127 exception:
+  `medialibraryd` is enabled as above);
 * network/telephony/baseband: `CommCenter*`, `BTServer*`, `BlueTool`,
   `DMHelper`, `CallHistorySyncHelper`, `mDNSResponder*`, `networkd*`,
   `ne*`, `misd`, `wifid`, `hostapd`, `wapic`, `racoon`;

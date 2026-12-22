@@ -2634,3 +2634,43 @@ display/UI shim. Expected local file:
   Expectation: SpringBoard completes startup and launches
   `com.apple.purplebuddy` (Setup.app); if MediaLibrary still complains,
   inspect its next exception.
+
+* Run 126 result (latest pull overwrote `var125.img.gz`/`diag125.bin`;
+  photo IMG_1235): `diag` is still byte-identical to Run124 (no new panic),
+  and the photo shows the verbose console/black screen with launchd
+  `PBBridgeSupport`/`RDSupport` path errors and repeated
+  `launchd +85529 ... 0x3` assertions while SpringBoard respawns, matching
+  the out-of/into-Apple-logo crash cycle (not Setup).  The new var boot
+  confirms `HorizonSetup` created all `Media/iTunes_Control` directories,
+  but `iTunes_Control/iTunes` is still empty and SpringBoard PID14 dies at
+  02:50:19 with the same `NSGenericException` on
+  `/var/mobile/Media/iTunes_Control/iTunes/MediaLibrary.sqlitedb`.
+  Disassembly of `MusicLibrary` from the rootfs dyld cache explains why:
+  `-[ML3DatabaseConnection open]` passes flags=2 (READWRITE, no CREATE);
+  `_openWithFlags:` only ORs `SQLITE_OPEN_CREATE` and creates the directory
+  for the shared default DB when `_daemonProcessInfo` is non-nil (set by
+  `+[MLMediaLibraryService _setDaemonProcessInfo:]` in `medialibraryd`).
+  SpringBoard's `connectionWillOpenDatabase:` calls `[ML3MusicLibrary
+  validateDatabase]`, which uses `ML3DatabaseValidationClient` and XPC
+  `com.apple.medialibraryd.xpc` to create/migrate the schema synchronously
+  (`-validateDatabaseAtPath:withCompletionHandler:` waits before returning).
+  Since `com.apple.medialibraryd.plist` was disabled, SpringBoard logged
+  `Daemon connection invalidated` at 02:50:18, then `open` failed and threw.
+  So the missing DB schema is created by `medialibraryd`, not by
+  SpringBoard's own local connection.
+* Run 127 prep: enable `com.apple.medialibraryd` (rename
+  `com.apple.medialibraryd.plist.disabled` -> `.plist`) with
+  `RunAtLoad=true` and stdout/stderr redirected to
+  `/var/mobile/Library/Logs/medialibraryd.log`; keep the launchd whitelist
+  otherwise minimal and add the plist to `tools/j3launchd.py` KEEP.
+  Existing HorizonSetup directories are left as-is (the daemon creates and
+  validates `MediaLibrary.sqlitedb` itself).  Rootfs backup
+  `out/rootfs-j3-run126.hfsx` sha256
+  `3aee9dedb63ca61aeb338b76aacdd30aa2e040eb85b5263fbe971867ef13f062`;
+  updated `out/rootfs-j3.hfsx` sha256
+  `2625c44e6e5e8009c1d382068e967e13bc9aae2649519020ed5c592163ff12bf`,
+  sparse SYSTEM diff 103 4 KiB blocks in 12 runs.  Kernel unchanged from
+  Run126 (`out/xnu-boot.img` sha256
+  `7efda20d6b7fae0a8bac0b8759f27a881d56ac2b3c8ef0b6ed4cf3d2181cc34f`).
+  Expectation: `medialibraryd` accepts SpringBoard's validation XPC, creates
+  the schema, and SpringBoard finishes startup instead of aborting.
