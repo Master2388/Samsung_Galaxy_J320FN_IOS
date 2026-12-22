@@ -331,6 +331,15 @@ static void tp_again(uint32_t ms)
     tp_tc_enter(tp_tc, 0u, 0u, 0u, (uint32_t)dl, (uint32_t)(dl >> 32), 0u, 0u, 1u);
 }
 
+/* Milliseconds to the next poll.  A read keeps the CPU busy for 1 ms (2.5 ms with a finger down)
+ * at 100 kHz, so read fast only while touched and for a short time after. */
+static uint32_t tp_interval(void)
+{
+    static uint32_t since; /* polls since a finger was last down */
+    since = sh->count ? 0 : since + 1u;
+    return since < 60u ? 12u : 30u;
+}
+
 /* state: 1 power, 2 bus and start, 3 polling, 0xff off.  err names the step that failed last. */
 static void tp_step(void *p0, void *p1)
 {
@@ -372,6 +381,7 @@ static void tp_step(void *p0, void *p1)
         }
     } else if (tp_state == 3u) {
         tp_poll();
+        next = tp_interval();
     }
     if (err) {
         sh->err = err | ++tp_fails << 8;

@@ -3245,3 +3245,20 @@ Run 140 plus the touch driver's first hardware test. It does not pass touches to
 
 1. Touch. 2. CPU speed, if the Run 141 reading is low. 3. Second CPU core for iOS. 4. GPU.
 5. Cores 3 and 4 as helpers outside iOS.
+
+### Prepared while Run 141 was running (not in a build)
+
+- Touch polling: every 12 ms while touched and shortly after, otherwise every 30 ms (Run 141: always
+  100 ms).
+
+## Multicore: what the iOS kernel and the chip allow (read from code, nothing tried)
+
+- The n94 kernel's per-CPU table (`CpuDataEntries`, `0x803fe000`, 16 bytes per CPU) has room for
+  **4** CPUs, not 2: `cpu_broadcast_xcall` (`0x800bd5dc`) loops over 4 entries and the lookup at
+  `0x800c7888` checks 4. Other limits may still exist.
+- `processor_start` (`0x80029754`) and `ml_processor_register` (`0x800c78c4`) are intact; this port
+  disables extra cores with `cpus=1` and an empty `exy_cpu_start`.
+- Samsung's `platsmp.c` gives the power-on steps for cores 1 to 3: write the entry address and a
+  release bit, hold the core in reset, power it up, release the reset.
+- Missing: a timer for each core (all timing now uses the single GPTIMER0), interrupts between
+  cores, start-up code that turns on the MMU and caches coherently, and device tree entries.
