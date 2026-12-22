@@ -209,6 +209,7 @@ static void exy_vsync_tick(void *p0, void *p1)
 }
 
 extern void j3_touch_start(void);
+extern void j3_gpu_start(void);
 
 int exy_clcd_start(void *self, void *provider)
 {
@@ -221,6 +222,7 @@ int exy_clcd_start(void *self, void *provider)
             tc_enter_delayed(vsync_tc, dl);
         }
         j3_touch_start();
+        j3_gpu_start();
     }
     return r;
 }

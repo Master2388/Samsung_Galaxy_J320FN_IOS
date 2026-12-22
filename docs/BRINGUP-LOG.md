@@ -3279,3 +3279,15 @@ Run 140 plus the touch driver's first hardware test. It does not pass touches to
   the memory pools (m0xnu's are at `0x62000000` to `0x7e000000`), the outer cache handling (PL310)
   and the display hand-over.
 - Needs checking: whether its code can be told to use 2 pixel processors throughout.
+
+### GPU contact test (written, NOT flashed, off by default)
+
+- `tools/xnushim_j3/gpu.c`: powers the Mali-400 (PMU `0x402b0020` bit 25, reset `0x402b00b0` bit 4,
+  clock gate `0x402e0000` bit 27), sets its slowest clock (153.6 MHz) and reads the versions of the
+  geometry processor and both pixel processors. It draws nothing. Results: commpage + `0xf80`.
+- Built only with `J3_GPU_TEST=1 make xnu`. If the block is not really powered, the first access can
+  freeze the phone, so it gets its own run.
+- m0xnu's `mali400.c` keeps chip code apart from phone code. Its loops assume 4 pixel processors
+  (`mali_init`, `mali_pp_clear`, `mali_run_job`) and need changing to 2.
+- Next: page tables and L2, a solid colour clear, one recorded triangle, then the Mesa driver.
+- Proven on the Mac only: the ID check, and that the kernel links with the test on and off.
