@@ -2764,3 +2764,36 @@ display/UI shim. Expected local file:
   Next step is to actually apply the Run 128 SYSTEM diff, reboot to a new
   boot, and pull the fresh var image; the probe log should then identify
   the wipe model/HasSEP and trigger.
+
+* Run 128 result (var129): a fresh boot did occur (SpringBoard.log grew
+  from 148050 to 172085 bytes and has a new logger block at line 1577),
+  but `/var/mobile/Library/Logs/j3probe.log` is still absent. Therefore
+  `DYLD_INSERT_LIBRARIES` in SpringBoard's launchd plist did not get the
+  dylib loaded (launchd/dyld ignored or stripped it for SpringBoard).
+  The new boot still reaches SpringBoard PID14 (ps final snapshot has
+  SpringBoard 14, medialibraryd 19, tccd 48/49, no Setup.app) and logs
+  `PUIProgressWindow initWithOptions: 0 ... apple-logo@2x~iphone.png` at
+  02:50:28, i.e. the wipe/reset path still takes over. Screen report:
+  errors over the apple logo, then a glitched apple logo, never reaching
+  the lock screen. `keybagd.log.0` continues to show the missing
+  `/private/var/keybags/systembag.kb` errors.
+* Run 129 prep: stop relying on environment injection and add a temporary
+  `LC_LOAD_DYLIB /usr/lib/libj3probe.dylib` command to SpringBoard's
+  Mach-O header via `tools/iosbin/patch_sb_probe.py`. The patch inserts the
+  load command before `LC_CODE_SIGNATURE`, preserves SpringBoard's original
+  11604-byte entitlements, and ad-hoc re-signs it with identifier
+  `com.apple.springboard` and the same `tools/codesign.py`. Patched
+  SpringBoard sha256
+  `e3a3c98f15b884dc52ed79cdf4cad96f331e44788504f63a2cbc43508a681209`,
+  CDHash `ed671ffbc3a2280892f64a503157246d2ef33a96`; entitlements sha256
+  `4ef0c1e082cc7a636e451e3020871fbf3fe02bf0ced2ed20072c95070932c2e8`.
+  Backup of the Run128 rootfs: `out/rootfs-j3-run128.hfsx` sha256
+  `826a89667e1c9f60c26f4f70f0b43b7dc426e5b37fca71bf6cb57c1a03c0d094`.
+  Updated `out/rootfs-j3.hfsx` sha256
+  `c7a36eae346634905bfa0f4915da42996e8a9ee032975c1cb88b8eefc39a60aa`
+  (sparse diff vs run127: 149/515971 blocks in 35 runs; vs run128:
+  45 blocks in 15 runs). `/usr/lib/libj3probe.dylib` and kernel unchanged.
+  Flash the diff against `out/rootfs-j3-run127.hfsx` so the update also
+  covers a device that still has Run127 SYSTEM; expect `j3probe.log` with
+  `selectModel`/`HasSEP`/`securityDefaults_*`/wipe stack lines on the next
+  boot.
