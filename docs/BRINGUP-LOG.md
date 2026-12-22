@@ -3537,10 +3537,29 @@ Guesses: nothing else uses the added memory; the modem's processor stays out of 
   blocks changed. Probe CDHash `5204927aafb0b166ce9987941cd47c59eb873ac4`; all 17 hashes once.
 - Expected: the boot goes through `lockUIFromSource:7`, which Setup boots skip, so the lock screen comes
   first. Neither it nor the home screen has been shown on this phone before.
-- **Result (seen by the user, logs not read yet):** the home screen appeared in about the same time as
+- **Result (seen by the user):** the home screen appeared in about the same time as
   Hello did in Run 148. It works but is quite slow; Settings opened and could be used.
-- Not known yet: what the slowness comes from (drawing without the GPU is the first suspect), and which
-  other apps start.
+- **From the logs (var152):** Setup was skipped at 73 s and Settings started at 124 s. No other app was
+  started. SpringBoard used 5-12 s of every 10 s sample for the whole run, also when nobody touched
+  the phone; backboardd, which draws the screen, used 0-4 s.
+- **Cause found in the code and seen in the samples:** `-[NCWidgetDataSourceManager
+  _beginContinuousPlugInDiscovery]` asks `pkd` for Notification Centre widgets. `pkd` is disabled here, the
+  request fails, and the completion block starts the next one on the main queue with no delay. How much
+  of the slowness this explains is still a guess until a run without it.
+- **Buttons:** none had a visible effect. Power is only logged by `j3touchd`, on purpose, because the port
+  cannot wake the screen yet. Volume goes through the audio service, which is disabled. Home was pressed
+  four times while Settings was open: backboardd got every press, but Settings did not close. backboardd
+  prints "event with no senderID" for them; its code then treats the source as built-in, so that alone
+  should not block them. Where they are lost is not known.
+
+## Run 150 (built, UNTESTED): no widget search loop, home button
+
+- `rep_nc_discover` skips the widget search, so Notification Centre has no widgets.
+- Home: each step in SpringBoard is logged (`HID_EVENT`, `HOME down/up/action/double press/held`). If a press
+  has not led to an action after 0.8 s (2.5 s if the release did arrive), `home_main` calls
+  `_handleMenuButtonEvent` itself. This is a fallback, not a fix for the lost event.
+- Same kernel options as Run 149. boot.img sha256 `bbf59b1f...187c`, rootfs sha256 `fbe32c6c...84a3`, 53 SYSTEM
+  blocks changed. Probe CDHash `0c56f2cc71066454023a8012a447b8b283f307c8`; all 17 hashes once.
 
 ## Changes for the second core after Run 145 (UNTESTED)
 

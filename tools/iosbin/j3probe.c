@@ -735,8 +735,21 @@ static id rep_av_shared(id self, SEL cmd)
     return 0;
 }
 
+/* Run 150: pkd is disabled on this port, so the search for Notification Centre widgets fails at once,
+ * and its completion block starts the next search on the main queue with no delay.  In Run 149
+ * SpringBoard used most of the CPU for the whole run, with this in the samples.  Do not search. */
+ORIG(nc_discover, void0_step_fn_t);
+static void rep_nc_discover(id self, SEL cmd)
+{
+    static unsigned long n;
+    (void)self; (void)cmd;
+    if (n++ == 0) wtime("WIDGET_SEARCH skipped");
+}
+
 static void stop_reconnect_loops(void)
 {
+    if (!orig_nc_discover && objc_getClass("NCWidgetDataSourceManager"))
+        install_inst("NCWidgetDataSourceManager", "_beginContinuousPlugInDiscovery", (IMP)rep_nc_discover, (IMP *)&orig_nc_discover);
     if (!orig_av_shared && objc_getClass("AVSystemController"))
         install_class("AVSystemController", "sharedAVSystemController", (IMP)rep_av_shared, (IMP *)&orig_av_shared);
     if (!orig_mc_reconnect && objc_getClass("MCProfileConnection")) {
@@ -776,6 +789,103 @@ static void rep_bb_load(id self, SEL cmd, BOOL migrate)
 {
     (void)self; (void)cmd; (void)migrate;
     wtime("BB_PLUGINS skipped");
+}
+
+/* Run 150: home button.  backboardd receives the presses, but in Run 149 Settings did not close.
+ * Log how far each press gets in SpringBoard.  If a press has not reached _handleMenuButtonEvent,
+ * the single-press action, home_main() calls it.  The held bits come from the commpage
+ * (tools/xnushim_j3/buttons.c, struct btn_share; bit 0 is home). */
+static volatile unsigned long home_downs, home_ups, home_actions;
+static volatile int home_force;
+typedef BOOL (*hid_event_fn_t)(id, SEL, void *);
+typedef void (*menu_fn_t)(id, SEL, void *);
+ORIG(hid_event, hid_event_fn_t);
+ORIG(menu_down, menu_fn_t);
+ORIG(menu_up, menu_fn_t);
+ORIG(menu_action, void0_step_fn_t);
+ORIG(gesture_running, bool_fn_t);
+ORIG(menu_double, void0_step_fn_t);
+ORIG(menu_held, void0_step_fn_t);
+static BOOL rep_hid_event(id self, SEL cmd, void *ev)
+{
+    static unsigned long n;
+    BOOL r = orig_hid_event(self, cmd, ev);
+    if (n++ < 40) { wtime("HID_EVENT"); wkv("HID_EVENT", "handled", r ? 1UL : 0UL); }
+    return r;
+}
+static void rep_menu_down(id self, SEL cmd, void *ev)
+{
+    home_downs++;
+    wtime("HOME down");
+    orig_menu_down(self, cmd, ev);
+}
+static void rep_menu_up(id self, SEL cmd, void *ev)
+{
+    home_ups++;
+    wtime("HOME up");
+    orig_menu_up(self, cmd, ev);
+}
+static void rep_menu_action(id self, SEL cmd)
+{
+    home_actions++;
+    wtime("HOME action");
+    orig_menu_action(self, cmd);
+}
+/* A double press or a long press is an answer too: no fallback after these. */
+static void rep_menu_double(id self, SEL cmd)
+{
+    home_actions++;
+    wtime("HOME double press");
+    orig_menu_double(self, cmd);
+}
+static void rep_menu_held(id self, SEL cmd)
+{
+    home_actions++;
+    wtime("HOME held");
+    orig_menu_held(self, cmd);
+}
+static BOOL rep_gesture_running(id self, SEL cmd)
+{
+    return home_force ? 0 : orig_gesture_running(self, cmd);
+}
+static void home_main(void *ctx)
+{
+    id app = m0((id)objc_getClass("UIApplication"), "sharedApplication");
+    id gm = m0((id)objc_getClass("SBSystemGestureManager"), "mainDisplayManager");
+    if (home_actions != (unsigned long)ctx) return; /* arrived after all */
+    wtime("HOME fallback");
+    wkv("HOME fallback", "downs", home_downs);
+    wkv("HOME fallback", "ups", home_ups);
+    if (gm && orig_gesture_running)
+        wkv("HOME fallback", "gesture", orig_gesture_running(gm, S("isAnyGestureRunning")) ? 1UL : 0UL);
+    if (!app || !orig_menu_action) return;
+    m0(app, "clearMenuButtonTimer");
+    home_force = 1;
+    m0(app, "_handleMenuButtonEvent");
+    home_force = 0;
+}
+static void (*p_async_f)(void *queue, void *ctx, void (*fn)(void *));
+static void *p_main_q;
+extern int usleep(unsigned int us);
+static void *home_thread(void *arg)
+{
+    const volatile unsigned *btn = (const volatile unsigned *)0xffff4fc0u;
+    unsigned was = 0;
+    (void)arg;
+    for (;;) {
+        unsigned now = btn[1] & 1u;
+        static unsigned long ups, actions;
+        if (now && !was) { ups = home_ups; actions = home_actions; }
+        if (!now && was) {
+            /* A single press waits for a possible second one, so give a delivered press longer. */
+            usleep(800000);
+            if (home_actions == actions && home_ups != ups) usleep(1700000);
+            if (home_actions == actions) p_async_f(p_main_q, (void *)actions, home_main);
+        }
+        was = now;
+        usleep(50000);
+    }
+    return 0;
 }
 
 /* Run 137 CPU sampler (diagnostic only).  Every few seconds log the user-space stack of the
@@ -982,6 +1092,10 @@ static void start_sampler(void)
     wstr("[J3S] slide="); whex(p_slide(0));
     wstr(" task_threads="); whex((unsigned long)p_task_threads); wraw("\n", 1);
     wkv("SAMPLER start", "err", (unsigned long)p_pthread_create(&t, 0, sampler_main, 0));
+    *(void **)&p_async_f = dlsym(dflt, "dispatch_async_f");
+    p_main_q = dlsym(dflt, "_dispatch_main_q");
+    if (!in_setup && p_async_f && p_main_q)
+        wkv("HOME thread", "err", (unsigned long)p_pthread_create(&t, 0, home_thread, 0));
 }
 
 __attribute__((constructor)) static void probe_init(void)
@@ -1041,6 +1155,13 @@ __attribute__((constructor)) static void probe_init(void)
     install_inst("SBBacklightController", "_userEventsDidIdle", (IMP)rep_user_idle, (IMP *)&orig_user_idle);
     install_inst("SBApplication", "autoLaunchIfNecessaryOnBootOrInstall:", (IMP)rep_autolaunch, (IMP *)&orig_autolaunch);
     install_inst("BBLocalDataProviderStore", "loadAllDataProvidersAndPerformMigration:", (IMP)rep_bb_load, (IMP *)&orig_bb_load);
+    install_inst("SpringBoard", "__handleHIDEvent:", (IMP)rep_hid_event, (IMP *)&orig_hid_event);
+    install_inst("SpringBoard", "_menuButtonDown:", (IMP)rep_menu_down, (IMP *)&orig_menu_down);
+    install_inst("SpringBoard", "_menuButtonUp:", (IMP)rep_menu_up, (IMP *)&orig_menu_up);
+    install_inst("SpringBoard", "_handleMenuButtonEvent", (IMP)rep_menu_action, (IMP *)&orig_menu_action);
+    install_inst("SpringBoard", "handleMenuDoubleTap", (IMP)rep_menu_double, (IMP *)&orig_menu_double);
+    install_inst("SpringBoard", "_menuButtonWasHeld", (IMP)rep_menu_held, (IMP *)&orig_menu_held);
+    install_inst("SBSystemGestureManager", "isAnyGestureRunning", (IMP)rep_gesture_running, (IMP *)&orig_gesture_running);
     install_inst("SBToAppsWorkspaceTransaction", "_beginTransition", (IMP)rep_tx_begin, (IMP *)&orig_tx_begin);
     install_inst("SBToAppsWorkspaceTransaction", "_synchronizeWithSceneUpdates", (IMP)rep_tx_sync, (IMP *)&orig_tx_sync);
     install_inst("SBToAppsWorkspaceTransaction", "_kickOffAnimation", (IMP)rep_tx_kick, (IMP *)&orig_tx_kick);
