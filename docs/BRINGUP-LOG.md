@@ -3365,3 +3365,25 @@ Guesses: core 1 leaves the boot ROM in the same (secure) state as core 0; the re
 - `[J3P] LAUNCH_BT` records the call stack for each app launch, to find what starts MobileMail. The
   Run 141 log only shows that it starts soon after the SpringBoard watchdog lines.
 - New probe CDHash `510feb69992af71bb1df1c0bc87062e4c4c7a6ba`: not yet in the trust cache or a rootfs.
+
+## Run 142 result: iOS never started the touch helper
+
+Hello was reached. "Slide to set up" did not move, and Home and volume up did nothing.
+
+Proven:
+- The kernel side still works with the faster polling: chip `state=3`, no failed reads, 2,131 reports.
+  Swipes are recorded properly, for example (69, 1188) to (696, 1170) across the slider in 0.4 s.
+- `j3touchd` left nothing in `/var`, not even the log file that launchd should create for it.
+- `com.j3.touchd` was missing from `com.apple.jetsamproperties.N94.plist`. launchd refuses a label
+  without `ExecuteAllowed` there. This was already written down in `M3D-MINIMAL-LAUNCHD.md` after
+  Run 80 and was missed when Run 142 was built.
+- The idle lock fix worked again.
+
+Still a guess: that this was the only thing in the way. launchd's refusal itself was not logged.
+
+## Run 143 (built, UNTESTED): helper allowed to run
+
+- SYSTEM only: `com.j3.touchd` added to the jetsam properties with `tools/iosbin/allow_daemon.py`. The
+  other entries are unchanged. 50 blocks differ from Run 142; rootfs sha256 `1de3386f...125a`.
+- The kernel stays at Run 142 (`5ac90b9f...2cfd`). The second-core and launch-trace code is not in it.
+- Look for `J3Touch.log`: `start device=1`, `connected`, `finger 1 down`.
