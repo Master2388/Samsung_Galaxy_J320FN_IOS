@@ -10,6 +10,11 @@ hakios/OneiOS tooling), adapted to Spreadtrum's SBOOT/boot.img platform.
 See [`docs/HARDWARE.md`](docs/HARDWARE.md) for the full sourced hardware
 analysis and differences from those Qualcomm/Exynos ports.
 
+<p align="center">
+  <img src="docs/img/hello-run141.jpg" width="300" alt="iOS 9 Setup's Hello screen on a Samsung Galaxy J3">
+  <br><em>iOS 9.3.5 Setup on the SM-J320FN (Run 141, 22 December 2026). Photo cropped and brightened.</em>
+</p>
+
 ## Current status
 
 | Milestone | State |

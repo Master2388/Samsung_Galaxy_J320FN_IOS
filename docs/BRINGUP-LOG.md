@@ -3291,3 +3291,10 @@ Run 140 plus the touch driver's first hardware test. It does not pass touches to
   (`mali_init`, `mali_pp_clear`, `mali_run_job`) and need changing to 2.
 - Next: page tables and L2, a solid colour clear, one recorded triangle, then the Mesa driver.
 - Proven on the Mac only: the ID check, and that the kernel links with the test on and off.
+
+### Run 141: first observations (logs not pulled yet)
+
+- Hello was on the display about 13 minutes after the reboot (`docs/img/hello-run141.jpg`), so the
+  touch contact test and Run 140's changes did not stop the boot.
+- Still open: touch, CPU speed and idle lock results, which need the logs. Faint thin lines on the
+  screen are either scratches or drawing leftovers.
