@@ -3388,12 +3388,34 @@ Still a guess: that this was the only thing in the way. launchd's refusal itself
 - The kernel stays at Run 142 (`5ac90b9f...2cfd`). The second-core and launch-trace code is not in it.
 - Look for `J3Touch.log`: `start device=1`, `connected`, `finger 1 down`.
 
-## Run 144 (built, UNTESTED, not flashed): second core on
+## Run 143 result: iOS receives touches; slides arrive cut short
 
-- Built with `J3_CPUS=2 make xnu ...` (the default stays one core). boot.img sha256 `516fb18a...7240`,
-  rootfs sha256 `e483fdc8...ad6e`, 33 SYSTEM blocks changed from Run 143 (new probe library only).
-- All 17 trust-cache hashes are in the kernel once. Host tests 13/13 and four C tests OK.
-- Read from the kernel: the C entry for a secondary core (`0x800c0960`) uses the timer callbacks and
-  timebase address in CPU data `0x74` to `0x88`, the fields that `exy_cpu_start` fills in.
-- Look for `[J3C]`: step 4 and `fiq1` rising. Also `[J3P] LAUNCH_BT` for com.apple.mobilemail.
-- Only to be flashed after the Run 143 touch result is known.
+The slider moved right slightly and sprang back on several attempts (seen by the tester; the 3 s video
+does not show it). The Hello screen was not passed. Home and volume had no visible effect.
+
+Proven:
+- launchd started `j3touchd`. Log: `start device=1`, `connected after 64 polls`, sender
+  `0x100000197`, then finger and button lines. The missing jetsam entry was what blocked Run 142.
+- backboardd received the events: 21 touches, in `backboardd.log` with times and positions.
+- Slides were cut short before they reached iOS. First attempt: the kernel's last reports are at
+  x = 699; backboardd got x = 31, and the release 8 s later still at x = 31. Other slides arrived as
+  3 to 7 points and ended between x = 226 and 554.
+- Cause: `j3touchd` only read the current state, and did not get the CPU for up to 8 s while iOS
+  was drawing. On release it reported the last position it had seen.
+
+Not understood: backboardd warns `event with no senderID -- sender:(null)` for each event. The events
+do carry one, and the slider reacted, so it is treated as harmless for now.
+
+## Run 144 (built, UNTESTED): whole slides
+
+- `j3touchd` replays the reports it missed from the kernel's ring of 16, so a release happens where
+  the finger really lifted, with the time at which it happened. It also asks for real-time scheduling.
+- The host test covers a complete slide between two reads.
+- One core. The kernel contains the second-core code, switched off, plus the locks written for it and
+  the app launch trace.
+- boot.img sha256 `9ce8d035...b8e2`, rootfs sha256 `e8af5518...48d8`, 62 SYSTEM blocks changed from
+  Run 143. Helper CDHash `f5a7aa140d2e6235833737c19f70606e5fc990f2`; all 17 hashes in the kernel once.
+- Still a guess: that a complete slide is enough for Setup to move on.
+
+The earlier two-core build was not flashed. It becomes the run after this one: build with
+`J3_CPUS=2 make xnu ...` and look for `[J3C]` step 4 with `fiq1` rising.

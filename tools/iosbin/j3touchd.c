@@ -16,7 +16,11 @@
 
 struct finger { uint8_t id, down; uint16_t x, y; };           /* as struct j3_touch */
 struct share_head { uint32_t w[16]; struct finger t[TP_MAX]; }; /* start of struct tp_share */
-enum { W_MAGIC = 0, W_SEQ = 1, W_STATE = 2, W_COUNT = 14 };
+struct rep { uint32_t ms, msg, f0, n; };                        /* one changed report */
+#define RING 16u
+struct share { struct share_head h; struct rep ring[RING]; };
+_Static_assert(offsetof(struct share, ring) == 0x7c, "same layout as the kernel");
+enum { W_MAGIC = 0, W_SEQ = 1, W_STATE = 2, W_REPORTS = 13, W_COUNT = 14 };
 
 /* Event mask bits */
 #define EV_RANGE    1u
@@ -37,6 +41,33 @@ void slots_update(struct finger *slot, const struct finger *t, uint32_t count)
         slot[t[i].id - 1u] = t[i];
     }
 }
+
+/* iOS can keep the CPU busy for longer than a whole slide.  Reading only the current state then
+ * loses most of it (Run 143: slides to x = 700 arrived as short ones), so missed reports are
+ * replayed from the kernel's ring.  To give a slow system little to do, only the first and last
+ * report of each stretch with the same finger count is sent. */
+int replay_send(const struct rep *r, uint32_t count, uint32_t i)
+{
+    return i == 0 || i + 1u >= count || r[i - 1u].n != r[i].n || r[i + 1u].n != r[i].n;
+}
+
+/* The ring keeps the first finger only.  Returns the finger count, or -1 if the report does not
+ * describe all fingers (several, or not decodable). */
+int replay_fingers(const struct rep *r, struct finger *t)
+{
+    if (r->n > 1u)
+        return -1;
+    if (r->n == 1u) {
+        t->id = (uint8_t)(r->f0 >> 28);
+        t->x = (uint16_t)((r->f0 >> 12) & 0xfffu);
+        t->y = (uint16_t)(r->f0 & 0xfffu);
+        t->down = (uint8_t)(t->id && ((r->msg >> (t->id - 1u)) & 1u));
+    }
+    return (int)r->n;
+}
+
+/* Kernel milliseconds to 32.768 kHz ticks without 64-bit division. */
+uint32_t ms_ticks(uint32_t ms) { return ms / 125u * 4096u + ms % 125u * 4096u / 125u; }
 
 /* What changed for one finger; 0 = nothing to send. */
 uint32_t finger_mask(const struct finger *prev, const struct finger *cur)
@@ -88,6 +119,8 @@ extern uint64_t mach_absolute_time(void);
 extern long write(int, const void *, size_t);
 extern int usleep(unsigned);
 extern int setpriority(int, unsigned, int);
+extern uint32_t mach_thread_self(void);
+extern int thread_policy_set(uint32_t, uint32_t, const uint32_t *, uint32_t);
 extern int snprintf(char *, size_t, const char *, ...);
 extern size_t strlen(const char *);
 
@@ -175,11 +208,10 @@ static void find_sender(void *client)
     LOG("services=%ld sender=0x%llx known=%d\n", n, (unsigned long long)sender, sender_known);
 }
 
-static void send_touch(void *client, const struct finger *prev, const struct finger *cur)
+static void send_touch(void *client, const struct finger *prev, const struct finger *cur, uint64_t ts)
 {
     uint32_t i, mask = 0, m, any = 0;
     const struct finger *lead = 0;
-    uint64_t ts;
     CFTypeRef hand;
     for (i = 0; i < TP_MAX; i++) {
         mask |= finger_mask(&prev[i], &cur[i]);
@@ -193,7 +225,6 @@ static void send_touch(void *client, const struct finger *prev, const struct fin
     }
     if (!mask || !lead)
         return;
-    ts = mach_absolute_time();
     hand = IOHIDEventCreateDigitizerEvent(0, ts, TRANSDUCER_HAND, 0, 0, mask, 0,
         lead->x / SCREEN_W, lead->y / SCREEN_H, 0, 0, 0, any, any, 0);
     if (!hand)
@@ -244,21 +275,46 @@ static void send_buttons(void *client, uint32_t prev, uint32_t cur)
 /* The client's server port; 0 while backboardd is not reachable (same field m0xnu checks). */
 static uint32_t client_port(void *c) { return c ? ((const uint32_t *)c)[2] : 0; }
 
+/* When a report really happened.  Both clocks run from the same crystal, so the smallest
+ * difference seen is the offset; later arrivals are delay. */
+static uint64_t event_time(uint32_t ms)
+{
+    static uint32_t offset;
+    static int have;
+    static uint64_t last;
+    uint64_t now = mach_absolute_time(), ts;
+    uint32_t d = (uint32_t)now - ms_ticks(ms), late;
+    if (!have || (int32_t)(d - offset) < 0) {
+        offset = d;
+        have = 1;
+    }
+    late = d - offset;
+    ts = late < 32768u * 5u ? now - late : now;
+    if (ts <= last)
+        ts = last + 1u;
+    last = ts;
+    return ts;
+}
+
 int main(void)
 {
-    const volatile struct share_head *sh = (const volatile struct share_head *)0xffff4e00u;
-    struct finger slot[TP_MAX] = {{0}}, prev[TP_MAX] = {{0}}, t[TP_MAX];
+    const volatile struct share *sh = (const volatile struct share *)0xffff4e00u;
     const volatile uint32_t *btn = (const volatile uint32_t *)0xffff4fc0u;
-    uint32_t held = 0, seen = 0, ticks = 0, logged = 0, i;
+    struct finger slot[TP_MAX] = {{0}}, prev[TP_MAX] = {{0}}, t[TP_MAX], one = {0};
+    struct rep r[RING];
+    /* time-constraint thread, in 32.768 kHz ticks: 2 ms of work every 16 ms, within 6 ms */
+    static const uint32_t rt[4] = { 524u, 66u, 197u, 1u };
+    uint32_t held = 0, seen = 0, ticks = 0, logged = 0, i, k;
     void *dev, *client = 0;
-    int down = 0;
+    int have_seen = 0, rc;
 
-    setpriority(0, 0, -15); /* touch must not wait behind drawing on one CPU */
+    setpriority(0, 0, -15);
+    rc = thread_policy_set(mach_thread_self(), 2u, rt, 4u);
     dev = make_device();
-    LOG("start device=%d share=%x state=%x\n", dev != 0, sh->w[W_MAGIC], sh->w[W_STATE]);
+    LOG("start device=%d share=%x state=%x realtime=%d\n", dev != 0, sh->h.w[W_MAGIC], sh->h.w[W_STATE], rc);
     for (;; ticks++) {
-        uint32_t seq, count;
-        usleep(down ? 8000 : 16000);
+        uint32_t seq, count, total, n;
+        usleep(16000);
         if (!client_port(client)) {
             if (ticks % 64u)
                 continue;
@@ -278,26 +334,50 @@ int main(void)
             send_buttons(client, held, now);
             held = now;
         }
-        seq = sh->w[W_SEQ];
-        if (sh->w[W_MAGIC] != TP_MAGIC || seq == seen || (seq & 1u))
+        seq = sh->h.w[W_SEQ];
+        total = sh->h.w[W_REPORTS];
+        if (sh->h.w[W_MAGIC] != TP_MAGIC || (seq & 1u))
+            continue;
+        if (!have_seen) {
+            have_seen = 1;
+            seen = total;
+        }
+        if (total == seen)
             continue;
         __asm__ volatile("dmb ish" ::: "memory");
-        count = sh->w[W_COUNT];
+        n = total - seen > RING ? RING : total - seen;
+        for (k = 0; k < n; k++)
+            r[k] = *(const struct rep *)&sh->ring[(total - n + k) % RING];
+        count = sh->h.w[W_COUNT];
         for (i = 0; i < TP_MAX; i++)
-            t[i] = *(const struct finger *)&sh->t[i];
+            t[i] = *(const struct finger *)&sh->h.t[i];
         __asm__ volatile("dmb ish" ::: "memory");
-        if (sh->w[W_SEQ] != seq)
+        if (sh->h.w[W_SEQ] != seq)
             continue; /* changed while reading: take it next time */
-        seen = seq;
-        slots_update(slot, t, count);
-        send_touch(client, prev, slot);
-        for (down = 0, i = 0; i < TP_MAX; i++) {
-            if (slot[i].down != prev[i].down && logged < 40) {
-                logged++;
-                LOG("finger %u %s x=%u y=%u\n", i + 1u, slot[i].down ? "down" : "up", slot[i].x, slot[i].y);
+        if (total - seen > RING && logged < 300) {
+            logged++;
+            LOG("missed %u reports\n", total - seen - RING);
+        }
+        seen = total;
+        for (k = 0; k < n; k++) {
+            int c = replay_fingers(&r[k], &one);
+            if (!replay_send(r, n, k))
+                continue;
+            if (c >= 0)
+                slots_update(slot, &one, (uint32_t)c);
+            else if (k + 1u == n && r[k].n <= TP_MAX)
+                slots_update(slot, t, count);
+            else
+                continue;
+            send_touch(client, prev, slot, event_time(r[k].ms));
+            for (i = 0; i < TP_MAX; i++) {
+                if (slot[i].down != prev[i].down && logged < 300) {
+                    logged++;
+                    LOG("%u finger %u %s x=%u y=%u batch=%u/%u\n", r[k].ms, i + 1u,
+                        slot[i].down ? "down" : "up", slot[i].x, slot[i].y, k + 1u, n);
+                }
+                prev[i] = slot[i];
             }
-            down |= slot[i].down;
-            prev[i] = slot[i];
         }
     }
 }
