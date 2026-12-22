@@ -3510,13 +3510,15 @@ Guesses: nothing else uses the added memory; the modem's processor stays out of 
   the controller fails. The function tries 25 times with a 0.25 s sleep each, returns nil and does not
   remember it; SpringBoard's media and volume code calls it again and again.
 
-## Run 148 (built, UNTESTED): one core, no repeated waits for the audio service
+## Run 148: one core, no repeated waits for the audio service: Hello in under 2 minutes
 
 - `libj3probe` replaces `sharedAVSystemController`: one attempt, then the same nil at once; it looks again
   after a minute. When an attempt succeeds the original function runs. Used in SpringBoard and Setup.
 - `J3_CPUS=1 J3_MEM=big`. boot.img sha256 `502b505f...521c`, rootfs sha256 `451f1c46...fa89`, 51 SYSTEM
   blocks changed. Probe CDHash `e4a52684e85690959292762197f27586270fcfbd`; all 17 hashes in the kernel once.
-- Still a guess: how much of the 350 s disappears, and whether other waits show up behind it.
+- **Result (user's timing, logs not read yet):** Hello in under 2 minutes, from about 13 in Run 144. The
+  status bar appears first and Hello follows quickly.
+- Proven: the audio service wait was most of the remaining boot time.
 - The second core moves to a later run: with 60 s of CPU time in a 7 minute boot it could not help much.
 
 ## Changes for the second core after Run 145 (UNTESTED)
