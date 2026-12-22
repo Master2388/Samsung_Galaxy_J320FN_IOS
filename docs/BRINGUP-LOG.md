@@ -3494,14 +3494,21 @@ Guesses: nothing else uses the added memory; the modem's processor stays out of 
 - Hello looked wrong for a moment, and the status bar appeared first. Cause not known.
 - The storage mode is therefore not what froze Run 145.
 
-## Run 147 (built, UNTESTED): one core, 418 MiB of memory
+## Run 147: one core, 418 MiB of memory: Hello in 6:30 to 7 minutes
 
 - `J3_CPUS=1 J3_MEM=big`; SYSTEM is unchanged. boot.img sha256 `f7696ba8...a077`.
 - Checked in the kernel: nothing clears the mappings above the memory size when phys == virt, and the
   kernel's own address range starts at `0xc0000000` for any memory size.
 - No fallback: if iOS cannot use the added memory it will probably stop early in the boot.
+- **Result (user's timing, logs not read yet):** Hello after 6:30 to 7 minutes (8 in Run 146). Proven:
+  iOS boots to Hello with the added memory. Not known yet: how much of it is used.
 
-## Next two-core build (code ready, UNTESTED, not in Run 146)
+## Run 148 (built, UNTESTED): two cores, 418 MiB
+
+- `J3_CPUS=2 J3_MEM=big`, with the idle change and the two-core status line below. SYSTEM is unchanged.
+  boot.img sha256 `a445acd6...a56d`.
+
+## Changes for the second core after Run 145 (UNTESTED, in Run 148)
 
 - With more than one core, `cpu_idle` no longer clears ACTLR.SMP (`0x800bd404`). Still a guess that
   this caused the Run 145 freeze.
