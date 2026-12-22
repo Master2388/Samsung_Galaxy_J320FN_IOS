@@ -2797,3 +2797,32 @@ display/UI shim. Expected local file:
   covers a device that still has Run127 SYSTEM; expect `j3probe.log` with
   `selectModel`/`HasSEP`/`securityDefaults_*`/wipe stack lines on the next
   boot.
+
+* Run 129 result (var131): the Run129 rootfs was flashed (device SYSTEM
+  matched the patched image), but SpringBoard no longer starts: ps snapshots
+  860..875 have no SpringBoard PID, and no `j3probe.log` appears. A frame
+  from the user's video (`IMG_1240.mov`) shows the exact console error:
+  `int _validateCodeDirectoryHashInDaemon(const char *, off_t, uint8_t *, int, int *): no registered daemon port`
+  followed by launchd `com.apple.SpringBoard` exiting due to signal
+  `Killed: 9` every 5 seconds. The kernel (AMFI) rejects the modified
+  SpringBoard because its new CDHash is not in the AMFI trust cache and
+  `amfid`/`com.apple.MobileFileIntegrity` is among the disabled daemons
+  (original Apple-signed binaries did not need the daemon). The screen
+  errors/glitched logo are this launchd/SpringBoard kill loop.
+* Run 130 prep: add both temporary CDHashes to the kernel AMFI trust cache:
+  patched SpringBoard `ed671ffbc3a2280892f64a503157246d2ef33a96` and
+  `/usr/lib/libj3probe.dylib`
+  `90168f4216d7c47e44cf4d651028de032fa4f295`. Added
+  `tools/iosbin/probe-trust-cache.txt` and made the `Makefile xnu` target
+  pass it to `mkxnu_j3.py --trust-cache` when present. Rebuilt kernel
+  `out/xnu-boot.img` sha256
+  `4ceb8a381666d52afab170720acbb0886bf653ab9ca36ccf6bd74c76d07d3924`
+  (`xnu_flat.bin` sha256
+  `ffc43cfa088875f9b3449cd13552a33e4e99413dac21607ef0fa4a2aabc91254`;
+  trust hashes verified present in the flat image; layout top=0x81278000,
+  rootdisk=0x81275000 unchanged). Rootfs unchanged from Run129
+  (`out/rootfs-j3.hfsx` sha256
+  `c7a36eae346634905bfa0f4915da42996e8a9ee032975c1cb88b8eefc39a60aa`);
+  only KERNEL needs flashing (user runs the TWRP command), then reboot and
+  pull the next var image. Expect SpringBoard to start, load the probe
+  dylib, and produce `/var/mobile/Library/Logs/j3probe.log`.
