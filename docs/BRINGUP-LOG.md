@@ -3217,3 +3217,14 @@ Run 140 plus the touch driver's first hardware test. It does not pass touches to
   message when polled without its interrupt line.
 - dylib CDHash `c8262adbd81949460ab635d3093d43350ec0c1fa`; boot.img sha256 `bd7fc127…0c66f5`;
   rootfs sha256 `ecc8ba2b…00070f`; 41 SYSTEM blocks changed. Host tests 13/13, decoder test OK.
+
+### Run 141 rebuilt with a CPU speed reading
+
+- Run 140 was stopped early and gave no result; Run 141 contains all its changes, so this run tests
+  both.
+- Added: the touch driver measures the CPU clock (cycle counter against the 32.768 kHz timer, about
+  10 ms, at start and every 600 polls) and reports it in kHz as the last value of the `[J3T] state`
+  line. It changes no clock settings. Nothing in this port sets the CPU speed, so it is whatever the
+  bootloader left, and it had never been measured.
+- These replace the hashes above: dylib CDHash `923c5e44a6a03c4a324f348a5629235b1f671daf`; boot.img
+  sha256 `2bdfd851…8f09b4`; rootfs sha256 `047d1622…53fdca`. Host tests 13/13, decoder test OK.

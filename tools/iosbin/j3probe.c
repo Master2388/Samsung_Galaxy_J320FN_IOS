@@ -800,7 +800,7 @@ static void sample_thread(unsigned th, unsigned idx)
 
 /* Run 141: log what the kernel's touch driver (tools/xnushim_j3/touch.c, struct tp_share) left in
  * the spare part of the commpage.  Words: 0 magic, 1 seq, 2 state, 3 err, 4-7 PMIC, 8 i2c ctl,
- * 9 chip id, 10 last message, 11 polls, 12 bad, 13 reports, 14 count; ring at byte 0x7c. */
+ * 9 chip id, 10 last message, 11 polls, 12 bad, 13 reports, 14 count, 15 CPU kHz; ring at byte 0x7c. */
 static void log_touch(void)
 {
     static unsigned seen, last_state = ~0u, last_err = ~0u, last_bad, calls;
@@ -810,8 +810,8 @@ static void log_touch(void)
     if (w[0] != 0x4a335450u) return;
     n = w[13];
     if (w[2] != last_state || w[3] != last_err || w[12] != last_bad || n != seen || calls++ % 15 == 0) {
-        wstr("[J3T] state,err,pd0,vol0,pd1,vol1,ctl,chip,msg,polls,bad,reports,count");
-        for (i = 2; i < 15; i++) { wstr(" "); whex(w[i]); }
+        wstr("[J3T] state,err,pd0,vol0,pd1,vol1,ctl,chip,msg,polls,bad,reports,count,khz");
+        for (i = 2; i < 16; i++) { wstr(" "); whex(w[i]); }
         wraw("\n", 1);
         last_state = w[2]; last_err = w[3]; last_bad = w[12];
     }

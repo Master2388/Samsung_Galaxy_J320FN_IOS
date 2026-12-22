@@ -54,7 +54,7 @@ struct tp_share {
     uint32_t magic, seq, state, err;
     uint32_t pd0, vol0, pd1, vol1;     /* PMIC registers before and after */
     uint32_t i2c_ctl, chipid, last_msg, polls;
-    uint32_t bad, reports, count, pad;
+    uint32_t bad, reports, count, cpu_khz;
     struct j3_touch t[TP_MAX];         /* current fingers */
     struct { uint32_t ms, msg, f0, n; } ring[TP_RING]; /* last changed reports */
 };
@@ -266,13 +266,34 @@ static void tp_bus_init(uintptr_t apb)
     wr(i2c + I2C_CMD, CMD_INT_ACK);
 }
 
+/* CPU clock in kHz: cycle counter against the 32.768 kHz timer for about 10 ms.  Measures only;
+ * the counter's settings are put back.  Being preempted does not matter, both keep counting. */
+static uint32_t cpu_khz(void)
+{
+    uint32_t cr, en, c0, c1, t0, t;
+    __asm__ volatile("mrc p15, 0, %0, c9, c12, 0" : "=r"(cr));
+    __asm__ volatile("mrc p15, 0, %0, c9, c12, 1" : "=r"(en));
+    __asm__ volatile("mcr p15, 0, %0, c9, c12, 0" :: "r"((cr & ~0xeu) | 1u)); /* on, no /64, no reset */
+    __asm__ volatile("mcr p15, 0, %0, c9, c12, 1\nisb" :: "r"(1u << 31));
+    t0 = ticks();
+    __asm__ volatile("mrc p15, 0, %0, c9, c13, 0" : "=r"(c0));
+    while ((t = ticks() - t0) < 328u)
+        ;
+    __asm__ volatile("mrc p15, 0, %0, c9, c13, 0" : "=r"(c1));
+    if (!(en & (1u << 31)))
+        __asm__ volatile("mcr p15, 0, %0, c9, c12, 2" :: "r"(1u << 31));
+    __asm__ volatile("mcr p15, 0, %0, c9, c12, 0\nisb" :: "r"(cr & ~6u));
+    return (c1 - c0) / t * 4096u / 125u; /* * 32768 / 1000 */
+}
+
 /* ---- polling ---- */
 static void tp_poll(void)
 {
     uint32_t msg[1 + TP_MAX], n, i;
     struct j3_touch t[TP_MAX];
     int c;
-    sh->polls++;
+    if (sh->polls++ % 600u == 0u)
+        sh->cpu_khz = cpu_khz();
     if (tp_read(IST_INTR_MSG, msg, 1)) {
         sh->bad++;
         return;
@@ -322,6 +343,7 @@ static void tp_step(void *p0, void *p1)
             return;
         }
         sh = (struct tp_share *)(cp + TP_SHARE_OFF);
+        sh->cpu_khz = cpu_khz();
         sh->magic = TP_MAGIC;
         tp_state = 1;
     }
