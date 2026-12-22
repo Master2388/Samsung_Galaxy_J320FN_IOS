@@ -304,8 +304,35 @@ static void rep_edu_refresh(id self, SEL cmd, id state, unsigned int notify)
 }
 
 ORIG(setup_update, bool_fn_t);
+/* Run 149: go to the lock and home screen instead of Setup.  Setup cannot finish without a network
+ * and activation, and mobileactivationd is disabled, so lockdownd has no ActivationState.  SpringBoard
+ * asks two questions: updateInSetupMode (is Setup needed?) and SBLockdownManager (is the device
+ * activated?).  Answer both here; nothing on disk changes.  Set to 0 to get Setup back. */
+#define J3_SKIP_SETUP 1
+#define LOCKDOWN_ACTIVATED 3        /* what _setupActivationState stores for "Activated" */
+typedef int (*int_fn_t)(id, SEL);
+ORIG(ld_state, int_fn_t);
+ORIG(ld_bricked, bool_fn_t);
+static int rep_ld_state(id self, SEL cmd)
+{
+    (void)self; (void)cmd;
+    return LOCKDOWN_ACTIVATED;
+}
+static BOOL rep_ld_bricked(id self, SEL cmd)
+{
+    (void)self; (void)cmd;
+    return 0;
+}
+
 static BOOL rep_setup_update(id self, SEL cmd)
 {
+#if J3_SKIP_SETUP
+    static int said;
+    (void)cmd;
+    if (!said) { said = 1; wtime("SETUP skipped"); }
+    ((void (*)(id, SEL, BOOL))objc_msgSend)(self, S("_setInSetupMode:"), 0);
+    return 0;
+#endif
     static int last = -1;
     BOOL r;
     wmsg("SETUP_UPDATE enter");
@@ -995,6 +1022,10 @@ __attribute__((constructor)) static void probe_init(void)
     install_inst("SBFDeviceLockModelSEP", "_refreshStateForMkbState:notify:", (IMP)rep_sep_refresh, (IMP *)&orig_sep_refresh);
     install_inst("SBFDeviceLockModelEducationalMode", "_refreshStateForMkbState:notify:", (IMP)rep_edu_refresh, (IMP *)&orig_edu_refresh);
     install_inst("SBSetupManager", "updateInSetupMode", (IMP)rep_setup_update, (IMP *)&orig_setup_update);
+#if J3_SKIP_SETUP
+    install_inst("SBLockdownManager", "lockdownState", (IMP)rep_ld_state, (IMP *)&orig_ld_state);
+    install_inst("SBLockdownManager", "brickedDevice", (IMP)rep_ld_bricked, (IMP *)&orig_ld_bricked);
+#endif
     install_inst("SBSetupManager", "isInSetupMode", (IMP)rep_setup_is, (IMP *)&orig_setup_is);
     install_inst("SBSetupManager", "_setInSetupMode:", (IMP)rep_setup_set, (IMP *)&orig_setup_set);
     install_inst("SBApplicationController", "setupApplication", (IMP)rep_setup_app, (IMP *)&orig_setup_app);

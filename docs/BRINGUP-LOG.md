@@ -3527,6 +3527,17 @@ Guesses: nothing else uses the added memory; the modem's processor stays out of 
   18 s later, with SpringBoard and Setup starting again, so the end of that restart was not recorded.
 - The second core moves to a later run: with 60 s of CPU time in a 7 minute boot it could not help much.
 
+## Run 149 (built, UNTESTED): lock and home screen instead of Setup
+
+- `libj3probe` answers SpringBoard's two questions (`J3_SKIP_SETUP`): `-[SBSetupManager updateInSetupMode]`
+  returns NO and clears setup mode; `-[SBLockdownManager lockdownState]` returns 3 (what SpringBoard stores
+  for "Activated") and `brickedDevice` returns NO. Nothing on disk changes, mobileactivationd stays
+  disabled, and other processes still see no activation state.
+- Same kernel options as Run 148. boot.img sha256 `b485d9f2...2f5c`, rootfs sha256 `37903f7e...4555`, 32 SYSTEM
+  blocks changed. Probe CDHash `5204927aafb0b166ce9987941cd47c59eb873ac4`; all 17 hashes once.
+- Expected: the boot goes through `lockUIFromSource:7`, which Setup boots skip, so the lock screen comes
+  first. Neither it nor the home screen has been shown on this phone before.
+
 ## Changes for the second core after Run 145 (UNTESTED)
 
 - With more than one core, `cpu_idle` no longer clears ACTLR.SMP (`0x800bd404`). Still a guess that
