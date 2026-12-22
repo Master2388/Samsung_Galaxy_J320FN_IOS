@@ -3552,7 +3552,7 @@ Guesses: nothing else uses the added memory; the modem's processor stays out of 
   prints "event with no senderID" for them; its code then treats the source as built-in, so that alone
   should not block them. Where they are lost is not known.
 
-## Run 150 (built, UNTESTED): no widget search loop, home button
+## Run 150: no widget search loop, home button and more apps work
 
 - `rep_nc_discover` skips the widget search, so Notification Centre has no widgets.
 - Home: each step in SpringBoard is logged (`HID_EVENT`, `HOME down/up/action/double press/held`). If a press
@@ -3560,6 +3560,34 @@ Guesses: nothing else uses the added memory; the modem's processor stays out of 
   `_handleMenuButtonEvent` itself. This is a fallback, not a fix for the lost event.
 - Same kernel options as Run 149. boot.img sha256 `bbf59b1f...187c`, rootfs sha256 `fbe32c6c...84a3`, 53 SYSTEM
   blocks changed. Probe CDHash `0c56f2cc71066454023a8012a447b8b283f307c8`; all 17 hashes once.
+- **Result (seen by the user):** home works. Settings, Calculator, Clock and Health open. Clock fills the
+  screen; Calculator and Health have black bars. Notes stays black. The app switcher opened after a
+  while. Swiping between pages feels no faster than before.
+- **CPU, from the logs (var153):** SpringBoard used 48 s in 34 samples, against 191 s in 26 samples in Run
+  149. In most later samples all processes together used 0-5 s of 10, and SpringBoard's main thread was
+  idle. So the widget loop was real, but it was not what limits swiping. backboardd (drawing) is now the
+  largest user; that drawing without the GPU sets the swipe speed fits this, but was not measured.
+- **Home:** both press and release reach SpringBoard and are handled, so the Run 149 idea that they are lost
+  on the way was wrong. The release does not lead to the action; nearly every time our fallback did it,
+  2-3 s later. Why iOS does not act is not known. No double press is in the log, which ends before the
+  run did, so how the app switcher was opened is not confirmed.
+- **Notes:** the process starts, uses no CPU time and never reports that it has launched. Cause unknown.
+- **Black bars:** Calculator and Health list only Apple's screen sizes in `UILaunchImages`; Clock has a launch
+  storyboard. This screen is 360x640 points, which no iPhone had. Likely the cause, not tested.
+
+## Run 151 (built, UNTESTED): second core again, with the idle fix
+
+- Same rootfs as Run 150; only the kernel changes (`J3_CPUS=2 J3_MEM=big`). boot.img sha256
+  `5ed25df7...fc92`. ACTLR.SMP patch checked in the image; all 17 hashes once.
+- Read again before this run: the n94 idle code clears ACTLR.SMP, spins (it has no WFI), then cleans and
+  invalidates its L1 cache and only then sets the bit again. Interrupts are on meanwhile. If the other core
+  sets a signal bit in that window, the write-back can overwrite it, and the wake-up is lost. This fits
+  the Run 145 freeze but is not proven to be its cause.
+- Samsung's `platsmp.c` and `cpuidle-scx35.c` also leave the core's auto-shutdown bit set while idling, and
+  without a WFI nothing should trigger it, so it stays as it is.
+- Storage: transfers are serialized by a mutex. The writes from the debug FIQ, which skip it, are disabled;
+  only a panic still uses that path.
+- To check: `[J3C]` ncpus 2, step 4, `fiq1` rising; time to the home screen; swipe speed.
 
 ## Changes for the second core after Run 145 (UNTESTED)
 
