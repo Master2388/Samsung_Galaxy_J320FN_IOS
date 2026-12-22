@@ -3478,11 +3478,28 @@ Guesses: nothing else uses the added memory; the modem's processor stays out of 
 - For the next two-core build: keep ACTLR.SMP set in idle, and show core 1's PC, step and timer count on
   the status line.
 
-## Run 146 (flashed 00:31, result pending): one core, 8-line storage
+## Run 146: one core, 8-line storage: Hello in 8 minutes instead of 13
 
 - The Run 145 kernel with `J3_CPUS=1`; SYSTEM is unchanged. Separates the two changes and measures
   what the storage mode does to the boot time (`[J3I]`, `[J3M]`).
 - boot.img sha256 `bd35323f...f4b3`.
+- **Result:** Hello after 8 minutes (user's timing; about 13 before). Slide, taps and Setup up to
+  "Connect to iTunes" work. SpringBoard start-up 403 s (531 s in Run 144).
+- Storage at the end of the run: 1,129 MiB read, 42 MiB written, 101 s spent in transfers (11.4 MB/s),
+  8 lines, no retries. At the old limit of 3 MB/s the same reads would take over 6 minutes.
+- Memory: 281,695 page-ins (1,100 MiB) account for almost all reads. At the end 6 MiB was free and
+  42 MiB wired, out of 120 MiB. Still a guess: how much of that was the same data read again.
+- Home, volume down and power reached the helper; volume up did in an earlier run. The user saw a
+  reaction only to home. iOS's handling of the others has not been checked.
+- Hello looked wrong for a moment, and the status bar appeared first. Cause not known.
+- The storage mode is therefore not what froze Run 145.
+
+## Run 147 (built, UNTESTED): one core, 418 MiB of memory
+
+- `J3_CPUS=1 J3_MEM=big`; SYSTEM is unchanged. boot.img sha256 `f7696ba8...a077`.
+- Checked in the kernel: nothing clears the mappings above the memory size when phys == virt, and the
+  kernel's own address range starts at `0xc0000000` for any memory size.
+- No fallback: if iOS cannot use the added memory it will probably stop early in the boot.
 
 ## Next two-core build (code ready, UNTESTED, not in Run 146)
 
