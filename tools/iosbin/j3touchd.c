@@ -1,0 +1,272 @@
+/*
+ * j3touchd: passes touches from our kernel (tools/xnushim_j3/touch.c) to backboardd.
+ *
+ * The kernel leaves the current fingers in a spare part of the commpage.  This daemon turns
+ * changes into digitizer events.  The event layout, the virtual HID device and the sender ID
+ * lookup are adapted from touchd.c in square3ang/m0xnu (GPL-3.0), which does this on the same
+ * iOS 9.3.5 kernel.
+ */
+#include <stdint.h>
+#include <stddef.h>
+
+#define TP_MAX    10u
+#define TP_MAGIC  0x4a335450u
+#define SCREEN_W  720.0f
+#define SCREEN_H  1280.0f
+
+struct finger { uint8_t id, down; uint16_t x, y; };           /* as struct j3_touch */
+struct share_head { uint32_t w[16]; struct finger t[TP_MAX]; }; /* start of struct tp_share */
+enum { W_MAGIC = 0, W_SEQ = 1, W_STATE = 2, W_COUNT = 14 };
+
+/* Event mask bits */
+#define EV_RANGE    1u
+#define EV_TOUCH    2u
+#define EV_POSITION 4u
+#define EV_IDENTITY 32u
+
+/* Put the reported fingers into slots by ID.  A finger that is missing or lifted counts as up
+ * and keeps its last position, so a release happens where the finger was. */
+void slots_update(struct finger *slot, const struct finger *t, uint32_t count)
+{
+    uint32_t i;
+    for (i = 0; i < TP_MAX; i++)
+        slot[i].down = 0;
+    for (i = 0; i < count && i < TP_MAX; i++) {
+        if (t[i].id == 0 || t[i].id > TP_MAX)
+            continue;
+        slot[t[i].id - 1u] = t[i];
+    }
+}
+
+/* What changed for one finger; 0 = nothing to send. */
+uint32_t finger_mask(const struct finger *prev, const struct finger *cur)
+{
+    if (cur->down != prev->down)
+        return EV_RANGE | EV_TOUCH | (cur->down ? EV_POSITION | EV_IDENTITY : 0u);
+    if (cur->down && (cur->x != prev->x || cur->y != prev->y))
+        return EV_POSITION;
+    return 0;
+}
+
+#ifndef J3_HOST_TEST
+typedef const void *CFTypeRef;
+extern uint32_t kIOMasterPortDefault;
+extern void *IOServiceMatching(const char *);
+extern uint32_t IOServiceGetMatchingService(uint32_t, void *);
+extern int IOObjectRelease(uint32_t);
+extern int IORegistryEntryGetRegistryEntryID(uint32_t, uint64_t *);
+extern void *IOHIDUserDeviceCreate(CFTypeRef, CFTypeRef);
+extern void *IOHIDEventSystemClientCreateWithType(CFTypeRef, int, CFTypeRef);
+extern void IOHIDEventSystemClientDispatchEvent(void *, CFTypeRef);
+extern CFTypeRef IOHIDEventSystemClientCopyServices(void *);
+extern CFTypeRef IOHIDServiceClientGetRegistryID(CFTypeRef);
+extern CFTypeRef IOHIDEventCreateDigitizerEvent(CFTypeRef, uint64_t, uint32_t, uint32_t, uint32_t,
+    uint32_t, uint32_t, float, float, float, float, float, uint32_t, uint32_t, uint32_t);
+extern CFTypeRef IOHIDEventCreateDigitizerFingerEvent(CFTypeRef, uint64_t, uint32_t, uint32_t,
+    uint32_t, float, float, float, float, float, uint32_t, uint32_t, uint32_t);
+extern void IOHIDEventAppendEvent(CFTypeRef, CFTypeRef, uint32_t);
+extern void IOHIDEventSetIntegerValue(CFTypeRef, uint32_t, long);
+extern void IOHIDEventSetSenderID(CFTypeRef, uint64_t);
+extern const CFTypeRef kCFBooleanTrue;
+extern const void *kCFTypeDictionaryKeyCallBacks, *kCFTypeDictionaryValueCallBacks;
+extern void *CFDictionaryCreateMutable(CFTypeRef, long, const void *, const void *);
+extern void CFDictionarySetValue(void *, const void *, const void *);
+extern CFTypeRef CFDataCreate(CFTypeRef, const uint8_t *, long);
+extern CFTypeRef CFStringCreateWithCString(CFTypeRef, const char *, uint32_t);
+extern CFTypeRef CFNumberCreate(CFTypeRef, long, const void *);
+extern unsigned char CFNumberGetValue(CFTypeRef, long, void *);
+extern long CFArrayGetCount(CFTypeRef);
+extern const void *CFArrayGetValueAtIndex(CFTypeRef, long);
+extern void CFRelease(CFTypeRef);
+extern uint64_t mach_absolute_time(void);
+extern long write(int, const void *, size_t);
+extern int usleep(unsigned);
+extern int setpriority(int, unsigned, int);
+extern int snprintf(char *, size_t, const char *, ...);
+extern size_t strlen(const char *);
+
+#define FIELD_COLLECTION 0x000b0016u
+#define FIELD_CHILD_MASK 0x000b0018u
+#define FIELD_INTEGRATED 0x000b0019u
+#define TRANSDUCER_HAND  3u
+
+/* backboardd looks for a built-in digitizer, usage page 0x0d, usage 0x0c.  No reports are sent
+ * through this device; it exists so that events have a sender backboardd knows. */
+static const uint8_t hid_desc[] = {
+    0x05, 0x0d, 0x09, 0x04, 0xa1, 0x01, 0x85, 0x01,
+    0x05, 0x0d, 0x09, 0x22, 0xa1, 0x02,
+    0x09, 0x42, 0x09, 0x32, 0x15, 0x00, 0x25, 0x01, 0x75, 0x01, 0x95, 0x02, 0x81, 0x02,
+    0x75, 0x06, 0x95, 0x01, 0x81, 0x03,
+    0x09, 0x51, 0x75, 0x08, 0x95, 0x01, 0x25, 0x7f, 0x81, 0x02,
+    0x05, 0x01, 0x09, 0x30, 0x15, 0x00, 0x26, 0xcf, 0x02, 0x75, 0x10, 0x95, 0x01, 0x81, 0x02,
+    0x09, 0x31, 0x26, 0xff, 0x04, 0x81, 0x02,
+    0xc0, 0xc0,
+    0x05, 0x0d, 0x09, 0x0c, 0xa1, 0x01, 0x85, 0x03,
+    0x06, 0x00, 0xff, 0x09, 0x01, 0x15, 0x00, 0x26, 0xff, 0x00, 0x75, 0x08, 0x95, 0x01, 0x81, 0x02,
+    0xc0
+};
+
+static uint64_t sender = 0x8000000817319372ull; /* until the real one is known */
+static int sender_known;
+
+#define LOG(...) do { char b_[200]; snprintf(b_, sizeof b_, "[J3TOUCHD] " __VA_ARGS__); \
+                      write(2, b_, strlen(b_)); } while (0)
+
+static void put(void *d, const char *key, CFTypeRef v, int release)
+{
+    CFTypeRef k = CFStringCreateWithCString(0, key, 0x08000100u);
+    CFDictionarySetValue(d, k, v);
+    CFRelease(k);
+    if (release)
+        CFRelease(v);
+}
+static void put_int(void *d, const char *key, int32_t v)
+{
+    put(d, key, CFNumberCreate(0, 3, &v), 1);
+}
+
+static void *make_device(void)
+{
+    void *dev, *d = CFDictionaryCreateMutable(0, 0, &kCFTypeDictionaryKeyCallBacks,
+                                              &kCFTypeDictionaryValueCallBacks);
+    put(d, "ReportDescriptor", CFDataCreate(0, hid_desc, sizeof hid_desc), 1);
+    put(d, "Product", CFStringCreateWithCString(0, "J3 MultiTouch", 0x08000100u), 1);
+    put(d, "Transport", CFStringCreateWithCString(0, "I2C", 0x08000100u), 1);
+    put_int(d, "VendorID", 0x05ac);
+    put_int(d, "ProductID", 0x0201);
+    put_int(d, "PrimaryUsagePage", 0x0d);
+    put_int(d, "PrimaryUsage", 0x04);
+    put(d, "Built-In", kCFBooleanTrue, 0);
+    put(d, "DisplayIntegrated", kCFBooleanTrue, 0);
+    dev = IOHIDUserDeviceCreate(0, d);
+    CFRelease(d);
+    return dev;
+}
+
+static void find_sender(void *client)
+{
+    uint64_t id = 0;
+    long n = 0;
+    uint32_t svc;
+    CFTypeRef a = IOHIDEventSystemClientCopyServices(client);
+    if (a) {
+        n = CFArrayGetCount(a);
+        if (n > 0) {
+            CFTypeRef num = IOHIDServiceClientGetRegistryID(CFArrayGetValueAtIndex(a, 0));
+            if (num)
+                CFNumberGetValue(num, 4, &id);
+        }
+        CFRelease(a);
+    }
+    if (!id && (svc = IOServiceGetMatchingService(kIOMasterPortDefault, IOServiceMatching("IOHIDEventDriver")))) {
+        IORegistryEntryGetRegistryEntryID(svc, &id);
+        IOObjectRelease(svc);
+    }
+    if (id) {
+        sender = id;
+        sender_known = 1;
+    }
+    LOG("services=%ld sender=0x%llx known=%d\n", n, (unsigned long long)sender, sender_known);
+}
+
+static void send_touch(void *client, const struct finger *prev, const struct finger *cur)
+{
+    uint32_t i, mask = 0, m, any = 0;
+    const struct finger *lead = 0;
+    uint64_t ts;
+    CFTypeRef hand;
+    for (i = 0; i < TP_MAX; i++) {
+        mask |= finger_mask(&prev[i], &cur[i]);
+        if (cur[i].down) {
+            if (!any)
+                lead = &cur[i];
+            any = 1;
+        } else if (prev[i].down && !lead) {
+            lead = &cur[i];
+        }
+    }
+    if (!mask || !lead)
+        return;
+    ts = mach_absolute_time();
+    hand = IOHIDEventCreateDigitizerEvent(0, ts, TRANSDUCER_HAND, 0, 0, mask, 0,
+        lead->x / SCREEN_W, lead->y / SCREEN_H, 0, 0, 0, any, any, 0);
+    if (!hand)
+        return;
+    IOHIDEventSetIntegerValue(hand, FIELD_COLLECTION, 1);
+    IOHIDEventSetIntegerValue(hand, FIELD_CHILD_MASK, (long)mask);
+    IOHIDEventSetIntegerValue(hand, FIELD_INTEGRATED, 1);
+    IOHIDEventSetSenderID(hand, sender);
+    for (i = 0; i < TP_MAX; i++) {
+        CFTypeRef f;
+        if (!cur[i].down && !prev[i].down)
+            continue;
+        m = finger_mask(&prev[i], &cur[i]);
+        f = IOHIDEventCreateDigitizerFingerEvent(0, ts, i + 1u, i + 1u, m ? m : EV_POSITION,
+            cur[i].x / SCREEN_W, cur[i].y / SCREEN_H, 0, cur[i].down ? 1.0f : 0.0f, 0,
+            cur[i].down, cur[i].down, 0);
+        if (!f)
+            continue;
+        IOHIDEventSetIntegerValue(f, FIELD_INTEGRATED, 1);
+        IOHIDEventSetSenderID(f, sender);
+        IOHIDEventAppendEvent(hand, f, 0);
+        CFRelease(f);
+    }
+    IOHIDEventSystemClientDispatchEvent(client, hand);
+    CFRelease(hand);
+}
+
+/* The client's server port; 0 while backboardd is not reachable (same field m0xnu checks). */
+static uint32_t client_port(void *c) { return c ? ((const uint32_t *)c)[2] : 0; }
+
+int main(void)
+{
+    const volatile struct share_head *sh = (const volatile struct share_head *)0xffff4e00u;
+    struct finger slot[TP_MAX] = {{0}}, prev[TP_MAX] = {{0}}, t[TP_MAX];
+    uint32_t seen = 0, ticks = 0, logged = 0, i;
+    void *dev, *client = 0;
+    int down = 0;
+
+    setpriority(0, 0, -15); /* touch must not wait behind drawing on one CPU */
+    dev = make_device();
+    LOG("start device=%d share=%x state=%x\n", dev != 0, sh->w[W_MAGIC], sh->w[W_STATE]);
+    for (;; ticks++) {
+        uint32_t seq, count;
+        usleep(down ? 8000 : 16000);
+        if (!client_port(client)) {
+            if (ticks % 64u)
+                continue;
+            if (client)
+                CFRelease(client);
+            client = IOHIDEventSystemClientCreateWithType(0, 0, 0);
+            if (!client_port(client))
+                continue;
+            LOG("connected after %u polls\n", ticks);
+            sender_known = 0;
+            find_sender(client);
+        } else if (!sender_known && ticks % 256u == 0) {
+            find_sender(client);
+        }
+        seq = sh->w[W_SEQ];
+        if (sh->w[W_MAGIC] != TP_MAGIC || seq == seen || (seq & 1u))
+            continue;
+        __asm__ volatile("dmb ish" ::: "memory");
+        count = sh->w[W_COUNT];
+        for (i = 0; i < TP_MAX; i++)
+            t[i] = *(const struct finger *)&sh->t[i];
+        __asm__ volatile("dmb ish" ::: "memory");
+        if (sh->w[W_SEQ] != seq)
+            continue; /* changed while reading: take it next time */
+        seen = seq;
+        slots_update(slot, t, count);
+        send_touch(client, prev, slot);
+        for (down = 0, i = 0; i < TP_MAX; i++) {
+            if (slot[i].down != prev[i].down && logged < 40) {
+                logged++;
+                LOG("finger %u %s x=%u y=%u\n", i + 1u, slot[i].down ? "down" : "up", slot[i].x, slot[i].y);
+            }
+            down |= slot[i].down;
+            prev[i] = slot[i];
+        }
+    }
+}
+#endif

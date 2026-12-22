@@ -3228,3 +3228,20 @@ Run 140 plus the touch driver's first hardware test. It does not pass touches to
   bootloader left, and it had never been measured.
 - These replace the hashes above: dylib CDHash `923c5e44a6a03c4a324f348a5629235b1f671daf`; boot.img
   sha256 `2bdfd851…8f09b4`; rootfs sha256 `047d1622…53fdca`. Host tests 13/13, decoder test OK.
+
+## iOS touch helper written (NOT in any build yet)
+
+- `tools/iosbin/j3touchd.c`, started by launchd from `com.j3.touchd.plist`: reads the fingers from
+  the commpage and sends digitizer events to backboardd. The event layout, virtual HID device and
+  sender lookup are adapted from m0xnu's `touchd.c` (GPL-3.0).
+- Proven on the Mac only: finger tracking (`tests/touchd_slots_test.c`), and that every imported
+  function name exists in this iOS version's shared cache.
+- Guess: launchd accepts a new service file. The rootfs has no `xpcd_cache.dylib`, and renaming
+  service files already works, so it appears to read the folder.
+- To do before use: poll faster than 10 times a second while touched without wasting CPU (400 kHz
+  bus, or check GPIO 142 before reading), and add the helper to the rootfs and trust cache.
+
+## Order of work agreed on 2026-12-22
+
+1. Touch. 2. CPU speed, if the Run 141 reading is low. 3. Second CPU core for iOS. 4. GPU.
+5. Cores 3 and 4 as helpers outside iOS.
