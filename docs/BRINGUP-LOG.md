@@ -2865,3 +2865,29 @@ display/UI shim. Expected local file:
   `4ac15279dab74cb30e57354b7574c6efe311388d90eea224779518a038d54dcf`.
   Next boot needs only the 42-block SYSTEM diff and the new KERNEL image;
   probe output should appear inline in `SpringBoard.log` as `[J3P]` lines.
+
+* Run 131 result (var133): the stderr-logging probe works. `SpringBoard.log`
+  now contains `[J3P]` markers (lines 1923..2065): all 12 hooks installed,
+  `sb_init enter`, `selectModel result cls=SBFDeviceLockModelJournaledDefaults`
+  (so `HasSEP` false on this port), `JD_LOAD enter/exit pendingWipe=0`,
+  `JD_EVAL enter/exit pendingWipe=0`, and `sb_init done`. All
+  `SBSecurityDefaults` getters queried by the probe returned nil
+  (`isPendingDeviceWipe=nil`, `isDeviceWipeEnabled=nil`, etc.); nil boolValue
+  is false. No wipe/reset hook fired yet, because the new boot's
+  `SpringBoard.log` ends at 02:50:14 — about 12 s before the wipe progress
+  path appeared in every earlier boot (02:50:26/02:50:28). The var image was
+  therefore pulled too early to capture the trigger. SpringBoard is alive
+  through the last ps snapshot (899). Video `IMG_1242.mov`/photo
+  `IMG_1244.HEIC` show the console messages
+  `Failed to bootstrap path: path = /System/Library/PrivateFrameworks/BridgePreferences.framework/BridgePreferences, error = 2: No such file or directory`
+  and `launchd + 85529 [083E000D-4C31-3B98-A2C4-6FADB4D1940F]: 0x3` around
+  02:49:02-02:49:05, but SpringBoard continues well past that point.
+* Run 132 prep: no code/rootfs/kernel change; reboot the already-flashed
+  Run131 image (rootfs sha256
+  `6b7bfa06817e61330f9cc7ecc7d548d8f2b1a7b78820e273dc6a521bae78cb00`,
+  kernel sha256
+  `428e3d7ff1ff5e3ae267cd5a63bd517580adf0a068fa2929b27dfafe083cc170`),
+  let it run at least 3 minutes (or until the screen changes to the
+  glitched apple logo/wipe progress), then boot TWRP and pull the next var
+  image. Expect `[J3P]` `WIPE_REQ`/`SB_WIPE`/`WIPE_NOW`/`BEGIN_RESET` or
+  `BEGIN_RESETTING` lines revealing the actual trigger.
