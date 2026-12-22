@@ -166,7 +166,7 @@ tests/test_tools.py        host unit tests
 This port was developed by [Master2388](https://github.com/Master2388) with
 help from:
 
-* DeepSeek Flash v4.1 1214 (DeepSeek)
-* Claude Opus 5.6 (Anthropic), through Claude Code
+* DeepSeek Flash v4.1 1214 (DeepSeek) (m1-m3d)
+* Claude Opus 5.6 (Anthropic), through Claude Code (m3d-)
 
 License: GPL-3.0 (see `LICENSE`).
