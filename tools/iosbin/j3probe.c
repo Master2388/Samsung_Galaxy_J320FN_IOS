@@ -3,7 +3,9 @@
  * launch watchdog extension (rep_wd_interval), the Run 136 telephony retry stop
  * (rep_ct_error) and the Run 138 profiled/identityservicesd reconnect stop
  * (stop_reconnect_loops, also used in Setup.app).  In Setup.app only, Run 139 limits
- * waits for services that are disabled on this port (rep_ac_wait, unstick_main).
+ * waits for services that are disabled on this port (rep_ac_wait, unstick_main).  Run 140
+ * stops the idle auto-lock and background work that competes with Setup (rep_user_idle,
+ * rep_autolaunch, rep_bb_load).
  * Logs directly to stderr (fd 2, already redirected to SpringBoard.log by launchd)
  * to avoid sandbox/file issues. */
 typedef signed char BOOL;
@@ -678,6 +680,35 @@ static void stop_reconnect_loops(void)
     }
 }
 
+/* Run 140, SpringBoard only.  All three are temporary.
+ * rep_user_idle: there is no touch driver, so iOS sees no user activity and locks about 4.5
+ * minutes after Setup appears, which stops its animation.  Every idle dim/lock path starts here.
+ * Remove once touch works.
+ * rep_autolaunch: do not start Mail (52 s of CPU in Run 139) and similar apps at boot.
+ * rep_bb_load: do not load the notification plug-ins (Calendar, Weather, Photos and so on);
+ * most of the services behind them are disabled.  Remove both when the port is fast enough. */
+ORIG(user_idle, void0_step_fn_t);
+static void rep_user_idle(id self, SEL cmd)
+{
+    static unsigned long n;
+    (void)self; (void)cmd;
+    if (n++ < 10) wtime("IDLE_LOCK skipped");
+}
+typedef void (*void_bool_fn_t)(id, SEL, BOOL);
+ORIG(autolaunch, void_bool_fn_t);
+static void rep_autolaunch(id self, SEL cmd, BOOL boot)
+{
+    static unsigned long n;
+    (void)self; (void)cmd; (void)boot;
+    if (n++ == 0) wtime("AUTOLAUNCH skipped");
+}
+ORIG(bb_load, void_bool_fn_t);
+static void rep_bb_load(id self, SEL cmd, BOOL migrate)
+{
+    (void)self; (void)cmd; (void)migrate;
+    wtime("BB_PLUGINS skipped");
+}
+
 /* Run 137 CPU sampler (diagnostic only).  Every few seconds log the user-space stack of the
  * main thread and of each thread that is running, to find what keeps the CPU busy.  Kernel calls are looked up with
  * dlsym; nothing here allocates memory, because a suspended thread may hold the malloc lock. */
@@ -873,6 +904,9 @@ __attribute__((constructor)) static void probe_init(void)
     install_inst("SBLockScreenManager", "lockUIFromSource:withOptions:", (IMP)rep_lock_ui, (IMP *)&orig_lock_ui);
     install_inst("FBApplicationProcessWatchdogPolicy", "watchdogIntervalForProcess:eventContext:", (IMP)rep_wd_interval, (IMP *)&orig_wd_interval);
     install_inst("SBTelephonyManager", "_serverConnectionDidError:", (IMP)rep_ct_error, (IMP *)&orig_ct_error);
+    install_inst("SBBacklightController", "_userEventsDidIdle", (IMP)rep_user_idle, (IMP *)&orig_user_idle);
+    install_inst("SBApplication", "autoLaunchIfNecessaryOnBootOrInstall:", (IMP)rep_autolaunch, (IMP *)&orig_autolaunch);
+    install_inst("BBLocalDataProviderStore", "loadAllDataProvidersAndPerformMigration:", (IMP)rep_bb_load, (IMP *)&orig_bb_load);
     install_inst("SBToAppsWorkspaceTransaction", "_beginTransition", (IMP)rep_tx_begin, (IMP *)&orig_tx_begin);
     install_inst("SBToAppsWorkspaceTransaction", "_synchronizeWithSceneUpdates", (IMP)rep_tx_sync, (IMP *)&orig_tx_sync);
     install_inst("SBToAppsWorkspaceTransaction", "_kickOffAnimation", (IMP)rep_tx_kick, (IMP *)&orig_tx_kick);

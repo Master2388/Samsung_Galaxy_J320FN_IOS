@@ -3166,3 +3166,23 @@ user from the device; photo to follow. var is healthy.
 - The empty battery icon is not a real reading: there is no battery driver.
 
 **Next:** stop the auto-lock while there is no touch input, then the IST3038C touch driver (M4).
+
+## Run 140 (built, UNTESTED): no idle lock, less work competing with Setup
+
+All in SpringBoard, all temporary:
+- `-[SBBacklightController _userEventsDidIdle]` does nothing. Both the idle dim and the idle lock
+  start there. To be removed once touch works.
+- `-[SBApplication autoLaunchIfNecessaryOnBootOrInstall:]` does nothing. It is the likely launcher
+  of MobileMail (52 s of CPU in Run 139); a `PROC_WILL_LAUNCH` for it would disprove that.
+- `-[BBLocalDataProviderStore loadAllDataProvidersAndPerformMigration:]` does nothing, so the
+  Calendar, Reminders, Weather, Photos and Messages notification plug-ins are not loaded.
+- Markers: `IDLE_LOCK skipped`, `AUTOLAUNCH skipped`, `BB_PLUGINS skipped`; there should be no
+  `LOCK_UI enter source=5`.
+- dylib CDHash `a884c943e9723e97fea7f09e6977aca6c814143a`; boot.img sha256 `21a5389a…5e26fc`;
+  rootfs sha256 `076b57c0…675aee`. Host tests 13/13.
+
+## Touch: facts read from TWRP (read-only)
+
+- The stock kernel drives the panel as `ist30xxc` at I2C1 `0x70600000`, address `0x50`, input device
+  `sec_touchscreen`, interrupt `ist30xx_ts` (counting), supply `vddsim2` at 3.0 V.
+- Touch keys: `coreriver-tkey`, address `0x20` on a GPIO-driven I2C bus, interrupt GPIO 90.
