@@ -3387,3 +3387,13 @@ Still a guess: that this was the only thing in the way. launchd's refusal itself
   other entries are unchanged. 50 blocks differ from Run 142; rootfs sha256 `1de3386f...125a`.
 - The kernel stays at Run 142 (`5ac90b9f...2cfd`). The second-core and launch-trace code is not in it.
 - Look for `J3Touch.log`: `start device=1`, `connected`, `finger 1 down`.
+
+## Run 144 (built, UNTESTED, not flashed): second core on
+
+- Built with `J3_CPUS=2 make xnu ...` (the default stays one core). boot.img sha256 `516fb18a...7240`,
+  rootfs sha256 `e483fdc8...ad6e`, 33 SYSTEM blocks changed from Run 143 (new probe library only).
+- All 17 trust-cache hashes are in the kernel once. Host tests 13/13 and four C tests OK.
+- Read from the kernel: the C entry for a secondary core (`0x800c0960`) uses the timer callbacks and
+  timebase address in CPU data `0x74` to `0x88`, the fields that `exy_cpu_start` fills in.
+- Look for `[J3C]`: step 4 and `fiq1` rising. Also `[J3P] LAUNCH_BT` for com.apple.mobilemail.
+- Only to be flashed after the Run 143 touch result is known.

@@ -858,7 +858,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("-o", default=os.path.join(ROOT, "out/xnu_flat.bin"))
     ap.add_argument("--meta", default=os.path.join(ROOT, "out/xnu_meta.json"))
-    ap.add_argument("--args", default="-v cpus=1 debug=0x8 serial=3 "
+    ap.add_argument("--args", default=f"-v cpus={os.environ.get('J3_CPUS', '1')} debug=0x8 serial=3 "
                                         "cs_enforcement_disable=1 amfi_get_out_of_my_way=1")
     ap.add_argument("--emmc-root", action="store_true",
                     help=f"root md0 on GPT SYSTEM LBA {EMMC_SYSTEM_LBA} (adds rd=md0)")

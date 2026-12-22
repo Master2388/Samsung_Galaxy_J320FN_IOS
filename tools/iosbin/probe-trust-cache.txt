@@ -23,3 +23,5 @@ a884c943e9723e97fea7f09e6977aca6c814143a
 923c5e44a6a03c4a324f348a5629235b1f671daf
 # /usr/libexec/j3touchd (Run142: passes touches and buttons to backboardd)
 f5c0d5f317e9413841a75901d5b8cfbead327e20
+# libj3probe.dylib (Run144: second-core status, launch call stacks)
+510feb69992af71bb1df1c0bc87062e4c4c7a6ba
