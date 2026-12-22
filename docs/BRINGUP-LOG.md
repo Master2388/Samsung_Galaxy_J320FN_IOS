@@ -2826,3 +2826,42 @@ display/UI shim. Expected local file:
   only KERNEL needs flashing (user runs the TWRP command), then reboot and
   pull the next var image. Expect SpringBoard to start, load the probe
   dylib, and produce `/var/mobile/Library/Logs/j3probe.log`.
+
+* Run 130 result (var132): with the new kernel trust cache, SpringBoard now
+  starts under the patched binary (ps snapshots 876..885 show PID14), so the
+  AMFI `_validateCodeDirectoryHashInDaemon` kill loop is fixed. However the
+  new boot still does not reach Setup: SpringBoard.log stops at 02:49:18,
+  backboardd logs `System app "com.apple.springboard" has disconnected` at
+  02:49:24, and the next boot is never reached. The v1 probe created
+  `/var/mobile/Library/Logs/j3probe.log` but it is 0 bytes (writes from
+  SpringBoard's sandbox did not land), and no `[probe]` markers appeared.
+  Video `IMG_1241.MOV` shows the console assertion
+  `launchd + 85529 [083E000D-4C31-3B98-A2C4-6FADB4D1940F]: 0x3` (image UUID
+  is `/sbin/launchd`) during this stop. The exact cause of the
+  SpringBoard/launchd stop is not yet proven; the v1 probe's file writes
+  failed and its `NSThread callStackReturnAddresses` stack logging is a
+  suspect, so the diagnostic is being replaced.
+* Run 131 prep: rewrite `tools/iosbin/j3probe.c` to log directly to inherited
+  stderr fd 2 (already redirected by launchd to
+  `/var/mobile/Library/Logs/SpringBoard.log`) using raw `write(2)` calls,
+  with no file open, no `snprintf`, and no `NSThread` stack capture. The
+  probe now emits `[J3P]` markers around constructor/hook installation,
+  model selection, `SBDeviceLockController init`, wipe-request/wipe/reset
+  hooks, JournaledDefaults load/evaluate (`_pendingWipe` byte reads) and
+  SEP/EducationalMode keybag state (`fa`/`sw`/`boff`/`ls`). New probe
+  binary sha256 `29fef5ffbbfc5f418c5088e4ac97d93bce823b5a69cff4c1618c5996e461c705`
+  CDHash `9db30c09d2f13ca8ac86227a2599b184ba5a482b`; updated
+  `tools/iosbin/probe-trust-cache.txt` with the new dylib CDHash (patched
+  SpringBoard CDHash remains
+  `ed671ffbc3a2280892f64a503157246d2ef33a96`). Rootfs backup
+  `out/rootfs-j3-run130.hfsx` sha256
+  `c7a36eae346634905bfa0f4915da42996e8a9ee032975c1cb88b8eefc39a60aa`;
+  updated `out/rootfs-j3.hfsx` sha256
+  `6b7bfa06817e61330f9cc7ecc7d548d8f2b1a7b78820e273dc6a521bae78cb00`
+  (diff vs run130: 42/515971 blocks, 17 runs). Rebuilt kernel
+  `out/xnu-boot.img` sha256
+  `428e3d7ff1ff5e3ae267cd5a63bd517580adf0a068fa2929b27dfafe083cc170`;
+  trust hashes verified in `out/xnu_flat.bin` sha256
+  `4ac15279dab74cb30e57354b7574c6efe311388d90eea224779518a038d54dcf`.
+  Next boot needs only the 42-block SYSTEM diff and the new KERNEL image;
+  probe output should appear inline in `SpringBoard.log` as `[J3P]` lines.

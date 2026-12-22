@@ -1,5 +1,5 @@
-# Run129 temporary SpringBoard probe trust hashes
+# Run130/131 temporary SpringBoard probe trust hashes
 # patched SpringBoard (LC_LOAD_DYLIB libj3probe) preserving entitlements
 ed671ffbc3a2280892f64a503157246d2ef33a96
-# /usr/lib/libj3probe.dylib
-90168f4216d7c47e44cf4d651028de032fa4f295
+# /usr/lib/libj3probe.dylib (stderr-logging build)
+9db30c09d2f13ca8ac86227a2599b184ba5a482b
