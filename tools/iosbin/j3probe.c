@@ -2,7 +2,8 @@
  * four behavior changes: the Run 134 boot-to-Setup fix (rep_lock_ui), the Run 135
  * launch watchdog extension (rep_wd_interval), the Run 136 telephony retry stop
  * (rep_ct_error) and the Run 138 profiled/identityservicesd reconnect stop
- * (stop_reconnect_loops, also used in Setup.app).
+ * (stop_reconnect_loops, also used in Setup.app).  In Setup.app only, Run 139 limits
+ * waits for services that are disabled on this port (rep_ac_wait, unstick_main).
  * Logs directly to stderr (fd 2, already redirected to SpringBoard.log by launchd)
  * to avoid sandbox/file issues. */
 typedef signed char BOOL;
@@ -699,6 +700,48 @@ static int (*p_port_deallocate)(unsigned, unsigned);
 static unsigned (*p_thread_self)(void);
 static int (*p_fsync)(int);
 
+/* Run 139, Setup.app only.  accountsd is disabled on this port, and Accounts.framework waits for
+ * its reply on a semaphore with no time limit: in Run 138 Setup's main thread stayed in
+ * -[ACAccountStore accountTypeWithAccountTypeIdentifier:] from 75 s after launch to the end.
+ * ACDispatchCerberus is the framework's common wait and ignores its timeout argument, so give it
+ * a real one.  The callers then return nil, which Setup handles as "no account". */
+#define AC_WAIT_NS 2000000000LL
+static int in_setup;
+static long (*p_sem_wait)(void *sem, unsigned long long when);
+static long (*p_sem_signal)(void *sem);
+static unsigned long long (*p_dispatch_time)(unsigned long long when, long long delta);
+static unsigned p_wait_trap;
+typedef void (*ac_wait_fn_t)(id, SEL, id, unsigned int);
+ORIG(ac_wait, ac_wait_fn_t);
+static void rep_ac_wait(id self, SEL cmd, id sem, unsigned int timeout)
+{
+    static unsigned long n;
+    (void)self; (void)cmd; (void)timeout;
+    if (p_sem_wait(sem, p_dispatch_time(0, AC_WAIT_NS)) && n++ < 20) wtime("AC_WAIT timed out");
+}
+
+/* Safety net for the same kind of wait elsewhere: if the main thread is in the same endless
+ * dispatch_semaphore_wait for STUCK_SAMPLES samples in a row, signal that semaphore once and
+ * log it.  libdispatch keeps the semaphore in r6 and &sema->port in r5 across the kernel call;
+ * check both, the port in r0 and the negative count before trusting it. */
+#define STUCK_SAMPLES 4
+static void unstick_main(const unsigned *st)
+{
+    static unsigned last_sem, last_sp, same;
+    unsigned w[3] = { 0, 0, 0 }, got = 0, sem = st[6];
+    if (!p_wait_trap || !p_sem_signal || st[15] != p_wait_trap + 8 || st[5] != sem + 0x20 ||
+        p_vm_read_overwrite(mach_task_self_, sem + 0x20, 12, (unsigned)w, &got) || got != 12 ||
+        w[0] != st[0] || (int)w[2] >= 0) {
+        same = 0; last_sem = 0;
+        return;
+    }
+    if (sem != last_sem || st[13] != last_sp) { last_sem = sem; last_sp = st[13]; same = 0; }
+    if (++same < STUCK_SAMPLES) return;
+    same = 0;
+    wtime("SEM_STUCK signalled");
+    p_sem_signal((void *)(unsigned long)sem);
+}
+
 static void sample_thread(unsigned th, unsigned idx)
 {
     unsigned st[17], fr[SAMPLE_FRAMES], cnt = 17, n = 0, fp, i;
@@ -721,6 +764,7 @@ static void sample_thread(unsigned th, unsigned idx)
     wstr(" pc="); whex(st[15]); wstr(" lr="); whex(st[14]); wstr(" fr");
     for (i = 0; i < n; i++) { wstr(" "); whex(fr[i]); }
     wraw("\n", 1);
+    if (in_setup && idx == 0) unstick_main(st);
 }
 
 static void *sampler_main(void *arg)
@@ -782,11 +826,22 @@ static void start_sampler(void)
 __attribute__((constructor)) static void probe_init(void)
 {
     if (!objc_getClass("SpringBoard")) {
-        /* Setup.app: sampler and reconnect stop only.  Its stderr is not captured, so use a file. */
+        /* Setup.app: sampler, reconnect stop and wait limits only.  Its stderr is not captured, so use a file. */
         int fd = open("/var/mobile/Library/Logs/J3Setup.log", 0x0209 /* WRONLY|APPEND|CREAT */, 0644);
         if (fd >= 0) dup2(fd, 2);
         wtime("SETUP_PROBE constructor");
+        in_setup = 1;
         stop_reconnect_loops();
+        {
+            void *dflt = (void *)-2; /* RTLD_DEFAULT */
+            *(void **)&p_sem_wait = dlsym(dflt, "dispatch_semaphore_wait");
+            *(void **)&p_sem_signal = dlsym(dflt, "dispatch_semaphore_signal");
+            *(void **)&p_dispatch_time = dlsym(dflt, "dispatch_time");
+            p_wait_trap = (unsigned)(unsigned long)dlsym(dflt, "semaphore_wait_trap");
+            wkv("UNSTICK", "ready", p_wait_trap && p_sem_signal);
+        }
+        if (p_sem_wait && p_dispatch_time)
+            install_class("ACDispatchCerberus", "waitOnSemaphore:withTimeout:", (IMP)rep_ac_wait, (IMP *)&orig_ac_wait);
         start_sampler();
         return;
     }

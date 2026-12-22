@@ -3103,7 +3103,7 @@ about 24 minutes. The pulled var has no inconsistency flag and its catalog parse
 - That Setup will finish launching once the loops stop. The end of its log was lost in the
   power-off, so what it was doing after t+336 s is unknown.
 
-## Run 138 (built, UNTESTED): stop the profiled and identityservicesd reconnect loops
+## Run 138: stop the profiled and identityservicesd reconnect loops
 
 - `j3probe.c`, in SpringBoard and Setup: `-[MCProfileConnection _createAndResumeXPCConnection]`
   and `_createAndResumePublicXPCConnection` do nothing. Only the invalidation handlers use them.
@@ -3116,3 +3116,33 @@ about 24 minutes. The pulled var has no inconsistency flag and its catalog parse
   `IDS_CONNECT skipped`, then `TX_DID_COMPLETE` and `OVERLAY_DISMISS`.
 - dylib CDHash `50ddee3df68423d8d17eaf6717bf05e01f307eef`; boot.img sha256 `2ecb3be4…d64084`;
   rootfs sha256 `abdb4691…7d474c`. Host tests 13/13.
+
+### Run 138 result (var142): loops stopped, Setup waits for accountsd
+
+The screen stayed on the Apple logo for the whole run (about 30 minutes). var mounted and is
+healthy.
+
+**Proven**
+- Both reconnect stops work (`MC_RECONNECT*` and `IDS_*` markers). Between one third of the way
+  through the process list and the end, SpringBoard used only 12 s of CPU.
+- Setup is no longer short of CPU time. It stopped at 26 s of CPU because its main thread was
+  blocked: 158 samples in a row, from 75 s after launch to the end of the log, are in
+  `-[SetupController run]` -> `aa_primaryAppleAccount` ->
+  `-[ACAccountStore accountTypeWithAccountTypeIdentifier:]` -> semaphore wait.
+- `com.apple.accountsd` is disabled on this port, and `+[ACDispatchCerberus
+  waitOnSemaphore:withTimeout:]` ignores its timeout, so nothing ends the wait.
+
+**Still a guess**
+- That Setup draws its first screen once it is past this call. `run` goes on to use Wi-Fi,
+  telephony, location and other services, and any of them could block as well.
+
+## Run 139 (built, UNTESTED): limit Setup's waits for disabled services
+
+- Setup.app only: `ACDispatchCerberus` waits at most 2 s. The caller then gets nil, and
+  `-[SetupController run]` has a branch for having no account.
+- Setup.app only, safety net: if the main thread is in the same endless `dispatch_semaphore_wait`
+  for four samples (about 32 s), the sampler signals that semaphore and logs it.
+  It does not cover waits of other kinds (mach messages, dispatch groups, locks).
+- Markers in `J3Setup.log`: `UNSTICK ready=1`, `AC_WAIT timed out`, `SEM_STUCK signalled`.
+- dylib CDHash `0591688121f3739b2f6f2abc0bf696e52fd98b52`; boot.img sha256 `8a6be447…cc04f4`;
+  rootfs sha256 `cdb1ef96…f52b41`. Host tests 13/13.
