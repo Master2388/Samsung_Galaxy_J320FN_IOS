@@ -8,3 +8,5 @@ __pycache__/
 readback.img
 fw/
 *.ipsw
+# pulls of the phone storage: never commit
+var*.img.gz

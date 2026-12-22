@@ -2949,3 +2949,133 @@ display/UI shim. Expected local file:
   the new KERNEL image and the 57-block SYSTEM diff; expect `[J3P]`
   `SETUP_UPDATE/SETUP_IS/SETUP_SET/SETUP_APP/TRANSITION_BOOT/PERFORM_DEFERRED/LAUNCH_APP`
   lines (and `ML3_*` lines if MediaLibrary open fails) in `SpringBoard.log`.
+
+* Run 133 result (var135): the setup probe identified the blocker.
+  `updateInSetupMode` returns 1, `setupApplication` returns
+  `com.apple.purplebuddy`, and `_transitionToBootDestination:` is entered at
+  ~02:50:27 but never logs its exit; the last SpringBoard line is 02:51:52.
+  In that method's boot-to-Setup block (SpringBoard `0x13918`), the block
+  argument is 0 on a normal boot, so it calls `lockUIFromSource:7
+  withOptions:` (`0x13c26`) *before* requesting the Setup transition
+  (`0x13d06`). MediaLibrary/BTM/NotificationCenter activity after 02:50:36
+  fits lock screen construction. In the longer var128 boot, SpringBoard was
+  still logging lock screen work at 02:54:12 with no Setup process.
+  Ruled out: data migration (backboardd logs `Migration complete` after
+  5-6 s) and the wipe theory (no reset hook fired; `PUIProgressWindow` is
+  also used by SpringBoardUIServices, so it does not imply a reset).
+* Run 134 prep: `tools/iosbin/j3probe.c` now skips only that lock call
+  (source 7, inside `_transitionToBootDestination:`, in setup mode, Setup.app
+  found). SpringBoard's own argument=1 branch makes the same transition
+  request without locking. New markers: `LOCK_UI`, `REQUEST`,
+  `PROC_WILL_LAUNCH`, `PROC_DID_LAUNCH`, `PROC_EXIT`, with `t=` seconds.
+  Dylib sha256
+  `ad2e6f80e5c9c461563651e16c6ad0908185438ae782e91ed6f352378c9e4b8f`,
+  CDHash `3365608ae340000841e967c35cd831e7453736cd` (Run133 hash kept in the
+  trust cache too). Rootfs backup `out/rootfs-j3-run133.hfsx` sha256
+  `b0c724ccf074a0343cd85aba4a86630ad4b94d6d9a0cfae4f049f2c1b09ec317`;
+  updated `out/rootfs-j3.hfsx` sha256
+  `219c5456e002d361c643e3139f48a67c44db4aff0dc2b6593c0aff7865ae512c`
+  (32 4 KiB blocks in 9 runs). Kernel `out/xnu-boot.img` sha256
+  `1ff5aa444b21679912684a4c87a4ed37f154790a1f9af4bd6adbc9ec5fc41a24`
+  (trust cache is the only input changed). Not yet booted; rootfs fsck not
+  run. Flash KERNEL before SYSTEM. Expect `LOCK_UI skipped`, then
+  `REQUEST` and `PROC_WILL_LAUNCH id=com.apple.purplebuddy`.
+
+* Run 134 result (var136): **Setup.app launches.** `LOCK_UI skipped` at
+  02:50:31, `_transitionToBootDestination:` now returns (02:52:09), and
+  `ps` shows `/Applications/Setup.app/Setup` as PID53 and later PID67. Both
+  are killed by FrontBoard: `com.apple.purplebuddy failed to launch after
+  20.00s (launchIntent: foreground-interactive)` at 02:52:39 and 02:55:03.
+  Setup is `Rs` (runnable) in all four ps snapshots, which suggests slow
+  rather than deadlocked, but does not prove it. 20.00 s equals the fixed
+  `-[SBApplication watchdogExtension]` for Setup, so the scaled base time is
+  probably 0 here (missing MobileGestalt scale; not confirmed).
+* Run 135 prep: the probe dylib hooks `-[FBApplicationProcessWatchdogPolicy
+  watchdogIntervalForProcess:eventContext:]` and raises launch, scene-create
+  and scene-update limits (events 1-3) to 600 s for all apps; exit
+  watchdogs (event 4) and negative "no watchdog" results are unchanged. The
+  periodic ps job now also prints CPU `time`. Dylib CDHash
+  `852464eab7641835f991f7f6a665d15e412fe99c` added to the trust cache.
+  Rootfs backup `out/rootfs-j3-run134.hfsx` sha256
+  `219c5456e002d361c643e3139f48a67c44db4aff0dc2b6593c0aff7865ae512c`;
+  updated `out/rootfs-j3.hfsx` sha256
+  `85d605eb199535ca0d4ba772f4f9f68c10a2e795143abb997436f7bb55063724`.
+  Kernel `out/xnu-boot.img` sha256
+  `234a3a2e0bf234c5dff4b3ac682b48e786b6d2be4b93e8dfd8583e09e2689501`.
+  Not yet booted. Flash KERNEL before SYSTEM; run at least 10 minutes.
+
+* Run 135 result (var137): the 20 s kill is gone. `WATCHDOG raised` for Setup,
+  `PROC_DID_LAUNCH id=com.apple.purplebuddy` at 02:53:41, no new `PROC_EXIT`,
+  and Setup (PID54) is still alive in the last ps snapshot with 1:02 CPU and
+  rising. The screen stayed on the Apple logo. From about 02:55 to the end of
+  the log SpringBoard repeats a cycle about every 16 s: with no CommCenter every
+  CoreTelephony query fails, `-[SBTelephonyManager _serverConnectionDidError:]`
+  schedules `SBTelephonyDaemonRestartHandler`, which repeats the queries and
+  status bar/lock screen updates and fails again (call stacks symbolicated,
+  slide 0x76000). Between ps snapshots 44 and 63 SpringBoard used about 139 s
+  CPU and Setup about 21 s. SpringBoard dismisses the logo from
+  `-[SBToAppsWorkspaceTransaction _didComplete]`; whether that ran in Run 135
+  was not logged, so CPU starvation is the likely cause, not a proven one.
+* Run 136 prep: the probe dylib replaces `_serverConnectionDidError:` with a
+  log-once stub, so the retry is never scheduled (remove it if CommCenter is
+  ever enabled). It also logs the transition steps (`TX_*`), logo dismissal
+  (`OVERLAY_*`) and `WORKSPACE_WATCHDOG`. Dylib CDHash
+  `1a3777b14db8e1905180f8df3e576bf53121d943` added to the trust cache.
+  Rootfs backup `out/rootfs-j3-run135.hfsx` sha256
+  `85d605eb199535ca0d4ba772f4f9f68c10a2e795143abb997436f7bb55063724`;
+  updated `out/rootfs-j3.hfsx` sha256
+  `f27b484acf484181e77537da4f6f6cae23caad7cac6258cb66a213e45fb9048f`.
+  Kernel `out/xnu-boot.img` sha256
+  `3f65e6782cc3819c7b7bbe72b2c0997125086836692d4994ec97c289022339f9`.
+  Not yet booted. Flash KERNEL before SYSTEM.
+
+* Run 136 result (var138, IMG_1246/1247): the telephony retry loop is gone, but
+  the logo stayed. FrontBoard killed Setup (PID53) at 03:03:12:
+  `com.apple.purplebuddy failed to scene-create after 568.00s (launch took
+  32.00s of total time limit 600.00s)`, i.e. by our own Run 135 limit; launch
+  and scene-create share one budget. The transition reached `TX_BEGIN_ANIM`
+  (02:53:43) and only got `TX_DID_COMPLETE` after the kill. No `OVERLAY_*`
+  marker was logged. **Correction to Run 135:** the telephony loop was not the
+  main CPU user. SpringBoard still used about 331 s between ps snapshots 85 and
+  129 and Setup about 57 s, with nothing in the log during that time. Cause
+  unknown. The photos show shim console text (`watch armed`, launchd messages)
+  drawn over the UI framebuffer; the console also clears the whole panel when it
+  wraps, so the black screen at about 15 minutes is probably the console, not iOS.
+* Run 137 prep: (1) launch/scene limit raised from 600 s to 7200 s; (2) the shim
+  console stops drawing at the first display swap (RAM log only) and
+  `exy_panic_entry` turns it back on; (3) CPU sampler in the probe dylib: every
+  4 s it logs the stacks of running threads as `[J3S]` lines. Setup.app now also
+  loads the dylib (sampler only, no hooks) and logs to
+  `/var/mobile/Library/Logs/J3Setup.log`; `patch_sb_probe.py` gained `--ident`.
+  CDHashes added: dylib `5de2bbb117fc604630233a9625bcd5d0c1ff68a2`, Setup
+  `0658e03802d123c6ceb025fa5058559cd5c702a0`.
+  Rootfs backup `out/rootfs-j3-run136.hfsx` sha256
+  `f27b484acf484181e77537da4f6f6cae23caad7cac6258cb66a213e45fb9048f`;
+  updated `out/rootfs-j3.hfsx` sha256
+  `c037e3dc96898365176409cd9d7ea7e5fe14fb0ec6f3ff6298aaf4c76b51d428`.
+  Kernel `out/xnu-boot.img` sha256
+  `df54a2d61d623d659add17444f96d9c1c06023ccdbd6293d279cdb483171db0e`.
+  Not yet booted. Flash KERNEL before SYSTEM.
+
+* Run 137 result (var139, IMG_1250, IMG_1251.mov): two boots, neither reached
+  the logo. Not caused by the Run 137 code as far as the evidence shows:
+  `HorizonSetup fsck status=0x800` (exit 8, uncorrected errors), then
+  `mount_hfs: Invalid argument`, `mount status=0x100`. var was not mounted, so
+  lsd and backboardd failed with 0x1e (EROFS) and containermanagerd looped on a
+  sandbox denial. var139's volume header has the inconsistent bit set
+  (0x80004000) and lastMountedVersion `fsck`; var has no journal and every run
+  ends with a forced power-off. The sampler and quiet console are still untested.
+* Recovery plan: restore var from `var137.img.gz`, the state Run 136 started
+  from, which the on-device fsck repaired and mounted.
+* var restore (done and verified, before the third Run 137 boot): the damaged
+  var was saved first as `var140.img.gz`, then 1964 4 KiB blocks (8.0 MB, 300
+  runs) were written to userdata and read back identical to `var137.img.gz`
+  (image sha256 starts `16bc8ae48ac5f7a0`). KERNEL and SYSTEM were not touched.
+  `tools/restore_var.sh` is the reusable version of the script that was used.
+  Proven: the blocks on userdata match. Not proven yet: that this var mounts
+  again; expect `HorizonSetup mount status=0x0`.
+* **Status: Run 137's new code (7200 s limit, quiet console, CPU sampler,
+  patched Setup.app) is UNTESTED.** Both boots so far failed before reaching it.
+  The third boot was started with the restored var; result pending. The cause of
+  the var damage is a likely explanation (forced power-off while writing), not
+  a proven one.

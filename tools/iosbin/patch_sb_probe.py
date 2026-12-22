@@ -37,7 +37,7 @@ def extract_entitlements(data):
     return b""
 
 
-def patch(data, dylib_path):
+def patch(data, dylib_path, ident="com.apple.springboard"):
     path_b = dylib_path.encode() + b"\0"
     cmdsize = (24 + len(path_b) + 3) & ~3
     new_cmd = struct.pack("<IIIIII", LC_LOAD_DYLIB, cmdsize, 24, 2, 0, 0)
@@ -78,7 +78,7 @@ def patch(data, dylib_path):
     buf[28:28 + len(out)] = out
 
     ent = extract_entitlements(data)
-    signed, cdhash = codesign.sign_macho(bytes(buf), "com.apple.springboard", ent)
+    signed, cdhash = codesign.sign_macho(bytes(buf), ident, ent)
     return signed, cdhash, ent
 
 
@@ -87,9 +87,11 @@ def main():
     ap.add_argument("springboard")
     ap.add_argument("-o", "--output", help="output path (default: overwrite input in place)")
     ap.add_argument("--dylib", default="/usr/lib/libj3probe.dylib")
+    ap.add_argument("--ident", default="com.apple.springboard",
+                    help="code signing identifier (com.apple.purplebuddy for Setup)")
     a = ap.parse_args()
     data = open(a.springboard, "rb").read()
-    out, cdhash, ent = patch(data, a.dylib)
+    out, cdhash, ent = patch(data, a.dylib, a.ident)
     dst = a.output or a.springboard
     if a.output:
         with open(dst, "wb") as f:

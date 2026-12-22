@@ -1,5 +1,15 @@
-# Run133 temporary SpringBoard probe trust hashes
+# Temporary SpringBoard probe trust hashes
 # patched SpringBoard (LC_LOAD_DYLIB libj3probe) preserving entitlements
 ed671ffbc3a2280892f64a503157246d2ef33a96
 # /usr/lib/libj3probe.dylib (Run133 setup/medialibrary diagnostic build)
 932521ac3e96bf7388b6fd6ee2b301f85ca976a0
+# /usr/lib/libj3probe.dylib (Run134: skip boot lock screen so Setup.app launches)
+3365608ae340000841e967c35cd831e7453736cd
+# /usr/lib/libj3probe.dylib (Run135: 600 s launch/scene watchdog)
+852464eab7641835f991f7f6a665d15e412fe99c
+# /usr/lib/libj3probe.dylib (Run136: no telephony retry loop, transition logging)
+1a3777b14db8e1905180f8df3e576bf53121d943
+# /usr/lib/libj3probe.dylib (Run137: 2 h launch limit, CPU sampler)
+5de2bbb117fc604630233a9625bcd5d0c1ff68a2
+# /Applications/Setup.app/Setup (Run137: loads libj3probe.dylib for the sampler)
+0658e03802d123c6ceb025fa5058559cd5c702a0

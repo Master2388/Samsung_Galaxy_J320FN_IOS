@@ -243,6 +243,8 @@ extern void (*volatile exy_remap_periph_fn)(void);
 static void emmc_snapshot(int force);
 static void exy_panic_snapshot(void);
 void exy_panic_entry(uint32_t a0, uint32_t lr, uint32_t kind);
+extern void (*volatile exy_fb_putc)(char);
+extern void fbcon_putc(char c);
 static void log_init(void)
 {
     if (!emmc_putc)
@@ -887,6 +889,8 @@ void exy_debugger_hook(void)
 }
 void exy_panic_entry(uint32_t a0, uint32_t lr, uint32_t kind)
 {
+    /* Run 137: show the panic text even if the UI had taken the panel. */
+    exy_fb_putc = (void (*)(char))((uintptr_t)fbcon_putc | 1u);
     volatile uint32_t *meta = (volatile uint32_t *)(uintptr_t)FIQ_RING_META;
     if (meta[0] == FIQ_RING_MAGIC) {
         meta[16]++;

@@ -1,4 +1,7 @@
-/* Temporary Run 131 diagnostic dylib: trace SpringBoard device-lock/wipe decisions.
+/* Temporary SpringBoard dylib: device-lock/wipe and setup diagnostics (Run 131/133), plus
+ * three behavior changes: the Run 134 boot-to-Setup fix (rep_lock_ui), the Run 135
+ * launch watchdog extension (rep_wd_interval) and the Run 136 telephony retry stop
+ * (rep_ct_error).
  * Logs directly to stderr (fd 2, already redirected to SpringBoard.log by launchd)
  * to avoid sandbox/file issues. */
 typedef signed char BOOL;
@@ -23,6 +26,8 @@ extern long ivar_getOffset(Ivar ivar);
 extern id object_getIvar(id obj, Ivar ivar);
 extern void objc_msgSend(void);
 extern long write(int fd, const void *buf, unsigned long n);
+struct timeval { long tv_sec; int tv_usec; };
+extern int gettimeofday(struct timeval *tv, void *tz);
 
 static SEL S(const char *name) { return sel_registerName(name); }
 
@@ -59,6 +64,13 @@ static void wmsg(const char *tag)
 static void wkv(const char *tag, const char *k, unsigned long v)
 {
     wstr("[J3P] "); wstr(tag); wstr(" "); wstr(k); wstr("="); wdec(v); wraw("\n", 1);
+}
+/* Marker with wall-clock seconds, so stage durations can be read from the log. */
+static void wtime(const char *tag)
+{
+    struct timeval tv = { 0, 0 };
+    gettimeofday(&tv, 0);
+    wkv(tag, "t", (unsigned long)tv.tv_sec);
 }
 static void wcls(const char *tag, id obj)
 {
@@ -351,12 +363,154 @@ static void rep_perform_deferred(id self, SEL cmd)
     wmsg("PERFORM_DEFERRED exit");
 }
 
+static int in_boot_transition;
+
 ORIG(transition_boot, void_ptr_fn_t);
 static void rep_transition_boot(id self, SEL cmd, unsigned char *arg)
 {
     wkv("TRANSITION_BOOT enter", "arg", arg ? (unsigned long)*arg : 0x100UL);
+    wtime("TRANSITION_BOOT enter");
+    in_boot_transition = 1;
     orig_transition_boot(self, cmd, arg);
+    in_boot_transition = 0;
+    wtime("TRANSITION_BOOT exit");
     wkv("TRANSITION_BOOT exit", "arg", arg ? (unsigned long)*arg : 0x100UL);
+}
+
+/* Run 134 fix.  On a normal boot in setup mode, _transitionToBootDestination: calls
+ * lockUIFromSource:7 *before* it requests the Setup.app transition.  Building the lock
+ * screen (media controls, notification center, camera, wallpaper) on the software renderer
+ * keeps the main thread busy for minutes, so the Setup request is never reached.
+ * SpringBoard's own user-switch branch goes to the same request without locking; do that
+ * here.  Every other lock request, and any boot not in setup mode, is passed through. */
+#define LOCK_SOURCE_BOOT 7
+typedef void (*lock_fn_t)(id, SEL, int, id);
+ORIG(lock_ui, lock_fn_t);
+static void rep_lock_ui(id self, SEL cmd, int source, id options)
+{
+    if (in_boot_transition && source == LOCK_SOURCE_BOOT) {
+        id mgr = m0((id)objc_getClass("SBSetupManager"), "sharedInstance");
+        id apps = m0((id)objc_getClass("SBApplicationController"), "sharedInstance");
+        if (mb0(mgr, "isInSetupMode") && m0(apps, "setupApplication")) {
+            wtime("LOCK_UI skipped (boot to Setup)");
+            return;
+        }
+    }
+    wkv("LOCK_UI enter", "source", (unsigned long)source);
+    orig_lock_ui(self, cmd, source, options);
+    wtime("LOCK_UI exit");
+}
+
+/* Run 135 fix.  FrontBoard kills an app that has not finished launching in time; Setup.app
+ * got 20 s, far too little for one CPU and software rendering.  Raise the limit for launch
+ * and scene events.  Exit watchdogs and "no watchdog" (negative) results are untouched. */
+/* Run 136: 600 s was still too short.  The launch and scene-create limits share one budget
+ * and Setup was killed after 32 s + 568 s, so allow two hours. */
+#define WD_MIN_SECONDS 7200.0
+struct wd_context { int event; id transition; id settings; }; /* 1 launch, 2 create, 3 update, 4 exit */
+typedef double (*wd_fn_t)(id, SEL, id, struct wd_context);
+ORIG(wd_interval, wd_fn_t);
+static double rep_wd_interval(id self, SEL cmd, id proc, struct wd_context ctx)
+{
+    double r = orig_wd_interval(self, cmd, proc, ctx);
+    if (ctx.event >= 1 && ctx.event <= 3 && r >= 0.0 && r < WD_MIN_SECONDS) {
+        wkv("WATCHDOG raised", "event", (unsigned long)ctx.event);
+        wkv("WATCHDOG raised", "stock_seconds", (unsigned long)(int)r);
+        r = WD_MIN_SECONDS;
+    }
+    return r;
+}
+
+/* Run 136 fix.  This port has no CommCenter, so every CoreTelephony query fails.  The stock
+ * handler only logs and schedules SBTelephonyDaemonRestartHandler, which repeats the queries
+ * and rebuilds the status bar and lock screen, fails again and reschedules itself for ever.
+ * Do not schedule the retry.  (Run 136 showed this loop was not the main CPU user.)
+ * Remove this hook if CommCenter is ever enabled. */
+struct ct_error { int domain; int code; };
+typedef void (*ct_err_fn_t)(id, SEL, struct ct_error);
+ORIG(ct_error, ct_err_fn_t);
+static void rep_ct_error(id self, SEL cmd, struct ct_error e)
+{
+    static unsigned long n;
+    (void)self; (void)cmd; (void)orig_ct_error;
+    if (n++ == 0) {
+        wkv("CT_ERROR retry disabled", "domain", (unsigned long)e.domain);
+        wkv("CT_ERROR retry disabled", "code", (unsigned long)e.code);
+    }
+}
+
+/* Where an app transition gets to, and when the boot logo overlay is dismissed.
+ * SpringBoard removes the logo from -[SBToAppsWorkspaceTransaction _didComplete]. */
+static void wstep(const char *tag, id obj)
+{
+    wstr("[J3P] "); wstr(tag); wstr(" cls=");
+    wstr(obj ? class_getName(object_getClass(obj)) : "nil"); wraw("\n", 1);
+    wtime(tag);
+}
+typedef void (*void0_step_fn_t)(id, SEL);
+#define STEP_HOOK(name, tag) \
+    ORIG(name, void0_step_fn_t); \
+    static void rep_##name(id self, SEL cmd) \
+    { wstep(tag " enter", self); orig_##name(self, cmd); wtime(tag " exit"); }
+STEP_HOOK(tx_begin, "TX_BEGIN")
+STEP_HOOK(tx_sync, "TX_SCENE_SYNC")
+STEP_HOOK(tx_kick, "TX_KICKOFF_ANIM")
+STEP_HOOK(tx_anim, "TX_BEGIN_ANIM")
+STEP_HOOK(tx_done, "TX_DID_COMPLETE")
+STEP_HOOK(ov_dismiss, "OVERLAY_DISMISS")
+ORIG(ov_dismiss_anim, void1_fn_t);
+static void rep_ov_dismiss_anim(id self, SEL cmd, id settings)
+{
+    wtime("OVERLAY_DISMISS_ANIM");
+    orig_ov_dismiss_anim(self, cmd, settings);
+}
+ORIG(ws_watchdog, void1_fn_t);
+static void rep_ws_watchdog(id self, SEL cmd, id wd)
+{
+    wtime("WORKSPACE_WATCHDOG fired");
+    orig_ws_watchdog(self, cmd, wd);
+}
+
+/* Setup.app launch progress. */
+typedef BOOL (*request_fn_t)(id, SEL, unsigned int, id, id);
+ORIG(request, request_fn_t);
+static BOOL rep_request(id self, SEL cmd, unsigned int opts, id builder, id validator)
+{
+    BOOL r;
+    wtime("REQUEST enter");
+    r = orig_request(self, cmd, opts, builder, validator);
+    wkv("REQUEST result", "ok", r ? 1UL : 0UL);
+    return r;
+}
+
+static void wapp(const char *tag, id app)
+{
+    wstr("[J3P] "); wstr(tag); wstr(" id=");
+    wstr(tostr(m0(app, "bundleIdentifier"))); wraw("\n", 1);
+    wtime(tag);
+}
+
+ORIG(will_launch, void1_fn_t);
+static void rep_will_launch(id self, SEL cmd, id proc)
+{
+    wapp("PROC_WILL_LAUNCH", self);
+    orig_will_launch(self, cmd, proc);
+}
+
+ORIG(did_launch, void1_fn_t);
+static void rep_did_launch(id self, SEL cmd, id proc)
+{
+    wapp("PROC_DID_LAUNCH", self);
+    orig_did_launch(self, cmd, proc);
+}
+
+typedef void (*void2_fn_t)(id, SEL, id, id);
+ORIG(proc_exit, void2_fn_t);
+static void rep_proc_exit(id self, SEL cmd, id proc, id ctx)
+{
+    wstr("[J3P] PROC_EXIT proc="); wstr(tostr(proc));
+    wstr(" ctx="); wstr(tostr(ctx)); wraw("\n", 1);
+    orig_proc_exit(self, cmd, proc, ctx);
 }
 
 ORIG(maybe_buddy, void_bool_fn_t);
@@ -473,9 +627,115 @@ static void install_class(const char *clsname, const char *selname, IMP repl, IM
     wselhook("HOOKC", clsname, selname, "ok");
 }
 
+/* Run 137 CPU sampler (diagnostic only).  Every few seconds log the user-space stack of each
+ * thread that is running, to find what keeps the CPU busy.  Kernel calls are looked up with
+ * dlsym; nothing here allocates memory, because a suspended thread may hold the malloc lock. */
+extern void *dlsym(void *handle, const char *name);
+extern int open(const char *path, int flags, ...);
+extern int dup2(int from, int to);
+extern int usleep(unsigned int us);
+extern unsigned int mach_task_self_;
+#define SAMPLE_US 4000000u
+#define SAMPLE_FRAMES 40
+static int (*p_task_threads)(unsigned, unsigned **, unsigned *);
+static int (*p_thread_info)(unsigned, int, int *, unsigned *);
+static int (*p_thread_get_state)(unsigned, int, unsigned *, unsigned *);
+static int (*p_thread_suspend)(unsigned);
+static int (*p_thread_resume)(unsigned);
+static int (*p_vm_read_overwrite)(unsigned, unsigned, unsigned, unsigned, unsigned *);
+static int (*p_vm_deallocate)(unsigned, unsigned, unsigned);
+static int (*p_port_deallocate)(unsigned, unsigned);
+static unsigned (*p_thread_self)(void);
+
+static void sample_thread(unsigned th, unsigned idx)
+{
+    unsigned st[17], fr[SAMPLE_FRAMES], cnt = 17, n = 0, fp, i;
+    int kr;
+    if (p_thread_suspend(th)) return;
+    kr = p_thread_get_state(th, 1 /* ARM_THREAD_STATE */, st, &cnt);
+    if (!kr) {
+        fp = st[7];
+        while (n < SAMPLE_FRAMES && fp && !(fp & 3u)) {
+            unsigned rec[2], got = 0;
+            if (p_vm_read_overwrite(mach_task_self_, fp, 8, (unsigned)rec, &got) || got != 8) break;
+            fr[n++] = rec[1];
+            if (rec[0] <= fp) break;
+            fp = rec[0];
+        }
+    }
+    p_thread_resume(th);
+    if (kr) return;
+    wstr("[J3S] th="); wdec(idx);
+    wstr(" pc="); whex(st[15]); wstr(" lr="); whex(st[14]); wstr(" fr");
+    for (i = 0; i < n; i++) { wstr(" "); whex(fr[i]); }
+    wraw("\n", 1);
+}
+
+static void *sampler_main(void *arg)
+{
+    unsigned self = p_thread_self();
+    (void)arg;
+    for (;;) {
+        unsigned *list = 0, count = 0, i;
+        usleep(SAMPLE_US);
+        if (p_task_threads(mach_task_self_, &list, &count)) continue;
+        wtime("SAMPLE");
+        for (i = 0; i < count; i++) {
+            int info[10];
+            unsigned ic = 10;
+            /* THREAD_BASIC_INFO: info[6] is run_state, 1 = running */
+            if (list[i] != self && !p_thread_info(list[i], 3, info, &ic) && info[6] == 1)
+                sample_thread(list[i], i);
+            p_port_deallocate(mach_task_self_, list[i]);
+        }
+        p_vm_deallocate(mach_task_self_, (unsigned)list, count * sizeof(*list));
+    }
+    return 0;
+}
+
+static void start_sampler(void)
+{
+    void *dflt = (void *)-2; /* RTLD_DEFAULT */
+    int (*p_pthread_create)(void **, const void *, void *(*)(void *), void *);
+    unsigned long (*p_slide)(unsigned);
+    void *t = 0;
+#define SYM(var, name) *(void **)&var = dlsym(dflt, name)
+    SYM(p_task_threads, "task_threads");
+    SYM(p_thread_info, "thread_info");
+    SYM(p_thread_get_state, "thread_get_state");
+    SYM(p_thread_suspend, "thread_suspend");
+    SYM(p_thread_resume, "thread_resume");
+    SYM(p_vm_read_overwrite, "vm_read_overwrite");
+    SYM(p_vm_deallocate, "vm_deallocate");
+    SYM(p_port_deallocate, "mach_port_deallocate");
+    SYM(p_thread_self, "mach_thread_self");
+    SYM(p_pthread_create, "pthread_create");
+    SYM(p_slide, "_dyld_get_image_vmaddr_slide");
+#undef SYM
+    if (!p_task_threads || !p_thread_info || !p_thread_get_state || !p_thread_suspend ||
+        !p_thread_resume || !p_vm_read_overwrite || !p_vm_deallocate || !p_port_deallocate ||
+        !p_thread_self || !p_pthread_create || !p_slide) {
+        wmsg("SAMPLER missing symbol");
+        return;
+    }
+    /* For symbolication: main image slide, and one known shared cache address. */
+    wstr("[J3S] slide="); whex(p_slide(0));
+    wstr(" task_threads="); whex((unsigned long)p_task_threads); wraw("\n", 1);
+    wkv("SAMPLER start", "err", (unsigned long)p_pthread_create(&t, 0, sampler_main, 0));
+}
+
 __attribute__((constructor)) static void probe_init(void)
 {
+    if (!objc_getClass("SpringBoard")) {
+        /* Setup.app: sampler only, no hooks.  Its stderr is not captured, so use a file. */
+        int fd = open("/var/mobile/Library/Logs/J3Setup.log", 0x0209 /* WRONLY|APPEND|CREAT */, 0644);
+        if (fd >= 0) dup2(fd, 2);
+        wtime("SETUP_PROBE constructor");
+        start_sampler();
+        return;
+    }
     wmsg("constructor");
+    start_sampler();
     install_class("SBFDeviceLockController", "_selectDeviceLockModel", (IMP)rep_select_model, (IMP *)&orig_select_model);
     install_inst("SBFDeviceLockController", "deviceLockModelRequestsDeviceWipe:", (IMP)rep_wipe_req, (IMP *)&orig_wipe_req);
     install_inst("SBFDeviceLockController", "_keybagLockStateChangedTo:", (IMP)rep_keybag_changed, (IMP *)&orig_keybag_changed);
@@ -498,6 +758,21 @@ __attribute__((constructor)) static void probe_init(void)
     install_inst("SpringBoard", "_performDeferredLaunchWork", (IMP)rep_perform_deferred, (IMP *)&orig_perform_deferred);
     install_inst("SpringBoard", "_transitionToBootDestination:", (IMP)rep_transition_boot, (IMP *)&orig_transition_boot);
     install_inst("SpringBoard", "launchApplicationWithIdentifier:suspended:", (IMP)rep_launch_app, (IMP *)&orig_launch_app);
+    install_inst("SBLockScreenManager", "lockUIFromSource:withOptions:", (IMP)rep_lock_ui, (IMP *)&orig_lock_ui);
+    install_inst("FBApplicationProcessWatchdogPolicy", "watchdogIntervalForProcess:eventContext:", (IMP)rep_wd_interval, (IMP *)&orig_wd_interval);
+    install_inst("SBTelephonyManager", "_serverConnectionDidError:", (IMP)rep_ct_error, (IMP *)&orig_ct_error);
+    install_inst("SBToAppsWorkspaceTransaction", "_beginTransition", (IMP)rep_tx_begin, (IMP *)&orig_tx_begin);
+    install_inst("SBToAppsWorkspaceTransaction", "_synchronizeWithSceneUpdates", (IMP)rep_tx_sync, (IMP *)&orig_tx_sync);
+    install_inst("SBToAppsWorkspaceTransaction", "_kickOffAnimation", (IMP)rep_tx_kick, (IMP *)&orig_tx_kick);
+    install_inst("SBToAppsWorkspaceTransaction", "_beginAnimation", (IMP)rep_tx_anim, (IMP *)&orig_tx_anim);
+    install_inst("SBToAppsWorkspaceTransaction", "_didComplete", (IMP)rep_tx_done, (IMP *)&orig_tx_done);
+    install_inst("BKSDisplayRenderOverlay", "dismiss", (IMP)rep_ov_dismiss, (IMP *)&orig_ov_dismiss);
+    install_inst("BKSDisplayRenderOverlay", "dismissWithAnimation:", (IMP)rep_ov_dismiss_anim, (IMP *)&orig_ov_dismiss_anim);
+    install_inst("SBMainWorkspace", "watchdogFired:", (IMP)rep_ws_watchdog, (IMP *)&orig_ws_watchdog);
+    install_inst("SBMainWorkspace", "requestTransitionWithOptions:builder:validator:", (IMP)rep_request, (IMP *)&orig_request);
+    install_inst("SBApplication", "processWillLaunch:", (IMP)rep_will_launch, (IMP *)&orig_will_launch);
+    install_inst("SBApplication", "processDidLaunch:", (IMP)rep_did_launch, (IMP *)&orig_did_launch);
+    install_inst("SBMainWorkspace", "applicationProcessDidExit:withContext:", (IMP)rep_proc_exit, (IMP *)&orig_proc_exit);
     if (objc_getClass("ML3MusicLibrary")) {
         install_inst("ML3MusicLibrary", "connectionWillOpenDatabase:", (IMP)rep_ml3_willopen, (IMP *)&orig_ml3_willopen);
     } else {

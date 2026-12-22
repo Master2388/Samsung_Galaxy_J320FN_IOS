@@ -52,6 +52,12 @@ static void *vsync_tc;
 static uint64_t vsync_next_dl;
 static volatile uint32_t disp_swaps;
 
+extern void (*volatile exy_fb_putc)(char);
+static void fb_quiet(char c)
+{
+    (void)c;
+}
+
 static void dputs(const char *s)
 {
     while (*s)
@@ -286,6 +292,11 @@ void exy_clcd_swap_begin(uint8_t *self)
          * the UI starts.  exy_debug_poll suppresses the status strip while
          * exy_display_active is set, so the UI framebuffer is not overdrawn. */
         exy_display_active = 1;
+        /* Run 137: the UI owns the panel from here on.  Kernel console text
+         * was drawn over it, and the console clears the whole screen when it
+         * wraps.  Keep logging to the RAM log only; exy_panic_entry turns the
+         * on-screen console back on. */
+        exy_fb_putc = (void (*)(char))((uintptr_t)fb_quiet | 1u);
     }
     disp_swaps++;
     if (disp_swaps <= 16u) {
