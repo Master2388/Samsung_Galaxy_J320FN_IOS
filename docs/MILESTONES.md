@@ -129,7 +129,7 @@ Working: Home Screen and several apps, starting from eMMC without a host, two CP
   MP4 work: PP count 2 vs 4, same job/MMU architecture). **iOS puts its screen together with it since Run 162**, at up
   to 384 MHz (Run 163), with about 35 to 50 pictures a second in use (Run 171). Left over: apps and the Home Screen draw
   their own parts with the CPU.
-* Wi-Fi (SDIO Marlin), audio (SPRD codec/ADI), charging control (SM5701),
+* Wi-Fi (SDIO Marlin; the chip powers on and answers from TWRP, see `WIFI.md`), audio (SPRD codec/ADI), charging control (SM5701),
   sensors, saving time changes to the clock.
 * Faster app opening (mostly the programs' own work on the CPU), faster OpenGL in apps (a test cube turns at about 11 pictures a second), automatic lock, serial number and model name in Settings.
 * Done: Home Screen, apps, stable boot from eMMC without a host.
@@ -144,7 +144,7 @@ assumes that every goal here can be reached; nothing has been tried on the phone
 | Camera: photos | drivers for the SC9830 camera interface, both sensors and autofocus; a replacement for Apple's camera driver below `mediaserverd` | iOS expects Apple's own image processor. The Camera app does not finish launching today |
 | Camera: video | the above, plus hardware video encoding and decoding | a driver for a second undocumented block |
 | Calls, SMS, mobile data | starting the Spreadtrum modem with the phone's own firmware, and a translator between it and iOS's `CommCenter` | the hardest part: iOS only knows Apple's Qualcomm modem protocol. The modem's 67.5 MiB of memory at `0x89600000` is used by iOS today and must be given back |
-| Bluetooth, GPS | firmware and drivers for the Marlin chip shared with Wi-Fi (GPS may be separate, not checked) | needs Wi-Fi from M5 first |
+| Bluetooth, GPS | firmware and drivers for the Marlin chip shared with Wi-Fi (GPS is a separate Broadcom BCM47520) | needs Wi-Fi from M5 first |
 | NFC | a driver for the PN547 chip, and something in iOS that uses it | iOS 9 on the iPhone 4s has no NFC, so reading tags needs our own service and app |
 | Cores 3 and 4 | work outside the iOS scheduler, which is built for two cores | finding work that gains from it |
 | Sleep, more battery life | cold display start (M1b), power states | waking the screen again |

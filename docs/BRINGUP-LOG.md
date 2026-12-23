@@ -4349,7 +4349,7 @@ Result (user report and var184). Storage healthy, 0 of about 53,000 drawing jobs
 - **Next:** let the chip use the surfaces themselves. First only reading (backboardd, helps every app), then drawing (apps).
 - **Wi-Fi started (Mac only):** chip, power, GPIOs and start-up steps found, and a driver for the same iOS version to adapt. See `docs/WIFI.md`.
 
-## Run 182: the chip reads app pictures where they are (built, not flashed yet)
+## Run 182 (flashed 23 Dec, started 23:33, result pending): the chip reads app pictures where they are
 
 **Untested until it has booted.** Why: in Run 181 backboardd spent about 45 to 50 ms of processor time on each picture of the cube, mostly copying it.
 
@@ -4359,6 +4359,6 @@ Result (user report and var184). Storage healthy, 0 of about 53,000 drawing jobs
 - **OpenGL library:** uses this for large app pictures; if the kernel refuses one, it is copied as before. The `[FPS]` lines in backboardd's log
   now show `copied=number/ms direct=number/ms refused=number`.
 - Apps still copy their finished picture out of the chip's memory; that is planned for Run 183.
-- The Wi-Fi power-on test is not in this build: TWRP can do it (`docs/WIFI.md`).
+- The Wi-Fi power-on test is not in this build: it was done from TWRP, and the chip answered (`docs/WIFI.md`).
 - **To watch for:** stripes or old picture parts in apps, memory running low, failed jobs.
 - boot.img sha256 `f600a22a358a2dbd4243bd41d3bb458953cf94817bc14187fca2f808b64acd50`, library hash `2ef39a30b9224972da2d493af5d3cbb26dceb88a`. All host tests pass.
