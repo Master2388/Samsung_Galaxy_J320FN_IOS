@@ -15,7 +15,7 @@ analysis and differences from those Qualcomm/Exynos ports.
   <img src="docs/img/home-run159.jpg" width="260" alt="The iOS 9 home screen on a Samsung Galaxy J3">
   <img src="docs/img/hello-run141.jpg" width="260" alt="iOS 9 Setup's Hello screen on a Samsung Galaxy J3">
   <img src="docs/img/gpu-run160.gif" width="260" alt="A 3D cube drawn by the phone's graphics chip over the iOS home screen">
-  <br><em>iOS 9.3.5 on the SM-J320FN: lock screen and home screen (Run 159, 23 December 2026) Setup (Run 141, 22 December 2026), and a cube drawn by the Mali-400 graphics chip in a test program (Run 160, 23 December 2026). Photos cropped, straightened and brightness adjusted; clip cropped.</em>
+  <br><em>iOS 9.3.5 on the SM-J320FN: lock screen and home screen (Run 159, 23 December 2026), Setup (Run 141, 22 December 2026), and a cube drawn by the Mali-400 graphics chip in a test program (Run 160, 23 December 2026). Photos cropped, straightened and brightness adjusted; clip cropped.</em>
 </p>
 
 ## Current status
@@ -28,7 +28,7 @@ analysis and differences from those Qualcomm/Exynos ports.
 | M2 SPRD sdhost eMMC driver, partition/rootfs layout | **validated on SM-J320FN** (Runs 3–5): CID/CSD/EXT_CSD, 7456 MB eMMC, full 27-partition GPT map, 24 MHz SDR12, CMD18 multi-block reads, KERNEL header + ext4 SYSTEM superblock verified, CMD24 write + non-destructive CACHE save/restore PASS |
 | M3 patched iOS 9.3.5 iPhone4,1 kernelcache + SC9830 shim boots | **done (Run 149)**. **M3a done** (`docs/M3A-FIRMWARE.md`); **M3b done (Run 24)**: XNU boots with console, timers/FIQ, IOKit kexts (corecrypto POST, AppleKeyStore, AIC, AppleS5L8940XIO, AppleFSCompression) and waits for HFS root media (`docs/M3B-XNU-SHIM.md`, `docs/BRINGUP-LOG.md`); **M3c done (Run 26)**: eMMC md0 rootfs + md1 /private/var mounted, launchd runs; **M3d done (Run 149)**: iOS starts through to the Home Screen, 1 to 2 minutes after a reboot. Setup and activation are skipped (`docs/BRINGUP-LOG.md`) |
 | M4 framebuffer/HID/storage + launchd/backboardd/Lock Screen | **done (Run 154)**: display, eMMC storage, touch, home and volume buttons, launchd, backboardd and the Lock Screen all work. The power button switches the screen off and on (Run 160) |
-| M5 SpringBoard/Home Screen, Mali-400 MP2 GPU (Mesa Lima), daily drivers | **in progress**: Home Screen and several apps work (Run 149 on), two CPU cores (Run 152), real battery level and charging symbol (Run 155), the flashlight, and OpenGL ES on the GPU in a test program (Run 160). The date and time come from the phone's own clock (Run 159). iOS puts its screen together on the GPU (Run 162); it is faster but not smooth yet. To do: the home screen and apps drawing on the GPU, a higher GPU clock, Wi-Fi, audio, real sleep |
+| M5 SpringBoard/Home Screen, Mali-400 MP2 GPU (Mesa Lima), daily drivers | **in progress**: Home Screen and several apps work (Run 149 on), two CPU cores (Run 152), real battery level and charging symbol (Run 155), the flashlight, and OpenGL ES on the GPU in a test program (Run 160). The date and time come from the phone's own clock (Run 159). iOS puts its screen together on the GPU (Run 162); at up to 384 MHz (Run 163); it is faster but not smooth yet. To do: smooth swiping, the home screen and apps drawing on the GPU, Wi-Fi, audio, real sleep |
 | M6 Camera, mobile network and the remaining hardware | **future plans, not started**: rear and front camera, video, calls, SMS and mobile data, Bluetooth, GPS, NFC, cores 3 and 4 (`docs/MILESTONES.md`) |
 
 There is **no UART cable** requirement: M1 uses the AMOLED as its console,
@@ -47,14 +47,22 @@ supply your own legal iOS 9.3.5 IPSW and stock firmware/backups.
 
 ## What works and what does not
 
+As of Run 165 (23 December 2026). Every run is described in
+[`docs/BRINGUP-LOG.md`](docs/BRINGUP-LOG.md).
+
 | Works | Not yet |
 |---|---|
-| Lock Screen, Home Screen, app switcher, search, keyboard | Smooth graphics: the graphics chip puts the screen together (Run 162), but apps still draw their parts with the CPU |
-| Settings, Calculator, Clock, Calendar, Health | Notes stays black, Camera does not start |
+| Lock Screen, Home Screen, app switcher, search, keyboard | The app pictures in the app switcher look glitchy |
+| Control Center (Run 163), opened by a workaround | iOS's own detection of the swipe for it |
+| Settings, Calculator, Clock, Calendar, Health | Notes stays black, Camera does not start, some apps have black bars |
+| Date and time from the phone's own clock | The time zone chosen in Setup is not used; time changes are not saved |
+| iOS puts the screen together on the graphics chip (Run 162) | Swiping is not smooth yet; apps still draw their parts with the CPU |
+| | Wallpaper is black; choosing one in Settings crashes Settings |
 | Touch, Home, volume and power buttons, screen off and on, flashlight | Real sleep (the screen only goes black for now), automatic lock |
 | Two CPU cores, 491 MiB of RAM for iOS | Cores 3 and 4 |
-| eMMC storage | Wi-Fi, Bluetooth, mobile network, sound, sensors |
-| Battery level and charging symbol | Charging control |
+| eMMC storage, 4.9 GB for apps and data (Run 161) | Serial number and model name in Settings |
+| Battery level and charging symbol | Charging control by iOS |
+| | Wi-Fi, Bluetooth, mobile network, sound, sensors |
 
 ## Build and install iOS
 
@@ -66,7 +74,7 @@ The kernel image needs the decrypted iOS 9.3.5 files for `iPhone4,1` in `fw/`
 bash tools/iosbin/build.sh          # HorizonSetup and library stubs
 bash tools/iosbin/build_probe.sh    # fixes and diagnostics loaded into SpringBoard
 bash tools/iosbin/build_touchd.sh   # touch and button helper
-J3_GL=1 J3_GPU_TEST=1 J3_BATTERY=1 J3_CPUS=2 J3_MEM=big make xnu CROSS=/path/to/arm-none-eabi-
+J3_VAR=big J3_GL=2 J3_GPU_TEST=3 J3_BATTERY=1 J3_CPUS=2 J3_MEM=big make xnu CROSS=/path/to/arm-none-eabi-
 ```
 
 This writes `out/xnu-boot.img` for the `KERNEL` partition. The system image has
@@ -78,6 +86,7 @@ kernel is built.
 
 | Build option | Effect |
 |---|---|
+| `J3_VAR=big` | 4.9 GB for apps and data, on `userdata` (which must be prepared for it first) |
 | `J3_CPUS=2` | second CPU core |
 | `J3_MEM=big` | 491 MiB for iOS instead of 418 MiB |
 | `J3_BATTERY=1` | battery gauge and charger, reading only |

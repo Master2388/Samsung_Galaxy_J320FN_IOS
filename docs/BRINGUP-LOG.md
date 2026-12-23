@@ -3999,7 +3999,7 @@ Result (user report and var168):
   service `assetsd` is switched off in this rootfs.
 - App switcher: the app pictures look glitchy (user report, photo to follow). Cause not known.
 
-## Run 166 (built and tested on the Mac, not flashed): wallpaper without the darkening step
+## Run 166 (flashed 23 Dec, result pending): wallpaper without the darkening step
 
 - `j3probe.c`: the method above is always called with "no treatment", so the stored picture is shown as it is. It logs what iOS
   had asked for (`WALLPAPER`). Side effect: no gradient behind the clock and labels.
