@@ -109,7 +109,7 @@ Later:
 ## M4 — Platform drivers and userspace hand-off (**done, Run 154**)
 
 The "Done" line below is met. Touch and buttons reach iOS through a small helper (`j3touchd`) instead of an
-IOKit HID driver. Left over: power button, sleep and wake.
+IOKit HID driver. The power button switches the screen off and on (Run 160). Left over: real sleep and wake.
 
 * `IOMobileFramebuffer`/`AppleMobileCLCD` equivalent backed by DISPC0 OSD
   (swap = update base/trigger), so backboardd can present frames.
@@ -121,15 +121,17 @@ IOKit HID driver. Left over: power button, sleep and wake.
 
 ## M5 — SpringBoard and daily usability (**in progress**)
 
-Working: Home Screen and several apps, starting from eMMC without a host, two CPU cores, battery level (reading
-only), and a first GPU triangle (Run 156). iOS does not use the GPU yet.
+Working: Home Screen and several apps, starting from eMMC without a host, two CPU cores (Run 152), battery level
+(reading only, Run 155), the phone's own clock (Run 159), flashlight and screen off and on (Run 160), 4.9 GB of storage
+(Run 161), Control Center (Run 163), wallpaper (Run 167) and the app switcher with clean pictures (Run 171).
 
 * Mali-400 MP2 GPU driver + Mesa Lima GLES bundle (adapt m0xnu's Mali-400
-  MP4 work: PP count 2 vs 4, same job/MMU architecture). Kernel service and library built; OpenGL starts and
-  clears a picture (Run 158), shaders crash.
+  MP4 work: PP count 2 vs 4, same job/MMU architecture). **iOS puts its screen together with it since Run 162**, at up
+  to 384 MHz (Run 163), with about 35 to 50 pictures a second in use (Run 171). Left over: apps and the Home Screen draw
+  their own parts with the CPU.
 * Wi-Fi (SDIO Marlin), audio (SPRD codec/ADI), charging control (SM5701),
-  real clock, sensors.
-* Flashlight (SM5701) and waking the screen, so that the power button, auto-lock and home button work as they should.
+  sensors, saving time changes to the clock.
+* Faster app opening (storage clock is still 24 MHz), automatic lock, serial number and model name in Settings.
 * Done: Home Screen, apps, stable boot from eMMC without a host.
 
 ## M6 — Camera, mobile network and the remaining hardware (**future plans, not started**)

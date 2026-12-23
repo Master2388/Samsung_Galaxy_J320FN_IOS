@@ -4125,47 +4125,12 @@ Result (user report and var174). Storage healthy, no failed drawing jobs:
   `SBSwitcherMetahostingHomePageContentView`, whose `_usesSnapshots` is YES on old chips and hides the live icons after the animation.
 - News did not quit within 5 s when closed from the switcher, so iOS ended it. Cause not known.
 
-## Next (not built): home card
+## Run 172 (built and tested on the Mac, not flashed): home card in the right switcher, two timers
 
-- `j3probe.c`: `_usesSnapshots` = NO in the right class. Compiled only.
-
-## Real date and time (works, Run 159)
-
-- `tools/xnushim_j3/rtc.c` reads the power chip's clock (PMIC + `0x80`: seconds, minutes, hours, days since
-  2015-01-01) when iOS asks for the time during start-up, instead of a fixed date in 2016. Reading only.
-- If the clock was reset or makes no sense, iOS starts from 2026-12-23. `tests/rtc_test.c` covers both cases.
-- The clock was reset (2015 in TWRP, `/sys/class/rtc/rtc0`), so it was set once from TWRP.
-- Run 159: iOS shows the right date and minutes. The hour is that of California (03:11 at 11:11 UTC, photo), not of the
-  time zone chosen in Setup, so iOS does not use that choice. Cause not known. Time changes made in iOS are not written back yet.
-
-## Flashlight and NFC: what the Samsung sources say (nothing tried)
-
-- Flashlight: SM5701, the charger chip already read on I2C2 address `0x49`; enable GPIO 54, torch GPIO 156
-  (`sprd-scx35l_sharkls_j3xnlte_rev05.dts`, `leds-sm5701.c`). Torch current steps of 10 mA from 10 to 320 mA.
-  The torch needs registers only, no GPIO: boost voltage `0x14` = 5 (4.5 V), current `0x12`, mode `0x09` bits 2:0 =
-  1 on battery or 5 while charging, then on with `0x0f` bits 1:0 = 1. Off: `0x0f` = 0, mode back to 4 (charger on).
-  Mode 5 is not used on chip revision 4, which takes 1 and so stops charging meanwhile. Samsung's default is 200 mA.
-- iOS side: Control Center uses `AVFlashlight` (`SBCCFlashlightSetting` in SpringBoard), which goes through
-  `mediaserverd` to Apple's camera driver. That driver is missing here, so the plan is to answer in SpringBoard from
-  `libj3probe` and pass the level to the kernel (Run 160).
-- NFC: PN547 on I2C3 (`0x70800000`) address `0x2b`, interrupt GPIO 51, enable GPIO 85, firmware GPIO 89, clock
-  request GPIO 96, supply GPIO 87.
-
-## Battery gauge and charger, reading only (both work, Run 154)
-
-- `tools/xnushim_j3/battery.c`, built with `J3_BATTERY=1`: reads the SC2723 gauge (PMIC + `0x500`) and the SM5701
-  charger (I2C2 `0x70700000`, address `0x49`) every 5 s. Only switches the gauge on (Run 154). Results: commpage
-  + `0xd00`, logged as `[J3B]` by the probe. It stays off if that space is not empty.
-- Calibration (one point, 2926 at 4.2 V) comes from the boot log of TWRP's Samsung kernel. Our sums give the
-  same 697 steps per volt and 2774 per ampere as that kernel.
-- Charger settings in TWRP at start-up: battery voltage limit `0x1a` = 4337.5 mV, charge current `0x23` = 975 mA,
-  input limit 500 mA, automatic stop on.
-- Needed before iOS may control charging: battery temperature, and Samsung's hot and cold limits.
-
-## Changes for the second core after Run 145 (work, Run 152)
-
-- With more than one core, `cpu_idle` no longer clears ACTLR.SMP (`0x800bd404`). Still a guess that
-  this caused the Run 145 freeze.
-- Status line with two cores: core 0 address, core 1 address, core 1 CPSR, start step, core 1 FIQ count.
-  Core 0 asks core 1 for a sample by SGI 15 (a FIQ), so core 1's place shows even if its timer has
-  stopped. An address and count that no longer change mean core 1 does not take FIQs at all.
+- `j3probe.c`: `_usesSnapshots` = NO in `SBSwitcherMetahostingHomePageContentView`, so the home card should keep its live icons.
+- `j3probe.c`: `APP_READY` in the log when an app has answered its first scene update (`didActivateForScene:transactionID:`), so a launch splits into
+  "start the program" and "the app gets ready".
+- `gles_mesa.c`: the `[FPS]` lines end with `cpu=`, the processor time of the drawing thread for 30 pictures. The rest of the time it waits.
+- The driver's own lines in Run 171 show 46 to 52 pictures a second in the last seconds. The slower stretches (15 to 30) draw much more; probably apps
+  opening and closing, not proven.
+- Kernel code unchanged; it is rebuilt only for the new program hashes.

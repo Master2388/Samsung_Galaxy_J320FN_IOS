@@ -45,6 +45,18 @@ static uint32_t now_ms(void)
     return tb.denom ? (uint32_t)(mach_absolute_time() * tb.numer / tb.denom / 1000000u) : 0u;
 }
 
+/* Processor time used by the calling thread, in ms: tells iOS's own work from waiting. */
+static uint32_t thread_cpu_ms(void)
+{
+    extern int thread_info(uint32_t, int, int *, uint32_t *);
+    extern uint32_t pthread_mach_thread_np(pthread_t);
+    int v[10] = { 0 };      /* THREAD_BASIC_INFO: user s, us, system s, us, ... */
+    uint32_t n = 10;
+    if (thread_info(pthread_mach_thread_np(pthread_self()), 3, v, &n))
+        return 0u;
+    return (uint32_t)(v[0] + v[2]) * 1000u + (uint32_t)(v[1] + v[3]) / 1000u;
+}
+
 static int is_backboardd_proc(void);
 #ifdef J3_PROFILE
 #include "bb_sampler.h"
@@ -1150,7 +1162,7 @@ static int flush_current_fbo_iosurf(char tag)
                     if (bench_fps) {
                         extern uint32_t lima_stat_jobs, lima_stat_reloads, lima_stat_reload_skips;
                         extern uint32_t g_mali_sub_us;
-                        static uint32_t win_j0, win_r0, win_s0, win_sub0, win_act;
+                        static uint32_t win_j0, win_r0, win_s0, win_sub0, win_act, win_cpu0;
                         uint32_t t1 = now_ms();
                         if (win_n == 0u) {
                             win_t0 = t1;
@@ -1159,6 +1171,7 @@ static int flush_current_fbo_iosurf(char tag)
                             win_s0 = lima_stat_reload_skips;
                             win_sub0 = g_mali_sub_us;
                             win_act = 0u;
+                            win_cpu0 = thread_cpu_ms();
                         }
                         if (draws && c->first_draw_ms && t1 >= c->first_draw_ms)
                             win_act += (t1 - c->first_draw_ms);
@@ -1173,11 +1186,11 @@ static int flush_current_fbo_iosurf(char tag)
                             uint32_t dt = t1 - win_t0;
                             uint32_t fps10 = dt ? (300000u / dt) : 0u;
                             uint32_t sub_ms = (g_mali_sub_us - win_sub0) / 1000u;
-                            kperf_log("[FPS] 30f=%ums (%u.%u) act=%u sub=%u d=%u j=%u rl=%u/%u\n",
+                            kperf_log("[FPS] 30f=%ums (%u.%u) act=%u sub=%u d=%u j=%u rl=%u/%u cpu=%u\n",
                                       dt, fps10 / 10u, fps10 % 10u, win_act, sub_ms, win_d,
                                       lima_stat_jobs - win_j0,
                                       lima_stat_reloads - win_r0,
-                                      lima_stat_reload_skips - win_s0);
+                                      lima_stat_reload_skips - win_s0, thread_cpu_ms() - win_cpu0);
                             win_n = 0u; win_d = 0u; win_act = 0u;
                         }
                     }

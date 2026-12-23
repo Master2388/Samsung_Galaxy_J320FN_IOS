@@ -572,6 +572,15 @@ static void rep_did_launch(id self, SEL cmd, id proc)
     orig_did_launch(self, cmd, proc);
 }
 
+/* The app has answered its first scene update: iOS now shows it instead of its saved picture. */
+typedef void (*app_ready_fn_t)(id, SEL, id, unsigned);
+ORIG(app_ready, app_ready_fn_t);
+static void rep_app_ready(id self, SEL cmd, id scene, unsigned transaction)
+{
+    wapp("APP_READY", self);
+    orig_app_ready(self, cmd, scene, transaction);
+}
+
 typedef void (*void2_fn_t)(id, SEL, id, id);
 ORIG(proc_exit, void2_fn_t);
 static void rep_proc_exit(id self, SEL cmd, id proc, id ctx)
@@ -1485,6 +1494,7 @@ __attribute__((constructor)) static void probe_init(void)
     install_inst("SBMainWorkspace", "requestTransitionWithOptions:builder:validator:", (IMP)rep_request, (IMP *)&orig_request);
     install_inst("SBApplication", "processWillLaunch:", (IMP)rep_will_launch, (IMP *)&orig_will_launch);
     install_inst("SBApplication", "processDidLaunch:", (IMP)rep_did_launch, (IMP *)&orig_did_launch);
+    install_inst("SBApplication", "didActivateForScene:transactionID:", (IMP)rep_app_ready, (IMP *)&orig_app_ready);
     install_inst("SBMainWorkspace", "applicationProcessDidExit:withContext:", (IMP)rep_proc_exit, (IMP *)&orig_proc_exit);
     if (objc_getClass("ML3MusicLibrary")) {
         install_inst("ML3MusicLibrary", "connectionWillOpenDatabase:", (IMP)rep_ml3_willopen, (IMP *)&orig_ml3_willopen);

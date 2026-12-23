@@ -28,7 +28,7 @@ analysis and differences from those Qualcomm/Exynos ports.
 | M2 SPRD sdhost eMMC driver, partition/rootfs layout | **validated on SM-J320FN** (Runs 3–5): CID/CSD/EXT_CSD, 7456 MB eMMC, full 27-partition GPT map, 24 MHz SDR12, CMD18 multi-block reads, KERNEL header + ext4 SYSTEM superblock verified, CMD24 write + non-destructive CACHE save/restore PASS |
 | M3 patched iOS 9.3.5 iPhone4,1 kernelcache + SC9830 shim boots | **done (Run 149)**. **M3a done** (`docs/M3A-FIRMWARE.md`); **M3b done (Run 24)**: XNU boots with console, timers/FIQ, IOKit kexts (corecrypto POST, AppleKeyStore, AIC, AppleS5L8940XIO, AppleFSCompression) and waits for HFS root media (`docs/M3B-XNU-SHIM.md`, `docs/BRINGUP-LOG.md`); **M3c done (Run 26)**: eMMC md0 rootfs + md1 /private/var mounted, launchd runs; **M3d done (Run 149)**: iOS starts through to the Home Screen, 1 to 2 minutes after a reboot. Setup and activation are skipped (`docs/BRINGUP-LOG.md`) |
 | M4 framebuffer/HID/storage + launchd/backboardd/Lock Screen | **done (Run 154)**: display, eMMC storage, touch, home and volume buttons, launchd, backboardd and the Lock Screen all work. The power button switches the screen off and on (Run 160) |
-| M5 SpringBoard/Home Screen, Mali-400 MP2 GPU (Mesa Lima), daily drivers | **in progress**: Home Screen and several apps work (Run 149 on), two CPU cores (Run 152), real battery level and charging symbol (Run 155), the flashlight, and OpenGL ES on the GPU in a test program (Run 160). The date and time come from the phone's own clock (Run 159). iOS puts its screen together on the GPU (Run 162); at up to 384 MHz (Run 163); it is faster but not smooth yet. To do: smooth swiping, the home screen and apps drawing on the GPU, Wi-Fi, audio, real sleep |
+| M5 SpringBoard/Home Screen, Mali-400 MP2 GPU (Mesa Lima), daily drivers | **in progress**: Home Screen and several apps work (Run 149 on), two CPU cores (Run 152), real battery level and charging symbol (Run 155), the flashlight, and OpenGL ES on the GPU in a test program (Run 160). The date and time come from the phone's own clock (Run 159). iOS puts its screen together on the GPU (Run 162); at up to 384 MHz (Run 163). Wallpaper (Run 167), app switcher pictures (Run 171), and much smoother swiping and opening of apps (Runs 169 and 171), though not yet as smooth as an iPhone. To do: faster app opening, the home screen and apps drawing on the GPU, Wi-Fi, audio, charging control, real sleep |
 | M6 Camera, mobile network and the remaining hardware | **future plans, not started**: rear and front camera, video, calls, SMS and mobile data, Bluetooth, GPS, NFC, cores 3 and 4 (`docs/MILESTONES.md`) |
 
 There is **no UART cable** requirement: M1 uses the AMOLED as its console,
@@ -52,15 +52,15 @@ As of Run 171 (23 December 2026). Every run is described in
 
 | Works | Not yet |
 |---|---|
-| Lock Screen, Home Screen, app switcher, search, keyboard | The home screen's card in the app switcher has no icons (fix not tested yet) |
+| Lock Screen, Home Screen, search, keyboard, app switcher with clean pictures of the apps (Run 171) | The home screen's card in the app switcher has no icons (fix not tested yet) |
 | Control Center (Run 163), opened by a workaround | iOS's own detection of the swipe for it |
-| Settings, Calculator, Clock, Calendar, Health | Notes stays black, Camera does not start, some apps have black bars |
+| Settings, Calculator, Clock, Calendar, Health; Weather and Stocks open, without data | Notes stays black, Camera does not start, some apps have black bars |
 | Date and time from the phone's own clock | Time changes made in iOS are not saved to that clock |
-| iOS puts the screen together on the graphics chip (Run 162) | Much smoother since Run 169 (about 40 pictures a second); apps still draw their parts with the CPU and open slowly |
+| iOS puts the screen together on the graphics chip (Run 162) | Fully smooth: often 35 to 50 pictures a second, fewer at busy moments. Apps still draw their parts with the CPU |
 | Wallpaper on both screens (Run 167), see-through Dock (Run 169) | Choosing a wallpaper in Settings crashes Settings |
 | Touch, Home, volume and power buttons, screen off and on, flashlight | Real sleep (the screen only goes black for now), automatic lock |
 | Two CPU cores, 491 MiB of RAM for iOS | Cores 3 and 4 |
-| eMMC storage, 4.9 GB for apps and data (Run 161) | Serial number and model name in Settings |
+| eMMC storage, 4.9 GB for apps and data (Run 161), reading at 13 to 17 MB/s (Run 171) | Serial number and model name in Settings |
 | Battery level and charging symbol | Charging control by iOS |
 | | Wi-Fi, Bluetooth, mobile network, sound, sensors |
 

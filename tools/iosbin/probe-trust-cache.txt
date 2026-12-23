@@ -23,9 +23,9 @@ a884c943e9723e97fea7f09e6977aca6c814143a
 923c5e44a6a03c4a324f348a5629235b1f671daf
 # /usr/libexec/j3touchd (Run160: power button, no system sleep)
 373cac862105a38b61926ea97fe7033c0898329f
-# libj3probe.dylib (Run171: live home card, launch times)
-2d07d9921fd7e969e2de42f178933b0ed80e33a5
+# libj3probe.dylib (Run172: home card in the right switcher, app ready times)
+17479eab112cb33882fb2e816fb9204489c51bfa
 # /usr/libexec/j3gltest (Run161: OpenGL ES test, speed breakdown)
 f3aef2965aa300c433c398fd7a3763d484268f5b
-# Mali400GLDriverEX.bundle (Run169: Mesa lima for iOS, only app pictures copied back)
-c22cc500b0726430bdc047fa8ace754d34ebef05
+# Mali400GLDriverEX.bundle (Run172: Mesa lima for iOS, processor time in the log)
+89385e0b241b8d2ad91b3faa478be97f417b485f
