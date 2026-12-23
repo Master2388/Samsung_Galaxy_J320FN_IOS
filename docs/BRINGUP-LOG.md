@@ -4333,7 +4333,17 @@ Result (user report and var183). Storage healthy, 0 of about 10,400 drawing jobs
   chip's uncached memory; drawing and copying are not measured separately. Drawing straight into the app's surface (selector 10) would avoid the copy.
 - The cube's log showed garbled numbers (a name clash in its log macro); fixed.
 
-## Run 181 (flashed 23 Dec, result pending): no separate display layers
+## Run 181 (booted 23 Dec 23:09): no separate display layers, the flicker is gone
 
 - `com.apple.backboardd.plist` in the system image now has `EnvironmentVariables: CA_DISABLE_DETACHED=1`, so that iOS puts everything into one picture.
 - The cube's log macro is fixed. Graphics driver and kernel code are unchanged. Flashed and read back correctly at 23:09.
+
+Result (user report and var184). Storage healthy, 0 of about 53,000 drawing jobs failed:
+
+- **The cube no longer flickers, everything else seems normal** (user). No picture bypassed the graphics driver any more (copies 0; Run 180: up to 378).
+  This confirms the cause.
+- **The cube is slower: about 11 pictures a second** (Run 180: 17 to 18), as every picture now goes through the driver in both programs:
+  - in the app 62 ms a picture for drawing and copying out of the chip's memory (still not measured separately);
+  - in backboardd roughly 45 to 50 ms of processor time a picture, mostly copying it back into the chip's memory (30 screen pictures with 22 to 29 new
+    app pictures took 1.4 to 1.6 s of processor time, normally about 0.1 s).
+- **Next:** let the chip use the surfaces themselves. First only reading (backboardd, helps every app), then drawing (apps).
