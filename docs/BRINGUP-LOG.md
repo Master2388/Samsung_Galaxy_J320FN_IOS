@@ -4503,7 +4503,7 @@ Wi-Fi part 4b. Still no network.
 - 0 of 145,168 drawing jobs failed; storage healthy.
 - **Not tested yet:** larger transfers, more than one data line, a faster clock, the data-ready line.
 
-## Run 189: iOS's kernel sends the main firmware and radio settings to the Wi-Fi chip (built, not flashed yet)
+## Run 189 (flashed 24 Dec, started 01:10:45, result pending): iOS's kernel sends the main firmware and radio settings to the Wi-Fi chip
 
 **Untested until it has booted.** Wi-Fi part 4c. Still no network.
 
