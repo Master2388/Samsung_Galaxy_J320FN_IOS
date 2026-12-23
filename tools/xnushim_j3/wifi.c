@@ -65,11 +65,12 @@ static inline uint32_t rd(uintptr_t a) { return *(volatile uint32_t *)a; }
 static inline void wr(uintptr_t a, uint32_t v) { *(volatile uint32_t *)a = v; }
 static uint32_t ticks(void) { return ~rd(gpt0 + 0x30u); }
 
-/* For j3probe, commpage + 0xce0, eight words: magic, step | error << 8 | answers << 16, networks << 24 | their frames << 8 |
- * strongest signal, ms until the ready signal << 16 | how it was seen << 8 (1 line, 2 latch) | fast, supply switches after << 16 |
- * chip's code for open << 8 | for scan, last error status of the controller, Wi-Fi channels heard << 16 | other data channels
- * << 8 | flags (1 awake, 2 open answered, 4 scan answered, 8 scan done), messages << 16 | time in ms.
- * Until step 18 the third word is the chip's number.  No names or addresses of networks. */
+/* For j3probe, commpage + 0xce0, eight words: magic, step | error << 8 | answers << 16; then until step 17: chip number, ms until
+ * the ready signal << 16 | how it was seen << 8 (1 line, 2 latch) | fast, card address, controller error, 0, serial bytes << 16.
+ * From step 18: networks << 24 | their frames << 16 | strongest signal, ms from the first scan to the first fault << 16 |
+ * faults << 8 | times woken, supply switches after << 16 | scans done << 8 | chip's codes, last error status of the controller,
+ * Wi-Fi channels heard << 16 | other data channels << 8 | flags (1 awake, 2 open answered, 4 scan answered, 8 scan done,
+ * 16 data came without the data line), messages << 16.  Last word 15:0: time in ms.  No names or addresses of networks. */
 #define WIFI_SHARE_OFF 0xce0u
 static uint32_t w[8];
 static void publish(void)
@@ -467,7 +468,7 @@ static uint32_t ready_wait(uint32_t limit)
         seen = (rd(b) & RDY_BIT ? 1u : 0) | (rd(b + 0x1cu) & RDY_BIT ? 2u : 0);
         iosleep(1);                     /* the latch keeps the pulse (Run 189) */
     } while (!seen && t < limit);
-    if (!(w[3] >> 16))
+    if ((w[1] & 0xffu) < 17u)           /* later this word has the faults */
         w[3] |= (t / 33u) << 16 | seen << 8;
     return seen;
 }
@@ -482,22 +483,69 @@ static void ready_done(void)
 static struct wcn_seen seen;
 static uint32_t sent;
 
+static uint32_t scans, faults, wakes, unasked, first_fault, scan_t0;
 static void show_seen(void)
 {
-    w[2] = (seen.nets & 0xffu) << 24 | (seen.frames & 0xffffu) << 8 | ((uint32_t)seen.best & 0xffu);
-    w[4] = (seen.open_ok & 0xffu) << 8 | (seen.scan_ok & 0xffu);
-    w[6] = (w[6] & 0xff01u) | (seen.channels & 0xffffu) << 16 | (seen.open_ok ? 2u : 0) | (seen.scan_ok ? 4u : 0) | (seen.done ? 8u : 0);
+    w[2] = (seen.nets & 0xffu) << 24 | (seen.frames > 255u ? 255u : seen.frames) << 16 | ((uint32_t)seen.best & 0xffffu);
+    w[3] = (first_fault & 0xffffu) << 16 | (faults & 0xffu) << 8 | (wakes & 0xffu);
+    w[4] = scans << 8 | ((seen.open_ok | seen.scan_ok) & 0xffu);
+    w[6] = (w[6] & 0xff01u) | (seen.channels & 0xffffu) << 16 | (seen.open_ok ? 2u : 0) | (seen.scan_ok ? 4u : 0) | (seen.done ? 8u : 0) |
+           (unasked ? 0x10u : 0);
     w[7] = (w[7] & 0xffffu) | (seen.messages & 0xffffu) << 16;
     publish();
+}
+
+/* The chip sleeps when it can and then does not answer on SDIO.  As in Samsung's driver: wake line (GPIO 133, bit 5) high
+ * until the chip answers on GPIO 97, then low; good for a while, after that again. */
+#define WAKE_BIT 0x20u
+#define DATA_BIT 0x10u                  /* GPIO 132: the chip has something to read */
+#define WAKE_FOR (350u * 33u)
+static uint32_t woke_at, woke;
+static uint32_t wake(int now)
+{
+    uintptr_t b = gpio + RST_BANK;
+    uint32_t i, k = 0;
+    if (!now && woke && ticks() - woke_at < WAKE_FOR)
+        return 1;
+    for (i = 0; !k && i < 3u; i++) {
+        wr(b, rd(b) & ~WAKE_BIT);
+        iosleep(2);
+        ready_arm();
+        wr(b, rd(b) | WAKE_BIT);
+        k = ready_wait(3300u);
+        ready_done();
+        wr(b, rd(b) & ~WAKE_BIT);
+    }
+    woke_at = ticks();
+    woke = k;
+    if (k)
+        wakes++;
+    return k;
+}
+
+/* one failed transfer: wake the chip and go on, at most 20 times; 0 = go on */
+static int fault(void)
+{
+    if (!faults)
+        first_fault = scan_t0 ? (ticks() - scan_t0) / 33u : 0;
+    faults++;
+    show_seen();
+    iosleep(20);
+    (void)wake(1);
+    return faults > 20u;
 }
 
 static uint32_t send_msg(uint32_t cmd, const uint8_t *d, uint32_t n)
 {
     volatile uint32_t *dma = (volatile uint32_t *)DMA_PA;
     uint32_t p[(MSG_HEAD + 36u) / 4u], i, k, len;
-    int c = -1;
+    int c = -1, v;
     for (i = 0; i < 300u; i++) {
-        c = wcn_free(reg(0, 0, 0x840u, 0));
+        (void)wake(0);
+        v = reg(0, 0, 0x840u, 0);
+        if (v < 0 && fault())
+            return 92u;
+        c = wcn_free(v);
         if (c >= 0)
             break;
         iosleep(2);
@@ -513,28 +561,50 @@ static uint32_t send_msg(uint32_t cmd, const uint8_t *d, uint32_t n)
 /* read what the chip has until *what is set or the time is over */
 static uint32_t listen(const uint32_t *what, uint32_t ms)
 {
-    uint32_t t0 = ticks(), c;
+    uint32_t t0 = ticks(), quiet = t0, c;
     int32_t len;
     int v;
     while (!*what && ticks() - t0 < ms * 33u) {
+        if (rd(gpio + RST_BANK) & DATA_BIT)
+            quiet = ticks();
+        else if (ticks() - quiet < 1000u * 33u) {
+            iosleep(3);
+            continue;
+        }                               /* silent for a second: look without being asked, in case the line does not work */
+        (void)wake(0);
         v = reg(0, 0, 0x841u, 0);
-        if (v < 0 || v == 0xff)
-            return 92u;
+        if (v < 0 || v == 0xff) {
+            if (fault())
+                return 92u;
+            continue;
+        }
         if (!v) {
+            if (!(rd(gpio + RST_BANK) & DATA_BIT))
+                quiet = ticks();
             iosleep(3);
             continue;
         }
+        if (!(rd(gpio + RST_BANK) & DATA_BIT))
+            unasked++;
         for (c = 0; !(v >> c & 1); c++)
             ;
         len = chan_len(8u + c);
-        if (len < 0 || len > 0x8000)
+        if (len < 0) {
+            if (fault())
+                return 93u;
+            continue;
+        }
+        if (len > 0x8000)
             return 93u;
         if (!len) {
             iosleep(3);
             continue;
         }
-        if (sd_move(0, 8u + c, (uint32_t)len))
-            return 94u;
+        if (sd_move(0, 8u + c, (uint32_t)len)) {
+            if (fault())
+                return 94u;
+            continue;
+        }
         if (c < 2u)
             wcn_take(&seen, (const volatile uint32_t *)DMA_PA, (uint32_t)len);
         else
@@ -550,29 +620,28 @@ static uint32_t scan(void)
     static const uint8_t open[8] = { 1, 0, 0x02, 0x4a, 0x33, 0, 0, 1 };
     static const uint8_t chans[18] = { 13, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 0, 0, 0, 0 };     /* no name asked for */
     static const uint8_t sta = 1;
-    uintptr_t b = gpio + RST_BANK;
-    uint32_t e, i;
+    uint32_t e;
     w[6] = 0;
-    for (e = i = 0; !i && e < 5u; e++) {        /* wake line (GPIO 133, bit 5) low, then high; the chip answers on GPIO 97 */
-        wr(b, rd(b) & ~0x20u);
-        iosleep(20);
-        ready_arm();
-        wr(b, rd(b) | 0x20u);
-        i = ready_wait(3300u);
-        ready_done();
-    }
-    w[6] = i ? 1u : 0;                  /* go on without it: the chip has only just started */
+    w[6] = wake(1) ? 1u : 0;            /* go on without it: the chip has only just started */
     step(18);
     if ((e = send_msg(MSG_OPEN, open, sizeof(open))))
         return e;
     if ((e = listen(&seen.open_ok, 8000u)))
         return e == 95u ? 96u : e;
     step(19);
-    if ((e = send_msg(MSG_SCAN, chans, sizeof(chans))))
-        return e;
-    step(20);
-    if ((e = listen(&seen.done, 10000u)))
-        return e == 95u ? 97u : e;
+    scan_t0 = ticks();
+    while (scans < 3u) {                /* three times, 3 s apart: does the connection last? */
+        seen.done = seen.scan_ok = 0;
+        if ((e = send_msg(MSG_SCAN, chans, sizeof(chans))))
+            return e;
+        step(20);
+        if ((e = listen(&seen.done, 10000u)))
+            return e == 95u ? 97u : e;
+        scans++;
+        show_seen();
+        if (scans < 3u)
+            iosleep(3000);
+    }
     step(21);
     (void)send_msg(MSG_CLOSE, &sta, 1);
     iosleep(100);

@@ -4560,9 +4560,9 @@ Wi-Fi part 4d. Still nothing in Settings.
 - **No answer to the wake line** within 0.1 s. Guess: the line may have been high before, so that the chip saw no change.
 - Firmware started as in Run 189 (ready after 56 ms, with the sleeping wait). 0 of 198,661 drawing jobs failed; storage healthy.
 
-## Run 191 (flashed 24 Dec, KERNEL only, started 01:36:28, result pending): the scan again, with the channel bits the right way round
+## Run 191 (booted 24 Dec 01:36:28, KERNEL only): iOS's kernel hears Wi-Fi networks; the scan does not finish
 
-**Untested until it has booted.** As Run 190, with two changes in `wifi.c` and `wcn_msg.h`:
+As Run 190, with two changes in `wifi.c` and `wcn_msg.h`:
 
 - a channel is free when its bit is 0 (`wcn_free`, now with a test);
 - the wake line is low before the chip gets power, and goes low and high up to five times until the chip answers. Without an answer the driver goes on
@@ -4570,3 +4570,24 @@ Wi-Fi part 4d. Still nothing in Settings.
 - Checked again in Samsung's driver: its "decode" functions before sending and after receiving only look at the data.
 - **Only KERNEL changes.** Expected and errors as in Run 190.
 - boot.img sha256 `ce482c4bdf1ec54db0f765c23d3677c30ea0176f31c34fdc5afce9df55489ab5`. All host tests pass.
+
+**Result: the radio works. `[J3W] 00175c14 070013f1 003b0201 ecf70000 00018000 084e0007 00170c0a`.**
+
+- **Proven:** the chip answers the wake line, "open" and the scan request (both codes 0), and reports 7 networks in 19 frames, with something heard on
+  channels 1, 2, 3, 6 and 11. So amplifier, antenna path and our message layout work. That the radio settings are used well is likely, not proven.
+- **Not finished:** at step 20 the chip did not answer one SDIO command (`00018000`, command timeout), about 0.7 s after the wake-up (estimate from the
+  total time). The driver gave up at the first error (`5c`). Channels 12 and 13 may not have been scanned.
+- **Guess:** the chip slept. Samsung's driver reads only while GPIO 132 (data ready) is high and wakes the chip again and again; ours did neither.
+- The signal word was cut to 8 bits, so the strength is not known for sure. 0 of 104,180 drawing jobs failed; storage healthy.
+
+## Run 192: three scans, with waking and the data line as in Samsung's driver (built, not flashed yet)
+
+**Untested until it has booted.**
+
+- Reads only while GPIO 132 is high; after a second of silence it looks once anyway, in case the line does not work (the log says so).
+- Wake line high until the chip answers, then low; again when more than 350 ms have passed.
+- A failed transfer no longer ends it: wake the chip, go on, at most 20 times.
+- Three scans, 3 s apart, to see whether the connection lasts.
+- **`[J3W]` from step 18 on:** networks, frames, signal (16 bits); ms to the first fault, faults, times woken; supplies, scans done, codes; controller error;
+  channels, flags; messages and time. Expected: step `16`, error `00`, scans `03`.
+- **Only KERNEL changes.** boot.img sha256 `fbec94d641a67d5ad5fbb219a87ad51c813a7637d39daeaa8df6fe3d138e5a24`. All host tests pass.
