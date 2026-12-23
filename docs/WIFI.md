@@ -1,6 +1,6 @@
 # Wi-Fi: what we know and the plan
 
-Started 23 December 2026. **The chip powers on and answers** (from TWRP, see below). Nothing has run in iOS yet.
+Started 23 December 2026. **The chip runs its first small program and reports its number** (from TWRP, see below). Nothing has run in iOS yet.
 
 ## Hardware
 
@@ -38,6 +38,19 @@ To check for this phone: where its calibration is (on the SM-T280: `prodnv`; the
 Proven: the power switch, the reset and this serial line belong to a chip that answers. Still a guess: that `55` is the start-up program's
 greeting; the next step (loading `sc2331_fdl.bin`) will show it. This phone's kernel leaves `vddwifipa`, the radio's supply, off at this point.
 
+## Step 2: first program and chip number (23 December 2026, from TWRP)
+
+`tools/wifi/wcnload.c`, again from TWRP's temporary memory, with `sc2331_fdl.bin` (7,288 bytes) of the Samsung tablet SM-T280.
+
+| Moment | Answer |
+|---|---|
+| `7e 7e 7e` after power on | `55` five times, then version `SPRD3` |
+| connect, start (address `0x80000000`, 8 KiB), 8 data parts, end, run | each acknowledged (`0080`) |
+| chip number, over SDIO | `0x00233102` |
+
+Proven: the tablet's first program runs on this phone's chip, and SDIO works in Samsung's kernel (`high speed SDIO card at address 8800`).
+Not tested: `sc2331_fw.bin`, this phone's calibration, and our own SDIO driver. The `55` bytes come before the greeting; their meaning is not known.
+
 ## iOS side
 
 m0xnu has a Wi-Fi driver for another chip (BCM4334) but the same iOS kernel: `tools/xnushim/wifi.c`, `wifi_wpa.h` (GPL-3.0). It adds `en0` through
@@ -49,7 +62,7 @@ half has to be written new after Samsung's GPL driver (`drivers/net/wireless/sc2
 
 1. **Done:** power on, the chip answers on the serial line. No firmware needed. TWRP's kernel has Samsung's own switch for this
    (`/dev/power_ctl`) and the serial line (`/dev/ttyS0`), so this step can be tried from TWRP without a build.
-2. Load the first loader, then the chip number over SDIO.
+2. **Done:** load the first loader, then the chip number over SDIO (`0x233102`).
 3. Load the firmware and the calibration.
 4. Scan: a list of networks in the log.
 5. `en0`, connect to a WPA2 network, Settings and Safari.

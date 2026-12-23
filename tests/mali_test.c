@@ -48,9 +48,9 @@ int main(void)
         assert(!j3_mali_map(t, WORK_PA, &us, POOL_VA, POOL_PA, POOL_LEN));
         assert(!j3_mali_share_init(t, WORK_PA, &us) && us == (POOL_LEN >> 22) + SHARES && us <= PT_NUM);
         for (k = 0; k < SHARE_LEN; k += 0x1000u)
-            assert(!j3_mali_share_page(t, WORK_PA, 3u, k, 0x90000000u + k));
-        assert(j3_mali_share_page(t, WORK_PA, SHARES, 0, BLANK_PA) && j3_mali_share_page(t, WORK_PA, 0, SHARE_LEN, BLANK_PA));
-        assert(j3_mali_share_page(t, WORK_PA, 0, 4u, BLANK_PA) && j3_mali_share_page(t, WORK_PA, 0, 0, 0x90000004u));
+            assert(!j3_mali_share_page(t, WORK_PA, 3u, k, 0x90000000u + k, PAGE_READ));
+        assert(j3_mali_share_page(t, WORK_PA, SHARES, 0, BLANK_PA, PAGE_READ) && j3_mali_share_page(t, WORK_PA, 0, SHARE_LEN, BLANK_PA, PAGE_READ));
+        assert(j3_mali_share_page(t, WORK_PA, 0, 4u, BLANK_PA, PAGE_READ) && j3_mali_share_page(t, WORK_PA, 0, 0, 0x90000004u, PAGE_READ));
         for (va = 0; va < 1ull << 32; va += 0x1000) {
             uint32_t e = walk((uint32_t)va), at = (uint32_t)va - SHARE_VA;
             if (!e || ((uint32_t)va >= POOL_VA && (uint32_t)va - POOL_VA < POOL_LEN)) {
@@ -77,13 +77,30 @@ int main(void)
     assert(!j3_mali_range_ok(b, 0, b, APP_POOL) && !j3_mali_range_ok(b + 4, 0x1000, b, APP_POOL));
     /* jobs */
     b = POOL_VA + APP_POOL;
-    assert(!j3_mali_job_ok(&p, b, APP_POOL));
+    assert(!j3_mali_job_ok(&p, b, APP_POOL, 0));
     p.num_pp = 2; p.plbu[0] = b; p.plbu[1] = b + 0x100; p.wb[0] = 2; p.wb[1] = b + 0x1000;
-    assert(j3_mali_job_ok(&p, b, APP_POOL));
-    p.num_pp = 4; assert(!j3_mali_job_ok(&p, b, APP_POOL)); p.num_pp = 2;
-    p.wb[1] = b - 0x1000; assert(!j3_mali_job_ok(&p, b, APP_POOL)); p.wb[1] = b;
-    p.wb[12] = 1; p.wb[13] = b + APP_POOL; assert(!j3_mali_job_ok(&p, b, APP_POOL)); p.wb[13] = b;
-    p.plbu[1] = 0; assert(!j3_mali_job_ok(&p, b, APP_POOL));
+    assert(j3_mali_job_ok(&p, b, APP_POOL, 0));
+    p.num_pp = 4; assert(!j3_mali_job_ok(&p, b, APP_POOL, 0)); p.num_pp = 2;
+    p.wb[1] = b - 0x1000; assert(!j3_mali_job_ok(&p, b, APP_POOL, 0)); p.wb[1] = b;
+    p.wb[12] = 1; p.wb[13] = b + APP_POOL; assert(!j3_mali_job_ok(&p, b, APP_POOL, 0)); p.wb[13] = b;
+    p.plbu[1] = 0; assert(!j3_mali_job_ok(&p, b, APP_POOL, 0));
+    {   /* an app's finished picture, 720 x 1280: not one line outside its own place */
+        struct pp_submit q = {0};
+        uint32_t lo = SHARE_VA + 25u * SHARE_LEN, len = 0x384000u, k;
+        q.num_pp = 2; q.plbu[0] = q.plbu[1] = b; q.frame[10] = 719; q.frame[11] = 1279;
+        q.wb[0] = 2; q.wb[1] = lo; q.wb[2] = 3; q.wb[5] = 360;
+        assert(j3_mali_out_in(&q, 0, lo, len) && !j3_mali_job_ok(&q, b, APP_POOL, 0) && j3_mali_job_ok(&q, b, APP_POOL, 1));
+        assert(!j3_mali_job_ok(&q, b, APP_POOL, 2));
+        static const uint32_t bad[][2] = { {0, 1}, {0, 0}, {1, SHARE_VA}, {1, 0}, {2, 2}, {3, 1}, {4, 2}, {5, 361}, {5, 100}, {5, 0xffffffffu}, {7, 3}, {8, 1} };
+        for (k = 0; k < sizeof(bad) / sizeof(bad[0]); k++) {
+            struct pp_submit z = q;
+            z.wb[bad[k][0]] = bad[k][1];
+            assert(!j3_mali_out_in(&z, 0, lo, len));
+        }
+        q.wb[1] = lo + 2880u; assert(!j3_mali_out_in(&q, 0, lo, len)); q.wb[1] = lo + len; assert(!j3_mali_out_in(&q, 0, lo, len));
+        q.wb[1] = lo; q.frame[11] = 1280; assert(!j3_mali_out_in(&q, 0, lo, len)); q.frame[11] = 0xffffffffu; assert(!j3_mali_out_in(&q, 0, lo, len));
+        q.frame[11] = 1279; q.frame[10] = 720; assert(!j3_mali_out_in(&q, 0, lo, len));
+    }
     puts("mali OK");
     return 0;
 }

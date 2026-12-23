@@ -1752,71 +1752,6 @@ void wrap_FramebufferTexture2D(GLenum target, GLenum att, GLenum textarget, GLui
         set_fbo_color0(c, c->bound_fbo, 0, tex);
     if (is_backboardd_proc()) _mesa_FramebufferTexture2D_no_error(target, att, textarget, tex, level);
     else _mesa_FramebufferTexture2D(target, att, textarget, tex, level);
-
-    /* Promote non-backboardd GL_TEXTURE_2D IOSurface FBO color targets (e.g. SpringBoard 720x1280/744x1392)
-     * to zero-copy zc_va so Mali PP renders directly into IOSurface RAM instead of WC CPU readback. */
-    if (!is_backboardd_proc() && c && c->st && c->st->ctx && att == GL_COLOR_ATTACHMENT0 &&
-        level == 0 && tex != 0 && mali_iokit_conn) {
-        void *owner = ctx_owner(c);
-        void *surf = NULL;
-        uint32_t w = 0, h = 0, invert = 0;
-        pthread_mutex_lock(&gles_mtx);
-        struct iosurf_binding *b = find_iosurf_locked(owner, 0, tex);
-        if (b && b->surf && !b->zc_va && b->fmt == 0x80e1u && b->type == GL_UNSIGNED_BYTE &&
-            (uint64_t)b->w * (uint64_t)b->h >= 65536ull) {
-            surf = b->surf;
-            w = b->w;
-            h = b->h;
-            invert = b->invert;
-            CFRetain(surf);
-        }
-        pthread_mutex_unlock(&gles_mtx);
-        if (surf) {
-            uint32_t zc_bpr = 0u;
-            uint32_t zc_va = map_iosurf_zc_va(surf, w, h, &zc_bpr);
-            if (zc_va) {
-                struct pipe_resource *pt = NULL;
-                if (c->st->ctx->DrawBuffer) {
-                    struct gl_renderbuffer *rb = c->st->ctx->DrawBuffer->Attachment[BUFFER_COLOR0].Renderbuffer;
-                    if (rb) pt = rb->texture;
-                }
-                struct lima_resource *lres = pt ? lima_resource(pt) : NULL;
-                if (!invert && lres && !lres->tiled && lres->bo) {
-                    if (!(lres->bo->handle & 0x80000000u)) {
-                        lima_flush_job_accessing_bo((struct lima_context *)c->st->pipe, lres->bo, true);
-                        struct lima_bo *ext = lima_bo_create_external((struct lima_screen *)pt->screen,
-                                                                      zc_va, lres->bo->size);
-                        if (ext) {
-                            lima_bo_unreference(lres->bo);
-                            lres->bo = ext;
-                            lres->levels[0].stride = zc_bpr;
-                            lres->levels[0].offset = 0u;
-                            lres->bo_gen = lima_next_bo_gen();
-                        } else {
-                            zc_va = 0u;
-                        }
-                    } else {
-                        lres->bo->va = zc_va;
-                        lres->levels[0].stride = zc_bpr;
-                        lres->levels[0].offset = 0u;
-                        lres->bo_gen = lima_next_bo_gen();
-                    }
-                }
-                if (zc_va) {
-                    pthread_mutex_lock(&gles_mtx);
-                    struct iosurf_binding *b2 = find_iosurf_locked(owner, 0, tex);
-                    if (b2 && b2->surf == surf) {
-                        b2->zc_va = zc_va;
-                        b2->zc_bpr = zc_bpr;
-                        if (pt && pt != b2->pt)
-                            pipe_resource_reference(&b2->pt, pt);
-                    }
-                    pthread_mutex_unlock(&gles_mtx);
-                }
-            }
-            CFRelease(surf);
-        }
-    }
 }
 
 void wrap_DeleteFramebuffers(GLsizei n, const GLuint *fbs)
@@ -2461,7 +2396,7 @@ static uint8_t surface_to_gl(void *surf, uint32_t target, uint32_t ifmt, uint32_
 
         uint32_t zc_va = 0u, zc_bpr = 0u;
         struct pipe_resource *rb_pt = NULL;
-        if (!is_backboardd_proc() && glctx)
+        if (!is_backboardd_proc() && glctx && invert)
             zc_va = map_iosurf_zc_va(surf, w, h, &zc_bpr);
         /* For invert==1 + zc_va, keep app RB tiled for faster Mali-400 3D rendering and HW Y-flip blit to zc_va.
          * For invert==0 + zc_va, allocate 0-pool-byte external BO pointing directly at zc_va. */
@@ -2753,7 +2688,7 @@ static int  nw_cb3(void *d, uint32_t a, uint32_t b, uint32_t c) { (void)d; (void
 
 static uint32_t map_iosurf_zc_va(void *surf, uint32_t w, uint32_t h, uint32_t *out_bpr)
 {
-    static int unsupported;             /* selector 10 is not there yet: do not touch every page for nothing */
+    static int unsupported;             /* a kernel without selector 10 */
     uint32_t zc_va = 0u, zc_bpr = 0u;
     if (unsupported || !surf || !mali_iokit_conn || (uint64_t)w * (uint64_t)h < 65536ull || IOSurfaceGetPlaneCount(surf) != 0) {
         if (out_bpr) *out_bpr = 0u;
@@ -2765,16 +2700,22 @@ static uint32_t map_iosurf_zc_va(void *surf, uint32_t w, uint32_t h, uint32_t *o
         size_t sz = ((size_t)h * bpr + 0xfffu) & ~0xfffu;
         if (ubase && (ubase & 0xfffu) == 0u && bpr >= (size_t)w * 4u &&
             (bpr & 7u) == 0u && sz > 0u && sz <= MALI_ZC_MAX_BYTES) {
-            for (size_t off = 0; off < sz; off += 4096u)
-                ((volatile uint8_t *)ubase)[off] = ((volatile uint8_t *)ubase)[off];
+            (void)((volatile uint8_t *)ubase)[0];           /* the kernel compares these two pages */
+            (void)((volatile uint8_t *)ubase)[sz - 4096u];
             uint64_t in[3] = { (uint64_t)ubase, (uint64_t)sz, 1u };
             uint64_t gva = 0;
             uint32_t cnt = 1;
-            if (IOConnectCallScalarMethod(mali_iokit_conn, 10u, in, 3, &gva, &cnt) == 0 && gva) {
+            int kr = IOConnectCallScalarMethod(mali_iokit_conn, 10u, in, 3, &gva, &cnt);
+            if (kr == 0 && gva) {
                 zc_va = (uint32_t)gva;
                 zc_bpr = (uint32_t)bpr;
-            } else
+            } else if ((uint32_t)kr == 0xe00002c7u)
                 unsupported = 1;
+            else {
+                static uint32_t logged;
+                if (logged++ < 8u)
+                    kperf_log("[APP] picture %ux%u is copied: 0x%x\n", w, h, (unsigned)kr);
+            }
         }
         IOSurfaceUnlock(surf, 0, NULL);
     }
@@ -2890,14 +2831,14 @@ static uint8_t swiz_presentRenderbuffer(void *self, void *cmd, uint32_t target)
             if (swap_rc == 1)
                 nb->need_begin = 1;
             {   /* an app's speed, every 60 pictures: all, drawing and copying, waiting for the chip, handing over */
-                static uint32_t n, t0, a, b, d;
+                static uint32_t n, t0, a, b, d, z;
                 uint32_t t = now_ms();
                 if (!n)
                     t0 = at0;
-                a += at1 - at0; b += at2 - at1; d += t - at2;
+                a += at1 - at0; b += at2 - at1; d += t - at2; z += has_zc != 0;
                 if (++n == 60u) {
-                    kperf_log("[APP] 60 pictures in %u ms: draw+copy %u, wait %u, hand over %u\n", t - t0, a, b, d);
-                    n = a = b = d = 0;
+                    kperf_log("[APP] 60 pictures in %u ms: draw+copy %u, wait %u, hand over %u, direct %u\n", t - t0, a, b, d, z);
+                    n = a = b = d = z = 0;
                 }
             }
             if (want_log) {

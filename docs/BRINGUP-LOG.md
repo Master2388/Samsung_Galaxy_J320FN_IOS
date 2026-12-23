@@ -4387,3 +4387,17 @@ off and on are fine.
 - **What limits the cube now:** the app itself, about 58 ms per picture for drawing and copying the finished picture out of the chip's memory.
 - **Still a guess:** that most of these 58 ms are the copy (they are not measured separately); that memory is always given back (no refusals and
   no crash, but not measured directly).
+- **Wi-Fi, from TWRP on the same evening:** the chip ran its first program and reported its number, `0x233102` (`docs/WIFI.md`).
+
+## Run 184: the chip draws finished app pictures straight into the app's own memory (built, not flashed yet)
+
+**Untested until it has booted.** Why: in Run 183 the cube needed about 58 ms per picture for drawing and copying.
+
+- **Library:** an app still draws in its part of the chip's memory; the chip then turns the finished picture the right way up and writes it into
+  the app's own picture (code from m0xnu, never active here before). If the kernel refuses the memory, the picture is copied as before.
+- **Kernel, command 10, apps only:** at most three pictures per app and eight in all, kept in place until the chip has finished. Before each
+  job: the output must be a plain 32-bit picture, and every line of it inside a picture that this app has registered. SpringBoard has no access.
+- The CPU now also forgets its cached copy of such pictures, so that old lines cannot land on top of what the chip has drawn.
+- App log: `[APP] ... direct N` = how many of 60 pictures went this way.
+- **To watch for:** the cube black, upside down or with stripes; faults in Maps.
+- boot.img sha256 `61d90e24feada7d1a381b9690674b7c5aaeeff07413907ca2fc766f6033d6c80`, library hash `a2c49a808ff3db347249b51897a228221e5a27e9`. All host tests pass.
