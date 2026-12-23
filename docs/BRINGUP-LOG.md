@@ -4480,7 +4480,7 @@ Wi-Fi part 4a: power and the first small program. No network yet.
   not written. The pins were as in TWRP; the serial port's clock was at its 26 MHz source and was put back to it.
 - 0 of 266,497 drawing jobs failed; storage healthy.
 
-## Run 188: iOS's kernel asks the Wi-Fi chip for its number over SDIO (built, not flashed yet)
+## Run 188 (flashed 24 Dec, KERNEL only, started 00:49:02, result pending): iOS's kernel asks the Wi-Fi chip for its number over SDIO
 
 **Untested until it has booted.** Wi-Fi part 4b. Still no network.
 
