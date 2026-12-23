@@ -129,7 +129,7 @@ Working: Home Screen and several apps, starting from eMMC without a host, two CP
   MP4 work: PP count 2 vs 4, same job/MMU architecture). **iOS puts its screen together with it since Run 162**, at up
   to 384 MHz (Run 163), with about 35 to 50 pictures a second in use (Run 171). Left over: apps and the Home Screen draw
   their own parts with the CPU.
-* Wi-Fi (SDIO Marlin; from TWRP the chip runs its main firmware and has been sent its radio settings; iOS's kernel starts the chip and loads the first program, Run 187, see `WIFI.md`), audio (SPRD codec/ADI), charging control (SM5701),
+* Wi-Fi (SDIO Marlin; from TWRP the chip runs its main firmware and has been sent its radio settings; iOS's kernel starts the chip and talks to it over SDIO with our own driver, Run 188, see `WIFI.md`), audio (SPRD codec/ADI), charging control (SM5701),
   sensors, saving time changes to the clock.
 * Faster app opening (mostly the programs' own work on the CPU), automatic lock.
 * Complete Settings > General > About, together with Wi-Fi in iOS: Wi-Fi address, serial number and model name. All three are read or

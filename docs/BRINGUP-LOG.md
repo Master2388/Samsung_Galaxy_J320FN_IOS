@@ -4480,9 +4480,9 @@ Wi-Fi part 4a: power and the first small program. No network yet.
   not written. The pins were as in TWRP; the serial port's clock was at its 26 MHz source and was put back to it.
 - 0 of 266,497 drawing jobs failed; storage healthy.
 
-## Run 188 (flashed 24 Dec, KERNEL only, started 00:49:02, result pending): iOS's kernel asks the Wi-Fi chip for its number over SDIO
+## Run 188 (booted 24 Dec 00:49:02, KERNEL only): iOS's kernel asks the Wi-Fi chip for its number over SDIO
 
-**Untested until it has booted.** Wi-Fi part 4b. Still no network.
+Wi-Fi part 4b. Still no network.
 
 - **`tools/xnushim_j3/wifi.c`:** after the first program (Run 187) the chip stays on, the kernel starts the chip's own SDIO controller (`0x20400000`,
   400 kHz, one data line), looks for the chip (CMD5, CMD3, CMD7), switches its function 1 on and asks for its number, as TWRP did. Then
@@ -4494,3 +4494,11 @@ Wi-Fi part 4a: power and the first small program. No network yet.
   text in front still names Run 187's words, because the log program did not change. Expected: `000c000c 00233102`.
 - **Only KERNEL changes.** Build options as in Run 187.
 - boot.img sha256 `35a93b4c20d124d3df81146b08dcf3cdf777f69d4e2e835997a442b1f088bc5f`. All host tests pass.
+
+**Result: works. `[J3W] 000c000c 00233102 90ffff00 ecf78800 00000000 00401002 00730433`.**
+
+- **Proven:** our own SDIO driver finds the chip (card address `8800`, one function, as Samsung's kernel does), writes the question to channel 3 and
+  reads the chip number `0x00233102` from channel 12. No controller error; 1.1 s for everything, and the supply switch register reads `ecf7` again afterwards.
+- One log line caught it at work (step 6, five answers); all later ones show the final state.
+- 0 of 145,168 drawing jobs failed; storage healthy.
+- **Not tested yet:** larger transfers, more than one data line, a faster clock, the data-ready line.
