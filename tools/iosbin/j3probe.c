@@ -1386,8 +1386,9 @@ static void clear_old_wallpaper(void)
     wkv("WALLPAPER", "old copies removed", done);
 }
 
-/* The switcher's card of the home screen: iOS replaces the live view by a picture of it, which has no icons here (Run 170).
- * On devices without motion effects it keeps the live view: do the same. */
+/* The switcher's card of the home screen: when the animation ends, iOS on older chips (this one passes for an A5) hides the
+ * live icons and shows a picture of the card, which has no icons here.  Keep the live view, as on newer chips.
+ * Run 171 changed the switcher of iOS 8 (SBAppSwitcherController), which iOS 9 does not use. */
 static signed char (*orig_home_snap)(id, SEL);
 static signed char rep_home_snap(id self, SEL cmd) { (void)self; (void)cmd; return 0; }
 
@@ -1418,7 +1419,7 @@ __attribute__((constructor)) static void probe_init(void)
     start_sampler();
     install_class("SBFDeviceLockController", "_selectDeviceLockModel", (IMP)rep_select_model, (IMP *)&orig_select_model);
     clear_old_wallpaper();
-    install_class("SBAppSwitcherController", "shouldProvideHomeSnapshotIfPossible", (IMP)rep_home_snap, (IMP *)&orig_home_snap);
+    install_class("SBSwitcherMetahostingHomePageContentView", "_usesSnapshots", (IMP)rep_home_snap, (IMP *)&orig_home_snap);
     install_inst("SBFStaticWallpaperView", "_setupWallpaperImage:treated:forceNoTreatment:", (IMP)rep_wp_setup, (IMP *)&orig_wp_setup);
     install_inst("SBFDeviceLockController", "deviceLockModelRequestsDeviceWipe:", (IMP)rep_wipe_req, (IMP *)&orig_wipe_req);
     install_inst("SBFDeviceLockController", "_keybagLockStateChangedTo:", (IMP)rep_keybag_changed, (IMP *)&orig_keybag_changed);

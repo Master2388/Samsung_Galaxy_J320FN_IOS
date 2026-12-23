@@ -4101,7 +4101,7 @@ Result (user report, photos, var173):
 - **Apps open slowly.** Storage gives 9 to 12 MB/s. About half of each read is probably the copy out of the uncached window, one word
   at a time (an estimate). Apps also draw with the CPU; how much that costs is not measured. The stretched icon is probably the same wait.
 
-## Run 171 (built and tested on the Mac, not flashed): full cache flushes, overlapping pictures, faster storage copy
+## Run 171 (booted 23 Dec 19:33, black dashes and stretched icon gone, smoother; home card still without icons)
 
 - `mkxnu_j3.py`: no limit for flushes line by line (`0x800bde1a`), which reach both cache levels. The flushes in `gles_mesa.c` are out again.
 - `flip.h`, `disp.c`: a picture counts as done once it is drawn and handed to the panel; the next one is handed over only when the
@@ -4110,6 +4110,24 @@ Result (user report, photos, var173):
 - `emmc.c`: copies 32 bytes at a time. 1,002 cases compared in an ARM emulator, with the kernel's compiler settings. Clock and commands of the
   storage chip are unchanged.
 - `j3probe.c`: the home card keeps its live view (`shouldProvideHomeSnapshotIfPossible` = NO); launches logged in milliseconds.
+
+Result (user report and var174). Storage healthy, no failed drawing jobs:
+
+- **Black dashes gone** in new app pictures, which proves the cache fault. Stocks still showed them at first: its saved picture was
+  from an early run. The new one has 0 black cache lines (counted; also 0 in Calculator and Weather). Old pictures stay until the app is used.
+- **Going in and out of apps is much smoother, the stretched icon is gone, apps open slightly quicker** (user).
+- **Storage:** 13 to 17 MB/s (9 to 12 before); 246 MB up to the first reading took 14.3 s instead of 19.5 s.
+- **Overlapping pictures gained less than expected.** "Show" fell from about 11 to 3 ms, but "draw" and "iOS" grew by about as much in light use.
+  A picture takes 23 to 29 ms in use (35 to 44 a second); Run 170 had 20 to 36 ms. The two runs were not used the same way.
+  60 in the simulation left out that iOS itself needs about 12 ms per picture (its own work or waiting for its 60 Hz signal: not separated).
+- **App launch:** 0.2 to 0.9 s from the request until the program exists. The time until it shows its first picture is not measured.
+- **Home card:** wrong place. Run 171 changed the switcher of iOS 8 (`SBAppSwitcherController`); iOS 9 uses
+  `SBSwitcherMetahostingHomePageContentView`, whose `_usesSnapshots` is YES on old chips and hides the live icons after the animation.
+- News did not quit within 5 s when closed from the switcher, so iOS ended it. Cause not known.
+
+## Next (not built): home card
+
+- `j3probe.c`: `_usesSnapshots` = NO in the right class. Compiled only.
 
 ## Real date and time (works, Run 159)
 
