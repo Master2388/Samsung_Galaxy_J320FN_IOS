@@ -1,11 +1,11 @@
 /*
- * Mali-400 MP2: power-up, identification, and a first drawing test into private memory.  Nothing
- * reaches the screen.
+ * Mali-400 MP2: power-up, identification, and first drawing tests into private memory.  The CPU copies
+ * the last picture to the screen.
  *
  * Off by default.  J3_GPU_TEST=1 powers and identifies the chip.  J3_GPU_TEST=2 then also lets each
- * pixel processor fill one small picture (gpu_job.h) and checks every pixel.  Touching a graphics block that has no power or clock
- * can stop the whole bus, so every step is checked before the next one, but this has never run on
- * the phone.
+ * pixel processor fill one small picture (gpu_job.h) and checks every pixel (worked in Run 155).
+ * J3_GPU_TEST=3 then also draws one triangle (gpu_tri.h) with the geometry processor.  Touching a graphics
+ * block that has no power or clock can stop the whole bus, so every step is checked before the next one.
  *
  * Power, reset and clock follow the GPL Samsung kernel for this phone (chip_x35l register headers,
  * scx35l-sp9830ied-clocks.dtsi).  Block layout and power-up of the Mali parts follow Linux lima and
@@ -33,7 +33,7 @@ uint32_t j3_gpu_id_check(uint32_t gp, const uint32_t *pp)
 
 #ifndef J3_HOST_TEST
 void j3_gpu_start(void);
-volatile uint32_t j3_gpu_line;       /* the test owns the text line at the bottom of the screen */
+volatile uint32_t j3_gpu_line;       /* the test owns the screen from this row down; 0 = not running */
 #ifndef J3_GPU_TEST
 void j3_gpu_start(void) { }
 #else
@@ -71,6 +71,12 @@ void j3_gpu_start(void) { }
 #define PP_MASK       0x1028u
 #define PP_LIMIT      0x1088u
 #define PP_ERRORS     0x0f18u       /* hang, bus error, bad tile list and similar */
+#define M_GPMMU       0x3000u
+#define GP_CMD        0x20u
+#define GP_RAW        0x24u
+#define GP_CLEAR      0x28u
+#define GP_MASK       0x2cu
+#define GP_ERRORS     0x706e44u     /* out of memory, hang, bus error, bad command and similar */
 
 #define gpu_io_map ((uintptr_t (*)(uintptr_t, uint32_t))0x800c0bf5)
 #define gpu_tc_alloc ((void *(*)(void (*)(void *, void *), void *))0x800456e9)
@@ -178,6 +184,9 @@ static uint32_t gpu_contact(volatile struct gpu_share *g)
 
 #if J3_GPU_TEST >= 2
 #include "gpu_job.h"
+#if J3_GPU_TEST >= 3
+#include "gpu_tri.h"
+#endif
 
 /* Results: 0x20 L2, 0x30 page tables, 0x40 reset, 0x50 no finish, 0x60 the chip reported an error,
  * 0x70 wrong pixel, 0x80 wrote outside its picture; + the pixel processor. */
@@ -191,6 +200,9 @@ static uint32_t gpu_draw(volatile struct gpu_share *g)
         return 1;
     gpu_mark(g, 6);
     gj_build(mem);
+#if J3_GPU_TEST >= 3
+    gt_build(mem);
+#endif
     for (i = 0; i < MALI_PP_COUNT; i++)
         gj_paint(mem, i);
     wr(gpu + M_L2_COMMAND, 1u);
@@ -252,6 +264,102 @@ static uint32_t gpu_draw(volatile struct gpu_share *g)
     gpu_mark(g, 11);
     return 0;
 }
+
+#if J3_GPU_TEST >= 3
+/* Results: 0x90 geometry reset, 0x91 its page tables, 0x92 no finish, 0x93 it reported an error (raw = its
+ * status), 0x94 L2; 0xa0 pixel processor no finish, 0xb0 error, + its number; 0xc1 wrong pixel (raw = place,
+ * pixel = value), 0xc2 wrote outside. */
+static uint32_t gpu_triangle(volatile struct gpu_share *g)
+{
+    volatile uint32_t *mem = (volatile uint32_t *)GJ_BASE;
+    volatile uint32_t *fb = (volatile uint32_t *)0x9eb74000u;   /* the screen */
+    uintptr_t gpu = gpu_io_map(GPU_PA, 0x10000u), mmu = gpu + M_GPMMU;
+    uint32_t f[GJ_FRAME], wb[GJ_WB], r[6], i, j, t0, raw, at = 0, bad;
+    if (!gpu)
+        return 1;
+    g->raw = g->pixel = 0;
+    gj_paint(mem, 0);
+    wr(gpu + M_L2_COMMAND, 1u);
+    if (gpu_wait(gpu + M_L2_STATUS, 1u, 0, 328u))
+        return 0x94u;
+    wr(gpu + GP_MASK, 0);                               /* polled, no interrupts */
+    wr(gpu + GP_CLEAR, 1u << 19);
+    wr(gpu + GP_CMD, 1u << 10);                         /* reset */
+    if (gpu_wait(gpu + GP_RAW, 1u << 19, 1u << 19, 328u))
+        return 0x90u;
+    wr(gpu + GP_CLEAR, 0x7fffffu);
+    wr(mmu + 8u, 6u);
+    if (gpu_wait(mmu, ~0u, 0, 328u))
+        return 0x91u;
+    wr(mmu + 0x1cu, 0);
+    wr(mmu, GJ_BASE + GJ_DTE);
+    wr(mmu + 8u, 4u);
+    wr(mmu + 8u, 0);
+    if (gpu_wait(mmu + 4u, 1u, 1u, 328u))
+        return 0x91u;
+    gpu_mark(g, 12);                                    /* corners, then which tiles they touch */
+    gt_gp(r);
+    for (i = 0; i < 6u; i++)
+        wr(gpu + 4u * i, r[i]);
+    wr(gpu + GP_CMD, 1u << 4);
+    wr(gpu + GP_CMD, 3u);
+    t0 = ~rd(gpt0 + 0x30u);
+    do
+        raw = rd(gpu + GP_RAW);
+    while (!(raw & GP_ERRORS) && (raw & 3u) != 3u && ~rd(gpt0 + 0x30u) - t0 < 3277u);
+    g->raw = raw;
+    if (raw & GP_ERRORS)
+        return 0x93u;
+    if ((raw & 3u) != 3u)
+        return 0x92u;
+    wr(gpu + GP_CLEAR, 0x7fffffu);
+    gpu_mark(g, 13);                                    /* both pixel processors, half the tiles each */
+    wr(gpu + M_L2_COMMAND, 1u);
+    if (gpu_wait(gpu + M_L2_STATUS, 1u, 0, 328u))
+        return 0x94u;
+    gj_frame(f, wb, 0, GT_BACK);
+    for (i = 0; i < MALI_PP_COUNT; i++) {
+        uintptr_t pp = gpu + M_PP(i);
+        f[0] = GJ_BASE + GT_STREAM(i);
+        for (j = 0; j < GJ_FRAME; j++)
+            wr(pp + 4u * j, f[j]);
+        for (j = 0; j < GJ_WB; j++)
+            wr(pp + 0x100u + 4u * j, wb[j]);
+        wr(pp + 0x200u, 0);
+        wr(pp + 0x300u, 0);
+        wr(pp + PP_CLEAR, 0x1fffu);
+        wr(pp + PP_CTRL, 1u << 6);
+    }
+    for (i = 0; i < MALI_PP_COUNT; i++) {
+        uintptr_t pp = gpu + M_PP(i);
+        t0 = ~rd(gpt0 + 0x30u);
+        do
+            raw = rd(pp + PP_RAW);
+        while (!(raw & (PP_ERRORS | 1u)) && ~rd(gpt0 + 0x30u) - t0 < 3277u);
+        g->raw = raw;
+        if (raw & PP_ERRORS)
+            return 0xb0u + i;
+        if (!(raw & 1u))
+            return 0xa0u + i;
+        wr(pp + PP_CLEAR, 0x1fffu);
+    }
+    __asm__ volatile("dsb" ::: "memory");
+    gpu_mark(g, 14);
+    /* Show it, right or wrong: middle of the screen, just above the text line, top row last. */
+    j3_gpu_line = 1112u;
+    gpu_pause(3277u);                                   /* a frame being copied finishes first */
+    for (i = 0; i < GJ_H; i++)
+        for (j = 0; j < GJ_W; j++)
+            fb[(1114u + i) * 720u + 296u + j] = mem[GJ_OUT(0) / 4u + (GJ_H - 1u - i) * GJ_W + j];
+    bad = gt_check(mem, &at);
+    g->pixel = mem[GJ_OUT(0) / 4u + (bad == 1u ? (at >> 16) * GJ_W + (at & 0xffffu) : 47u * GJ_W + 64u)];
+    if (bad) {
+        g->raw = at;
+        return 0xc0u + bad;
+    }
+    return 0;
+}
+#endif
 #endif
 
 static void gpu_after(uint32_t seconds)
@@ -273,13 +381,17 @@ static void gpu_step(void *p0, void *p1)
     }
     if (!cp)
         return;
-    j3_gpu_line = 1;
+    j3_gpu_line = 1248u;
     gpu_pause(3277u);                               /* a frame being copied finishes first */
     g->magic = GPU_MAGIC;
     g->err = gpu_contact(g);
 #if J3_GPU_TEST >= 2
     if (!g->err)
         g->err = gpu_draw(g);
+#endif
+#if J3_GPU_TEST >= 3
+    if (!g->err)
+        g->err = gpu_triangle(g);
 #endif
     *p++ = 'G'; *p++ = 'P'; *p++ = 'U'; *p++ = ' ';
     p = put_hex(p, g->step, 2);

@@ -3729,6 +3729,19 @@ Result (user, photo of the GPU line, var158):
 - **Changed for Run 156 (untested):** the hold is volume up + home; j3touchd only writes the files out, and the
   kernel restarts the phone 10 s after the hold began.
 
+## Run 156 (built, UNTESTED): first triangle, new restart to TWRP
+
+- KERNEL and SYSTEM. `J3_GPU_TEST=3 J3_BATTERY=1 J3_CPUS=2 J3_MEM=big`. boot.img sha256 `90c912a6...7adc`, rootfs
+  sha256 `ba56980b...d3d5`. j3touchd `d063ea8c0900c7fbdb923e42c758563f3d0a6f5c`, probe unchanged.
+- **Triangle (`tools/xnushim_j3/gpu_tri.h`):** after the colour fill, the geometry processor runs a vertex shader
+  and sorts one triangle into tiles; both pixel processors then draw half the tiles each, blending red, green
+  and blue corners. The CPU checks each pixel (up to 4 of 255 off; pixels on the edges are skipped) and copies
+  the picture to the screen above the result line for a minute. Passed = step `0x0e`, error 0.
+- Shaders and commands come from m0xnu's recorded triangle (`gpu/mali400/tri.dump`).
+- Proven on the Mac only: compared with that recording, only addresses and picture size differ; the chip's page
+  tables let it write only to its own pictures and lists.
+- **Restart to TWRP:** volume up + home for 10 s.
+
 ## Battery gauge and charger, reading only (both work, Run 154)
 
 - `tools/xnushim_j3/battery.c`, built with `J3_BATTERY=1`: reads the SC2723 gauge (PMIC + `0x500`) and the SM5701

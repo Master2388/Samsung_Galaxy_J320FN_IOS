@@ -21,7 +21,7 @@ ed671ffbc3a2280892f64a503157246d2ef33a96
 a884c943e9723e97fea7f09e6977aca6c814143a
 # /usr/lib/libj3probe.dylib (Run141: log the touch contact test and CPU speed)
 923c5e44a6a03c4a324f348a5629235b1f671daf
-# /usr/libexec/j3touchd (Run155: volume down + home restarts to TWRP)
-54d6a36d346d3bc07704155076cc9bad0e42972b
+# /usr/libexec/j3touchd (Run156: volume up + home restarts to TWRP)
+d063ea8c0900c7fbdb923e42c758563f3d0a6f5c
 # libj3probe.dylib (Run155: battery level in the log)
 c8f541cc842167f6b0577161440c51c172424b91

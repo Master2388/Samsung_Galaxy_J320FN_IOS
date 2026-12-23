@@ -129,8 +129,8 @@ static uint32_t blit_surface(void *surf)
     uint32_t seg_off = 0, seg_pa = 0, seg_end = 0;
     uint32_t rows_done = 0;
 
-    /* While the graphics test shows its progress, leave the text line at the bottom alone. */
-    uint32_t rows = j3_gpu_line ? 1248u : DISP_H;
+    /* While the graphics test shows its progress, leave the bottom of the screen alone. */
+    uint32_t rows = j3_gpu_line ? j3_gpu_line : DISP_H;
     for (uint32_t y = 0; y < rows; y++) {
         uint32_t row_off = y * src_stride;
         uint32_t row_dst = y * DISP_STRIDE;
