@@ -473,6 +473,14 @@ void mali_wait_idle(void)
     pthread_mutex_unlock(&bo_mtx);
 }
 
+/* Until the chip has finished the jobs of every program, not only ours. */
+void mali_wait_all(void)
+{
+    uint32_t z = 0;
+    if (mali_iokit_conn)
+        IOConnectCallScalarMethod(mali_iokit_conn, MALI_CMD_WAIT_IDLE, NULL, 0, NULL, &z);
+}
+
 int drmIoctl(int fd, unsigned long request, void *arg)
 {
     (void)fd;

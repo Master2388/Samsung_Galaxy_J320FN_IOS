@@ -1,6 +1,6 @@
 # Wi-Fi: what we know and the plan
 
-Started 23 December 2026. **The chip runs its first small program and reports its number** (from TWRP, see below). Nothing has run in iOS yet.
+Started 23 December 2026. **The chip runs its main firmware and signals that it is ready** (from TWRP, see below). It has no radio settings yet, and iOS has no driver for it. Nothing has run in iOS yet.
 
 ## Hardware
 
@@ -22,8 +22,8 @@ Started 23 December 2026. **The chip runs its first small program and reports it
 4. Send the radio calibration: `connectivity_configure.ini` and this phone's own calibration.
 5. Then the chip takes commands: scan, connect, send, receive.
 
-On this phone, too, the calibration is in `prodnv` (`connectivity_calibration.back.ini`) and the address in `efs` (`wifi/.mac.info`); seen by name
-only, not read yet.
+On this phone, too, the calibration is in `prodnv` (`connectivity_calibration.back.ini`) and the address in `efs` (`wifi/.mac.info`); the
+calibration is copied to the Mac (never in this repository), the address is not read yet.
 
 **Never commit:** the firmware files (Samsung's), the calibration and the Wi-Fi address (belong to this one phone).
 
@@ -51,6 +51,20 @@ greeting; the next step (loading `sc2331_fdl.bin`) will show it. This phone's ke
 
 Proven: the tablet's first program runs on this phone's chip, and SDIO works in Samsung's kernel (`high speed SDIO card at address 8800`).
 Not tested: `sc2331_fw.bin`, this phone's calibration, and our own SDIO driver. The `55` bytes come before the greeting; their meaning is not known.
+
+## Step 3a: main firmware (24 December 2026, from TWRP)
+
+`tools/wifi/wcnload.c` with `sc2331_fw.bin` (661,552 bytes, filled up with zeros to `0xc0000`) of the SM-T280.
+
+| Moment | Answer |
+|---|---|
+| start (address `0x100000`), 6 data parts, end, run | each acknowledged (`0080`) |
+| 60 ms after the last answer | the chip raises and lowers its wake line (GPIO 97): Samsung's kernel takes this as "ready" |
+| the next 5 s | no message from the chip, no error in the kernel's log |
+
+Proven: the tablet's main firmware starts on this phone's chip.
+Not tested: the radio settings, and whether the firmware works with this phone's antenna parts. Samsung's `start_calibration` waits for "ready"
+without a limit, so it must only be sent after that signal.
 
 ## iOS side
 

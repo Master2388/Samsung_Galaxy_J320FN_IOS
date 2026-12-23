@@ -22,6 +22,7 @@
 extern uint32_t mali_iokit_conn;
 extern void mali_wait_idle(void);
 extern void mali_wait_seq(uint32_t target_seq);
+extern void mali_wait_all(void);
 extern uint32_t mali_get_last_enq_seq(void);
 extern void mali_zero_wc(void *dst, size_t n);
 extern __thread int lima_force_linear;
@@ -1081,6 +1082,9 @@ static struct pipe_resource *ensure_zc_blit_res(struct pipe_screen *scr, uint32_
 static uint32_t g_bb_bindfbs, g_bb_clears;
 static uint32_t g_sc_log = 0, g_fl_log = 0, g_fl_checks = 0;
 
+static int layer_picture_locked(void *owner, uint32_t rb_id);
+static uint32_t g_kept_back;            /* times that an unfinished picture stayed out of a surface already handed over */
+
 static int flush_current_fbo_iosurf(char tag)
 {
     struct mali_gles_ctx *c = tls_cur_ctx;
@@ -1098,6 +1102,11 @@ static int flush_current_fbo_iosurf(char tag)
         struct iosurf_binding *b = &g_iosurfs[i];
         if (!b->used || b->owner != owner || !b->dirty || !b->surf || !b->w || !b->h)
             continue;
+        /* A layer's surface may still be on the screen: only presenting, which has fetched a free one, fills it (Run 185). */
+        if (tag != 'P' && b->is_rb && layer_picture_locked(owner, b->obj_id)) {
+            g_kept_back++;
+            continue;
+        }
         uint32_t rx = b->dirty_x0, ry = b->dirty_y0;
         uint32_t rw = (b->dirty_x1 > rx) ? (b->dirty_x1 - rx) : 0;
         uint32_t rh = (b->dirty_y1 > ry) ? (b->dirty_y1 - ry) : 0;
@@ -1695,14 +1704,22 @@ static uint8_t surface_to_gl(void *surf, uint32_t target, uint32_t ifmt, uint32_
 /* Surfaces that backboardd has drawn into.  The chip may only read shared pictures, so these are never shared
  * (Run 182: the screen's own pictures were, every job was refused and the screen stayed black).  Under gles_mtx. */
 #define TARGETS 64u
-static void *g_targets[TARGETS];
+static struct { void *surf; uint32_t id; } g_targets[TARGETS];      /* the address alone comes back for other surfaces */
 static uint32_t g_target_next;
 static __thread int tls_no_share;
+
+static uint32_t surf_id(const void *surf)
+{
+    static uint32_t (*get)(const void *);
+    if (!get)
+        get = (uint32_t (*)(const void *))dlsym(RTLD_DEFAULT, "IOSurfaceGetID");
+    return get ? get(surf) : 0u;
+}
 
 static int is_target_locked(const void *surf)
 {
     for (uint32_t i = 0; i < TARGETS; i++)
-        if (g_targets[i] == surf)
+        if (g_targets[i].surf == surf && g_targets[i].id == surf_id(surf))
             return 1;
     return 0;
 }
@@ -1715,8 +1732,11 @@ static void own_target(struct mali_gles_ctx *c, GLuint tex)
     pthread_mutex_lock(&gles_mtx);
     struct iosurf_binding *b = find_iosurf_locked(ctx_owner(c), 0, tex);
     if (b && b->surf) {
-        if (!is_target_locked(b->surf))
-            g_targets[g_target_next++ % TARGETS] = b->surf;
+        if (!is_target_locked(b->surf)) {
+            uint32_t t = g_target_next++ % TARGETS;
+            g_targets[t].surf = b->surf;
+            g_targets[t].id = surf_id(b->surf);
+        }
         struct lima_resource *lres = b->pt ? lima_resource(b->pt) : NULL;
         if (lres && lres->bo && lres->bo->handle & 0x80000000u) {
             old = *b;
@@ -2499,6 +2519,16 @@ static uint8_t surface_to_gl(void *surf, uint32_t target, uint32_t ifmt, uint32_
                             g_zc_refused++;
                     }
                 }
+                /* Copied by the CPU: an app hands its picture over while the chip may still draw it (Run 185). */
+                if (is_backboardd_proc() && !zc_tex_va && !tls_no_share && (uint64_t)w * (uint64_t)h >= 65536ull) {
+                    static uint32_t big;
+                    uint32_t w0 = mach_ticks();
+                    mali_wait_all();
+                    if (big++ < 60u)
+                        kperf_log("[GL] big copy#%u %ux%u surf=%p id=%u target=%d inv=%u planes=%u fmt=0x%x bpr=%u waited %u us\n",
+                                  big, w, h, surf, surf_id(surf), no_share, invert, (unsigned)nplanes, m_fmt, (unsigned)bpr,
+                                  (mach_ticks() - w0) * 1000u / 33u);
+                }
                 if (texObj && tls_cur_ctx->st->pipe && m_type == GL_UNSIGNED_BYTE &&
                     (m_fmt == 0x80e1u || m_fmt == GL_RGBA || m_fmt == GL_ALPHA ||
                      m_fmt == GL_LUMINANCE || m_fmt == 0x1903u)) {
@@ -2674,6 +2704,14 @@ struct nw_bind {
 };
 static struct nw_bind g_nw_binds[MAX_NW_BINDS];
 
+static int layer_picture_locked(void *owner, uint32_t rb_id)
+{
+    for (int i = 0; i < MAX_NW_BINDS; i++)
+        if (g_nw_binds[i].used && g_nw_binds[i].win && g_nw_binds[i].rb_id == rb_id && ctx_owner(g_nw_binds[i].ctx) == owner)
+            return 1;
+    return 0;
+}
+
 static void cleanup_nw_binds_locked(struct mali_gles_ctx *c)
 {
     for (int i = 0; i < MAX_NW_BINDS; i++) {
@@ -2837,7 +2875,7 @@ static uint8_t swiz_presentRenderbuffer(void *self, void *cmd, uint32_t target)
                     t0 = at0;
                 a += at1 - at0; b += at2 - at1; d += t - at2; z += has_zc != 0;
                 if (++n == 60u) {
-                    kperf_log("[APP] 60 pictures in %u ms: draw+copy %u, wait %u, hand over %u, direct %u\n", t - t0, a, b, d, z);
+                    kperf_log("[APP] 60 pictures in %u ms: draw+copy %u, wait %u, hand over %u, direct %u, kept back %u\n", t - t0, a, b, d, z, g_kept_back);
                     n = a = b = d = z = 0;
                 }
             }

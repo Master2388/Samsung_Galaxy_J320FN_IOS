@@ -4410,3 +4410,18 @@ Why: in Run 183 the cube needed about 58 ms per picture for drawing and copying.
   handed over last, which is still on the screen, and only then into the new one (`zc#3` and `zc#4`). It costs a second full-screen pass, and the
   screen can show parts of two pictures. The cube's log does not show this in its first pictures.
 - **Still a guess:** the cause of the stripes. The user believes that they were as wide as the screen, but is not sure. Nothing in the logs marks the moment.
+- **Wi-Fi, from TWRP on 24 December:** the chip's main firmware starts and signals "ready" (`docs/WIFI.md`).
+
+## Run 185: no drawing into a picture that was handed over, copies wait for the chip (built, not flashed yet)
+
+**Untested until it has booted.** For the stripes when the cube is closed, and for the bug in Maps' log. Only the graphics library changed.
+
+- **A clue in Run 184's log:** in one stretch of about 5 s backboardd copied about 90 pictures with the CPU, in all 2 s, instead of letting the chip read
+  them in place. The app hands its picture over while the chip may still draw it, and such a copy did not wait. That this is the stripes is a guess.
+- **Copies wait:** before backboardd copies a large picture, it waits until the chip has finished every program's jobs.
+- **Fewer copies (guess):** pictures that the screen's program draws into are never shared; they were remembered by address only, and an address
+  can come back for an app's picture. Now the surface's number must match, too.
+- **Layers:** an app's flush or finish before presenting no longer writes into the surface that it handed over last.
+- **New in the logs:** `[GL] big copy#N` with the reason and the waiting time (first 60), and `kept back N` in the app's line.
+- **To watch for:** the cube's stripes and speed; Maps; the app switcher.
+- boot.img sha256 `ffae41e81a62d81118fdca208af3913b643172f501d42e11c0826b41bb42c02e`, library hash `5b1ce40d23bde82cc3809a8093d43b338cf084f9`. All host tests pass.

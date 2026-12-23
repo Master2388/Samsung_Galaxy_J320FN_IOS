@@ -27,7 +27,7 @@ a884c943e9723e97fea7f09e6977aca6c814143a
 c0bcd394b0967804556a5eaf4d3b3662893c4355
 # /usr/libexec/j3gltest (Run161: OpenGL ES test, speed breakdown)
 f3aef2965aa300c433c398fd7a3763d484268f5b
-# Mali400GLDriverEX.bundle (Run184: apps' finished pictures drawn in place by the chip)
-a2c49a808ff3db347249b51897a228221e5a27e9
+# Mali400GLDriverEX.bundle (Run185: a picture that was handed over is not drawn into; copies wait for the chip)
+5b1ce40d23bde82cc3809a8093d43b338cf084f9
 # /Applications/Tips.app/Tips (Run181: the turning cube, tools/cube)
 09345eccadefda8657fe925557945906bfe57f0e

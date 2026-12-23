@@ -1,5 +1,6 @@
 /* Wi-Fi chip (SC2331), step 2, from TWRP: load the first small program (/tmp/fdl.bin, not in this repo) over the serial
  * line, then ask for the chip number over SDIO (/dev/download of TWRP's kernel).  Always powers off again.
+ * Step 3a: with /tmp/fw.bin present, the main firmware follows over SDIO.  Its radio settings are not sent.
  * Built like wcnhello.c.  Frames: 7e, command, length, data, CRC-16/0x1021, 7e; numbers high byte first. */
 #define ON  0x7a01u
 #define OFF 0x7a02u
@@ -94,6 +95,58 @@ static void ask(const char *name, unsigned cmd, const u8 *d, int n, int quiet)
     if (k != 6 || in[0] || in[1] != 0x80 || crc(in, 6)) finish("not acknowledged", 4);
 }
 
+/* SDIO packet, numbers low byte first: length, command, checksum of the data, checksum of these three, data */
+static u8 pkt[8 + 0x20000];
+static unsigned fold(const u8 *b, int n)
+{
+    unsigned t = 0;
+    int i;
+    for (i = 0; i < n; i += 2) t += b[i] | (unsigned)b[i + 1] << 8;
+    while (t >> 16) t = (t & 0xffffu) + (t >> 16);
+    return ~t & 0xffffu;
+}
+static void le(u8 *p, unsigned v) { p[0] = (u8)v; p[1] = (u8)(v >> 8); }
+
+/* the data is in pkt + 8 already */
+static void sdio(int f, const char *name, unsigned cmd, int n)
+{
+    int k = 0, i;
+    if (!n) { for (i = 0; i < 4; i++) pkt[8 + i] = 0; n = 4; }
+    le(pkt, (unsigned)n);
+    le(pkt + 2, cmd == 2 ? 2u | (unsigned)n >> 16 << 8 : cmd);
+    le(pkt + 4, cmd == 2 ? 0 : fold(pkt + 8, n));
+    le(pkt + 6, fold(pkt, 6));
+    i = (int)WRITE(f, pkt, n + 8);
+    if (i != n + 8) { say(name); CLOSE(f); finish(": write failed", 7); }
+    for (i = 0; k <= 0 && i < 2000; i++) { k = (int)READ(f, in, sizeof(in)); if (k <= 0) ms(1); }
+    say(name); say(": "); if (k > 0) dump(in, k > 16 ? 16 : k); else say("no answer"); say("\n");
+    if (k != 6 || in[0] || in[1] != 0x80) { CLOSE(f); finish("not acknowledged", 8); }
+}
+
+static void firmware(int f, int fw)
+{
+    static const u8 at[8] = { 0, 0x10, 0, 0, 0, 0x0c, 0, 0 };     /* address 0x100000, length 0xc0000 */
+    int part, i, n, k, total = 0;
+    for (i = 0; i < 8; i++) pkt[8 + i] = at[i];
+    sdio(f, "fw start", 1, 8);
+    for (part = 0; part < 6; part++) {
+        for (n = 0; n < 0x20000 && (k = (int)READ(fw, pkt + 8 + n, 0x20000 - n)) > 0; n += k) ;
+        total += n;
+        for (; n < 0x20000; n++) pkt[8 + n] = 0;
+        sdio(f, "fw data", 2, 0x20000);
+    }
+    if (total != 661552) { CLOSE(f); finish("fw.bin: wrong length", 9); }
+    sdio(f, "fw end", 3, 0);
+    for (i = 0; i < 4; i++) pkt[8 + i] = at[i];
+    sdio(f, "fw run", 4, 4);
+    say("running, 5 s\n");
+    for (i = 0; i < 500; i++) {
+        k = (int)READ(f, in, sizeof(in));
+        if (k > 0) { say("chip says: "); dump(in, k > 64 ? 64 : k); say("\n"); }
+        ms(10);
+    }
+}
+
 void _start(void)
 {
     static const u8 hello[3] = { 0x7e, 0x7e, 0x7e }, start[8] = { 0x80, 0, 0, 0, 0, 0, 0x20, 0 };
@@ -126,6 +179,10 @@ void _start(void)
     WRITE(f, chip, 12);
     for (n = 0, i = 0; n <= 0 && i < 2000; i++) { n = (int)READ(f, in, sizeof(in)); if (n <= 0) ms(1); }
     say("chip number: "); if (n > 0) dump(in, n > 16 ? 16 : n); else say("no answer");
+    say("\n");
+    i = (int)OPEN("/tmp/fw.bin", 0);
+    if (n >= 4 && !in[0] && in[1] == 0x23 && in[2] == 0x31 && i >= 0)
+        firmware(f, i);
     CLOSE(f);
     finish("", n > 0 ? 0 : 6);
 }
