@@ -401,6 +401,26 @@ static void rep_transition_boot(id self, SEL cmd, unsigned char *arg)
 {
     wkv("TRANSITION_BOOT enter", "arg", arg ? (unsigned long)*arg : 0x100UL);
     wtime("TRANSITION_BOOT enter");
+#if J3_SKIP_SETUP
+    {
+        /* Setup restarted SpringBoard for a language change in Run 148 and saved
+         * SBLanguageRestartForSetup.  Only a finished Setup clears it, and while it is set this
+         * method shows the home screen without locking (Runs 149-153). */
+        id d = m0(m0((id)objc_getClass("SBDefaults"), "localDefaults"), "bootDefaults");
+        id key = ((id (*)(id, SEL, const char *))objc_msgSend)((id)objc_getClass("NSString"),
+                     S("stringWithUTF8String:"), "SBLanguageRestartForSetup");
+        id ud = m0((id)objc_getClass("NSUserDefaults"), "standardUserDefaults");
+        BOOL can = responds(d, "isRestartForLanguageSetup"), left = can && mb0(d, "isRestartForLanguageSetup");
+        wkv("LOCK leftover language restart", "set", can ? (left ? 1UL : 0UL) : 0xffUL);
+        if (left && responds(d, "setRestartForLanguageSetup:"))
+            ((void (*)(id, SEL, BOOL))objc_msgSend)(d, S("setRestartForLanguageSetup:"), 0);
+        if (left && mb0(d, "isRestartForLanguageSetup") && ud && key) {
+            wmsg("LOCK removing the saved value");
+            ((void (*)(id, SEL, id))objc_msgSend)(ud, S("removeObjectForKey:"), key);
+        }
+        if (left) wkv("LOCK leftover language restart", "now", mb0(d, "isRestartForLanguageSetup") ? 1UL : 0UL);
+    }
+#endif
     in_boot_transition = 1;
     orig_transition_boot(self, cmd, arg);
     in_boot_transition = 0;
@@ -794,7 +814,7 @@ static void rep_bb_load(id self, SEL cmd, BOOL migrate)
 /* Home button.  SpringBoard receives every press (Runs 150 and 152) but never acts on it, for a reason
  * not found yet.  So after a release, wait HOME_WAIT_NS for a second press, then run iOS's own action for
  * one or two presses, unless iOS has answered by itself. */
-#define HOME_WAIT_NS 400000000LL
+#define HOME_WAIT_NS 500000000LL
 static volatile unsigned long home_downs, home_ups, home_actions;
 static volatile int home_force;
 static unsigned long home_taps, home_actions_before;

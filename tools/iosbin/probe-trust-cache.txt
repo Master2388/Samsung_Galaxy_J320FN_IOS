@@ -21,7 +21,7 @@ ed671ffbc3a2280892f64a503157246d2ef33a96
 a884c943e9723e97fea7f09e6977aca6c814143a
 # /usr/lib/libj3probe.dylib (Run141: log the touch contact test and CPU speed)
 923c5e44a6a03c4a324f348a5629235b1f671daf
-# /usr/libexec/j3touchd (Run144: passes touches and buttons to backboardd)
-f5a7aa140d2e6235833737c19f70606e5fc990f2
-# libj3probe.dylib (Run153: home button from iOS's own events)
-b8ab04bfb9cfadf303a9a965e71e1a3a20b546ef
+# /usr/libexec/j3touchd (Run154: replays every button change)
+58f7573dded98dd72789298363f913cf491c32b2
+# libj3probe.dylib (Run154: lock screen at startup, 0.5 s double press)
+62b55654df78b1213f55b1b20ff6ddf1f7149dc8

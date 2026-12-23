@@ -3643,7 +3643,7 @@ interrupt controller, which reports two. So iOS programs should not pick their o
   Cause not known. Not safe for the storage, so not to be repeated on purpose.
 - Open: no lock screen appears at startup.
 
-## Run 153 (built, UNTESTED): home button from iOS's own events, battery readings
+## Run 153: every home press works; charger readable, gauge switched off
 
 - KERNEL and SYSTEM. `J3_BATTERY=1 J3_CPUS=2 J3_MEM=big`. boot.img sha256 `25220522...924f`, rootfs sha256
   `f0a6f588...ab88`, 36 SYSTEM blocks changed, probe CDHash `b8ab04bfb9cfadf303a9a965e71e1a3a20b546ef`; all 17
@@ -3654,15 +3654,41 @@ interrupt controller, which reports two. So iOS programs should not pick their o
 - To check: every press gets a `HOME action` or `HOME double press`; `[J3B]` err 0 with a sensible voltage and
   level; what the charger settings are while iOS runs.
 
-## Battery gauge and charger, reading only (UNTESTED, first switched on in Run 153)
+- **Result (var156):** single home presses work (tester); all 14 recorded presses got an action. iOS never thought
+  the screen was dim, so that is not why it ignores presses. Settings, Clock, Maps and Safari launched.
+- **App switcher did not open:** all 14 presses came through as single ones, at least 2 s apart, although the
+  tester pressed twice quickly. Cause found in the code: the kernel and the helper passed on only whether the
+  button is held now, so a release and press between two looks left no trace.
+- **Charger works:** registers read without errors. Settings while iOS runs equal those in TWRP (4337.5 mV, 975 mA).
+  Status changed several times (`0x904`, `0x008`, `0x824`, `0x804`) while the tester unplugged and plugged USB; not
+  decoded yet.
+- **Gauge gave nothing (err 2):** it is switched off after a restart; Samsung's driver switches it on.
+- **Why there is no lock screen:** `SBLanguageRestartForSetup` is still true in the saved SpringBoard settings
+  (checked in var156). Setup set it for the language change in Run 148, and only a finished Setup clears it. While
+  it is set, `_transitionToBootDestination:` does not lock. The logs agree: no lock request in Runs 150 and 152.
+
+## Run 154 (built, UNTESTED): lock screen, double press, gauge on
+
+- KERNEL and SYSTEM, options as Run 153. boot.img sha256 `657ded68...1a5f`, rootfs sha256 `c79879dd...170d`, 98 SYSTEM
+  blocks changed. Probe CDHash `62b55654df78b1213f55b1b20ff6ddf1f7149dc8`, j3touchd
+  `58f7573dded98dd72789298363f913cf491c32b2`; all 17 hashes once.
+- Lock screen: the probe clears the leftover setting before iOS reads it and logs the result (`LOCK leftover`).
+  Risk: in Run 134 the lock screen kept the main thread busy for minutes. The port is much faster now, but
+  this has not been tried since.
+- Buttons: the kernel keeps the last eight states, looks every 20 ms, and the helper replays all of them.
+  Double press window 0.5 s.
+- Gauge: sets PMIC `0x800` bit 8 and `0x808` bits 6-7, as Samsung's `sprdfgu_hw_init`. Nothing is written to the
+  charger.
+
+## Battery gauge and charger, reading only (charger works, gauge UNTESTED)
 
 - `tools/xnushim_j3/battery.c`, built with `J3_BATTERY=1`: reads the SC2723 gauge (PMIC + `0x500`) and the SM5701
-  charger (I2C2 `0x70700000`, address `0x49`) every 5 s. Writes no register in either chip. Results: commpage
+  charger (I2C2 `0x70700000`, address `0x49`) every 5 s. Only switches the gauge on (Run 154). Results: commpage
   + `0xd00`, logged as `[J3B]` by the probe. It stays off if that space is not empty.
 - Calibration (one point, 2926 at 4.2 V) comes from the boot log of TWRP's Samsung kernel. Our sums give the
   same 697 steps per volt and 2774 per ampere as that kernel.
 - Charger settings in TWRP at start-up: battery voltage limit `0x1a` = 4337.5 mV, charge current `0x23` = 975 mA,
-  input limit 500 mA, automatic stop on. What they are while iOS runs is not known.
+  input limit 500 mA, automatic stop on.
 - Needed before iOS may control charging: battery temperature, and Samsung's hot and cold limits.
 
 ## Changes for the second core after Run 145 (UNTESTED)

@@ -1,12 +1,13 @@
 /*
  * Battery gauge (SC2723 power chip) and charger (SM5701, I2C2 address 0x49): reading only.
  *
- * Writes no register in either chip, so charging stays exactly as the bootloader set it.  Not done
- * yet, and needed before anything here may control charging: battery temperature.
+ * Only switches the gauge and its clock on, which are off after a restart (Run 153).  Writes nothing to
+ * the charger, so charging stays exactly as the bootloader set it.  Not done yet, and needed before
+ * anything here may control charging: battery temperature.
  *
  * Register use and battery data follow the GPL Samsung kernel for this phone:
  * drivers/battery/sprd_2713_fgu.c, sm5701_charger.c and sprd-scx35l_batterydata_j3xlte_r00.dtsi.
- * Off by default: build with J3_BATTERY=1.  Never run on the phone yet.
+ * Off by default: build with J3_BATTERY=1.
  */
 #include <stdint.h>
 
@@ -72,6 +73,7 @@ void j3_battery_start(void) { }
 #define FGU_USER0       (FGU + 0xa8u)
 #define FGU_USER1       (FGU + 0xc8u)
 #define PMIC_MOD_EN     0x800u          /* bit 8: gauge */
+#define PMIC_RTC_EN     0x808u          /* bits 6 and 7: gauge clocks */
 
 #define I2C2_PA      0x70700000u
 #define AP_APB_PA    0x71300000u
@@ -97,6 +99,7 @@ void j3_battery_start(void) { }
 #define CMD_BUSY     (1u << 7)
 
 extern int j3_pmic_read(uint32_t off, uint32_t *out);
+extern int j3_pmic_write(uint32_t off, uint32_t v);
 extern uintptr_t gpt0;
 
 #define bat_io_map  ((uintptr_t (*)(uintptr_t, uint32_t))0x800c0bf5)
@@ -175,6 +178,16 @@ static int chg_read(uint32_t reg, uint32_t n, uint32_t *out)
     return 0;
 }
 
+/* As Samsung's sprdfgu_hw_init: set only the bits that are missing. */
+static void gauge_on(void)
+{
+    uint32_t v;
+    if (!j3_pmic_read(PMIC_MOD_EN, &v) && !(v & 1u << 8))
+        j3_pmic_write(PMIC_MOD_EN, v | 1u << 8);
+    if (!j3_pmic_read(PMIC_RTC_EN, &v) && (v & 3u << 6) != 3u << 6)
+        j3_pmic_write(PMIC_RTC_EN, v | 3u << 6);
+}
+
 static void bat_poll(void)
 {
     uint32_t en = 0, v = 0, c = 0, ocv = 0, s0 = 0, s1 = 0, st = 0, c0 = 0, c1 = 0, id = 0, err = 0;
@@ -229,6 +242,7 @@ static void bat_step(void *p0, void *p1)
                 return;                 /* iOS uses this space after all: stay off */
         bt = s;
         bt->magic = BAT_MAGIC;
+        gauge_on();
     }
     if (bt)
         bat_poll();

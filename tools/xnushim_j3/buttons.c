@@ -4,7 +4,7 @@
  *
  * Register use follows the GPL Samsung kernel for this phone: drivers/input/keyboard/sc_keypad.c,
  * drivers/gpio/gpio-eic.c and the SM-J320FN device tree.  Has its own thread call, so buttons do
- * not depend on the touch chip.  Never run on the phone yet.
+ * not depend on the touch chip.
  */
 #include <stdint.h>
 
@@ -38,6 +38,33 @@ uint32_t j3_keys_update(uint32_t held, uint32_t raw, uint32_t status)
     return held;
 }
 
+/* Every state in order, so that a quick double press survives slow polling: hist has the last eight
+ * states, 4 bits each, newest lowest. */
+struct btn_log { uint32_t hist, changes; };
+static void log_state(struct btn_log *l, uint32_t held)
+{
+    if ((l->hist & 15u) == held && l->changes)
+        return;
+    l->hist = l->hist << 4 | held;
+    l->changes++;
+}
+
+/* Record one look at the keypad.  other is the buttons that are not on the keypad.  A key with both a
+ * press and a release since the last look went to the other state and back at least once. */
+uint32_t j3_keys_log(struct btn_log *l, uint32_t held, uint32_t other, uint32_t raw, uint32_t status)
+{
+    uint32_t i, next = j3_keys_update(held, raw, status);
+    for (i = 0; i < 4u; i++) {
+        uint32_t s = status >> (8u * i), key = key_at((s >> 4) & 7u, s & 7u);
+        if (key && (raw >> i & 1u) && (raw >> (4u + i) & 1u)) {
+            log_state(l, (held ^ key) | other);
+            log_state(l, held | other);
+        }
+    }
+    log_state(l, next | other);
+    return next;
+}
+
 /* EIC inputs are high while the button is held. */
 uint32_t j3_eic_keys(uint32_t data)
 {
@@ -47,7 +74,7 @@ uint32_t j3_eic_keys(uint32_t data)
 /* Shared with user space at commpage + 0xfc0, after the touch data; see tools/iosbin/j3touchd.c. */
 #define BTN_SHARE_OFF 0xfc0u
 #define BTN_MAGIC     0x4a33424eu /* J3BN */
-struct btn_share { uint32_t magic, held, changes, err, eic, raw, pad[2]; };
+struct btn_share { uint32_t magic, held, changes, err, eic, raw, hist, both; };
 
 #ifndef J3_HOST_TEST
 #define KPD_PA       0x40250000u
@@ -79,7 +106,8 @@ extern int j3_pmic_write(uint32_t off, uint32_t v);
 static uintptr_t kpd;
 static void *btn_tc;
 static struct btn_share *bs;
-static uint32_t keypad_held, eic_ok, setup_done;
+static uint32_t keypad_held, eic_held, eic_ok, setup_done;
+static struct btn_log blog = { 0, 1 };
 
 static inline uint32_t rd(uintptr_t a) { return *(volatile uint32_t *)a; }
 static inline void wr(uintptr_t a, uint32_t v) { *(volatile uint32_t *)a = v; }
@@ -119,7 +147,7 @@ static void btn_setup(void)
 static void btn_step(void *p0, void *p1)
 {
     uint64_t dl = 0;
-    uint32_t held, raw, v;
+    uint32_t raw, status, v;
     (void)p0; (void)p1;
     if (!bs && commpage_ptr) {
         bs = (struct btn_share *)(commpage_ptr + BTN_SHARE_OFF);
@@ -130,21 +158,26 @@ static void btn_step(void *p0, void *p1)
         btn_setup();
     } else if (bs) {
         if (kpd && (raw = rd(kpd + KPD_INT_RAW) & 0xffu)) {
-            keypad_held = j3_keys_update(keypad_held, raw, rd(kpd + KPD_STATUS));
+            status = rd(kpd + KPD_STATUS);
             wr(kpd + KPD_INT_CLR, raw);
+            keypad_held = j3_keys_log(&blog, keypad_held, eic_held, raw, status);
             bs->raw = raw;
+            if (raw & raw >> 4 & 15u)
+                bs->both++;             /* times that polling alone would have lost a press */
         }
-        held = keypad_held;
         if (eic_ok && !j3_pmic_read(EIC_DATA, &v)) {
             bs->eic = v;
-            held |= j3_eic_keys(v);
+            eic_held = j3_eic_keys(v);
         }
-        if (held != bs->held) {
-            bs->held = held;
-            bs->changes++;
+        log_state(&blog, keypad_held | eic_held);
+        if (blog.changes - 1u != bs->changes) {
+            bs->held = keypad_held | eic_held;
+            bs->hist = blog.hist;
+            __asm__ volatile("dmb" ::: "memory");
+            bs->changes = blog.changes - 1u;
         }
     }
-    btn_deadline(40u, 1000000u, &dl);
+    btn_deadline(20u, 1000000u, &dl);
     btn_tc_enter(btn_tc, 0u, 0u, 0u, (uint32_t)dl, (uint32_t)(dl >> 32), 0u, 0u, 1u);
 }
 

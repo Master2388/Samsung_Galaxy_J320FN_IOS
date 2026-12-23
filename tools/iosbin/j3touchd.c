@@ -304,7 +304,7 @@ int main(void)
     struct rep r[RING];
     /* time-constraint thread, in 32.768 kHz ticks: 2 ms of work every 16 ms, within 6 ms */
     static const uint32_t rt[4] = { 524u, 66u, 197u, 1u };
-    uint32_t held = 0, seen = 0, ticks = 0, logged = 0, i, k;
+    uint32_t held = 0, btn_seen = 0, seen = 0, ticks = 0, logged = 0, i, k;
     void *dev, *client = 0;
     int have_seen = 0, rc;
 
@@ -329,10 +329,24 @@ int main(void)
         } else if (!sender_known && ticks % 256u == 0) {
             find_sender(client);
         }
-        if (btn[0] == 0x4a33424eu && btn[1] != held) {
-            uint32_t now = btn[1];
-            send_buttons(client, held, now);
-            held = now;
+        if (btn[0] == 0x4a33424eu && btn[2] != btn_seen) {
+            /* Replay every state since the last look (up to eight), not only the current one. */
+            uint32_t c = btn[2], hist;
+            __asm__ volatile("dmb ish" ::: "memory");
+            hist = btn[6];
+            __asm__ volatile("dmb ish" ::: "memory");
+            if (btn[2] == c) {
+                for (k = c - btn_seen > 8u ? 8u : c - btn_seen; k--;) {
+                    uint32_t now = hist >> (4u * k) & 15u;
+                    if (now == held)
+                        continue;
+                    send_buttons(client, held, now);
+                    held = now;
+                    if (k)
+                        usleep(10000);
+                }
+                btn_seen = c;
+            }
         }
         seq = sh->h.w[W_SEQ];
         total = sh->h.w[W_REPORTS];
