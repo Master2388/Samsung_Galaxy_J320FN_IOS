@@ -103,12 +103,13 @@ extern int j3_pmic_write(uint32_t off, uint32_t v);
 #define btn_deadline ((void (*)(uint32_t, uint32_t, uint64_t *))0x8001edbd)
 #define commpage_ptr (*(uint8_t *volatile *)0x80457114)
 
-/* Volume down + home held for 3 s: restart into TWRP.  j3touchd sees the same hold and asks iOS for a
- * proper restart, which saves the files first and ends in exy_halt_restart.  If iOS does not get that
- * far within 25 s, restart anyway. */
-#define COMBO        (BTN_HOME | BTN_VOLDN)
+/* Volume up + home held for 3 s: restart into TWRP.  The bootloader reads the same two buttons as
+ * "recovery"; volume down + home would mean download mode if still held at the reset (Run 155).
+ * j3touchd sees the same hold and writes all files out; the restart follows 10 s after the hold began.
+ * iOS's own reboot(0) is not used: in Run 155 it had not closed /var after 25 s. */
+#define COMBO        (BTN_HOME | BTN_VOLUP)
 #define COMBO_HOLD   (3u * 32768u)
-#define COMBO_FORCE  (28u * 32768u)
+#define COMBO_FORCE  (10u * 32768u)
 
 static uintptr_t kpd, iram;
 static void *btn_tc;

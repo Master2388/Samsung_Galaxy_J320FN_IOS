@@ -3698,7 +3698,7 @@ interrupt controller, which reports two. So iOS programs should not pick their o
   charging; `0x0008` no USB. This matches the tester's unplugging. Charger settings unchanged.
 - TWRP is reached by taking the battery out; the button combination does not work from iOS.
 
-## Run 155 (built, UNTESTED): battery level in iOS, restart to TWRP, first GPU test
+## Run 155 (KERNEL + SYSTEM): battery level in iOS and first GPU test work; restart went to download mode
 
 - KERNEL and SYSTEM. `J3_GPU_TEST=2 J3_BATTERY=1 J3_CPUS=2 J3_MEM=big`. boot.img sha256 `59b02e40...feb8`, rootfs
   sha256 `14187cd6...e56e`, 47 SYSTEM blocks changed. Probe CDHash `c8f541cc842167f6b0577161440c51c172424b91`,
@@ -3711,6 +3711,23 @@ interrupt controller, which reports two. So iOS programs should not pick their o
   The phone's own bootloader compares that value with the same pattern. If iOS hangs, the kernel restarts
   anyway 28 s after the hold began.
 - **GPU test:** see "GPU contact test". Runs 3 minutes after the display starts.
+
+Result (user, photo of the GPU line, var158):
+
+- **Proven, GPU:** step `0x0b`, error 0, pixel `0xffc45566` as expected, on the screen and in the log. The chip
+  powers up, both pixel processors finish a colour fill, and iOS keeps running. Not covered: geometry, shaders,
+  textures, interrupts, and iOS using the chip.
+- **Proven, battery:** the icon shows the level and follows USB being unplugged and connected. Unplugged, about
+  -340 mA: the voltage-only figure dropped from 100 to 92 % at once, the level given to iOS went 100 to 98 %.
+  Accuracy over a full discharge is not tested.
+- **Restart hold:** j3touchd logged the request, the screen went black late (user: nearer 30 s than 5 to 10) and
+  the phone came up in download mode. `/var` was not marked as cleanly unmounted.
+- **Guess:** `reboot(0)` hung or was refused (the log cannot tell which) and the 28 s fallback did the reset; the
+  bootloader then read the still-held volume down + home as its download mode shortcut. Its strings list
+  "download mode (vol dn + home)" and "recovery mode (vol up + home)". Whether the recovery value in memory works
+  on its own is unknown.
+- **Changed for Run 156 (untested):** the hold is volume up + home; j3touchd only writes the files out, and the
+  kernel restarts the phone 10 s after the hold began.
 
 ## Battery gauge and charger, reading only (both work, Run 154)
 

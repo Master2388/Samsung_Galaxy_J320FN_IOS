@@ -104,11 +104,14 @@ Next in M2 / M3:
   `IOMedia ... Apple_HFS` root device (not configured yet).
 * **M3c done (Run 26)**: SPRD eMMC md0 rootfs (SYSTEM HFSX) + md1
   /private/var (userdata) mounted; XNU reaches launchd (~2 min of logs).
-* M3d in progress (Run 27): HorizonSetup helper + AMFI trust cache +
+* **M3d done (Run 149)**, started in Run 27: HorizonSetup helper + AMFI trust cache +
   rootfs fstab `/dev/md0`/`/dev/md1`; next AKS/keybagd patches and
   display/touch helpers toward SpringBoard (`docs/M3D-USERSPACE.md`).
 
-## M4 — Platform drivers and userspace hand-off
+## M4 — Platform drivers and userspace hand-off (**done, Run 154**)
+
+The "Done" line below is met. Touch and buttons reach iOS through a small helper (`j3touchd`) instead of an
+IOKit HID driver. Left over: power button, sleep and wake.
 
 * `IOMobileFramebuffer`/`AppleMobileCLCD` equivalent backed by DISPC0 OSD
   (swap = update base/trigger), so backboardd can present frames.
@@ -118,7 +121,10 @@ Next in M2 / M3:
   style) that initialise iOS 9 on non-Apple hardware.
 * Done: launchd, backboardd, Lock Screen visible; touch works.
 
-## M5 — SpringBoard and daily usability
+## M5 — SpringBoard and daily usability (**in progress**)
+
+Working: Home Screen and several apps, starting from eMMC without a host, two CPU cores, battery level (reading
+only), and a first GPU colour fill (Run 155). iOS does not use the GPU yet.
 
 * Mali-400 MP2 GPU driver + Mesa Lima GLES bundle (adapt m0xnu's Mali-400
   MP4 work: PP count 2 vs 4, same job/MMU architecture).

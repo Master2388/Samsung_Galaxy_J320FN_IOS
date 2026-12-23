@@ -119,7 +119,6 @@ extern uint64_t mach_absolute_time(void);
 extern long write(int, const void *, size_t);
 extern int usleep(unsigned);
 extern void sync(void);
-extern int reboot(int);
 extern int setpriority(int, unsigned, int);
 extern uint32_t mach_thread_self(void);
 extern int thread_policy_set(uint32_t, uint32_t, const uint32_t *, uint32_t);
@@ -350,9 +349,9 @@ int main(void)
                 btn_seen = c;
             }
         }
-        /* Volume down + home for about 3.5 s: a proper restart.  The kernel sees the same hold and
-         * makes it end in TWRP (tools/xnushim_j3/buttons.c). */
-        if (btn[0] != 0x4a33424eu || btn[1] != 9u)
+        /* Volume up + home for about 3.5 s: write all files out.  The kernel sees the same hold and
+         * restarts into TWRP 10 s after it began (tools/xnushim_j3/buttons.c). */
+        if (btn[0] != 0x4a33424eu || btn[1] != 5u)
             combo = 0;
         else if (!combo)
             combo = (uint32_t)mach_absolute_time() | 1u;
@@ -361,8 +360,6 @@ int main(void)
             sync();
             usleep(1000000);
             sync();
-            rc = reboot(0);
-            LOG("reboot failed %d\n", rc);
             usleep(30000000);
         }
         seq = sh->h.w[W_SEQ];

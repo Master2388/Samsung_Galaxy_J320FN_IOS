@@ -25,8 +25,8 @@ analysis and differences from those Qualcomm/Exynos ports.
 | M1b cold DSI panel init (if bootloader hand-off is not enough) | planned |
 | M2 SPRD sdhost eMMC driver, partition/rootfs layout | **validated on SM-J320FN** (Runs 3–5): CID/CSD/EXT_CSD, 7456 MB eMMC, full 27-partition GPT map, 24 MHz SDR12, CMD18 multi-block reads, KERNEL header + ext4 SYSTEM superblock verified, CMD24 write + non-destructive CACHE save/restore PASS |
 | M3 patched iOS 9.3.5 iPhone4,1 kernelcache + SC9830 shim boots | **M3a done** (`docs/M3A-FIRMWARE.md`); **M3b done (Run 24)**: XNU boots with console, timers/FIQ, IOKit kexts (corecrypto POST, AppleKeyStore, AIC, AppleS5L8940XIO, AppleFSCompression) and waits for HFS root media (`docs/M3B-XNU-SHIM.md`, `docs/BRINGUP-LOG.md`); **M3c done (Run 26)**: eMMC md0 rootfs + md1 /private/var mounted, launchd runs; **M3d: the home screen works and Settings opens (Run 149)**, 1 to 2 minutes after a reboot, and iOS runs on two of the four CPU cores (Run 152); the lock screen, home button and app switcher work (Run 154); still slow, with no GPU driver; Setup and activation are skipped; touch works; no Wi-Fi yet (`docs/BRINGUP-LOG.md`) |
-| M4 framebuffer/HID/storage IOKit + launchd/backboardd/Lock Screen | planned |
-| M5 SpringBoard/Home Screen, Mali-400 MP2 GPU (Mesa Lima), daily drivers | planned |
+| M4 framebuffer/HID/storage + launchd/backboardd/Lock Screen | **done (Run 154)**: display, eMMC storage, touch, home and volume buttons, launchd, backboardd and the Lock Screen all work. Left over: the power button is read but switched off in iOS, because the screen cannot be woken again yet |
+| M5 SpringBoard/Home Screen, Mali-400 MP2 GPU (Mesa Lima), daily drivers | **in progress**: Home Screen and several apps work (Run 149 on), two CPU cores (Run 152), real battery level and charging symbol (Run 155), and the GPU completed its first test, a colour fill (Run 155). To do: GPU driver for iOS, Wi-Fi, audio, clock, sleep/wake |
 
 There is **no UART cable** requirement: M1 uses the AMOLED as its console,
 an on-screen exception/register dump, a reserved-DRAM ring log and the
