@@ -137,7 +137,7 @@ struct ext_args {
 };
 
 extern uintptr_t gpt0;
-extern volatile uint32_t j3_gpu_line;
+extern volatile uint32_t j3_gpu_line, j3_dark;
 extern void j3_status_line(const char *s);
 
 static uintptr_t gpu;
@@ -527,7 +527,7 @@ static uint32_t show(uint32_t pa, uint32_t w, uint32_t h, uint32_t base)
         src_pa = pa;
     }
     j3_gpu_line = 1246u - h;
-    for (y = 0; y < h; y++)
+    for (y = 0; y < h && !j3_dark; y++)
         for (x = 0; x < w; x++)
             fb[(1246u - h + y) * 720u + (720u - w) / 2u + x] = src[y * w + x];
     return KR_OK;

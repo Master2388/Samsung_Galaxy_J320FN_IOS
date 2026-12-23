@@ -87,8 +87,11 @@ extern uint32_t exy_ncpus;
 extern uintptr_t gicd;
 extern volatile uint32_t exy_smp_status[4], exy_core1_sample[2], exy_apt_ticks;
 extern volatile uint32_t disp_swaps;    /* disp.c */
+extern volatile uint32_t j3_dark;       /* disp.c: screen off */
 static void fb_status(const char *s)
 {
+    if (j3_dark)
+        return;
     volatile uint32_t *fb = (volatile uint32_t *)0x9eb74000u;
     volatile uint32_t *base = fb + 1250u * 720u;
     for (uint32_t y = 0; y < 16u; y++)

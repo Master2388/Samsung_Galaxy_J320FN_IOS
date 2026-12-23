@@ -176,6 +176,7 @@ done:
 struct disp_share { uint32_t magic, dark, offs, ons, power_req, empty; };
 #define commpage_ptr (*(uint8_t *volatile *)0x80457114)
 static struct disp_share ds;
+volatile uint32_t j3_dark;               /* screen off: nobody else may draw either */
 
 static void disp_publish(void)
 {
@@ -195,8 +196,9 @@ static void disp_publish(void)
 static void go_dark(void)
 {
     volatile uint32_t *fb = (volatile uint32_t *)(uintptr_t)DISP_FB_PA;
-    uint32_t n = (j3_gpu_line ? j3_gpu_line : DISP_H) * DISP_W, i;
+    uint32_t n = DISP_H * DISP_W, i;    /* also the graphics test's part */
     if (!ds.dark) {
+        j3_dark = 1;
         for (i = 0; i < n; i++)
             fb[i] = 0;
         __asm__ volatile("dsb sy" ::: "memory");
@@ -355,7 +357,7 @@ void exy_clcd_swap_begin(uint8_t *self)
         ds.empty++;
         go_dark();
     } else if (nz && ds.dark) {
-        ds.dark = 0;
+        ds.dark = j3_dark = 0;
         ds.ons++;
         disp_publish();
     }

@@ -3824,7 +3824,10 @@ Result (var160, photo IMG_1267):
   turning cube. So Mesa renders inside iOS on the Mali-400. The new memory limit was the change that mattered.
 - The clock shows the right minute in US Pacific time: `/var/db/timezone/localtime` still points to `US/Pacific`, so the
   zone chosen in Setup was never saved.
-- Screen off, power button and flashlight: not reported yet.
+- **Power button works, screen goes off.** But the bottom strip (test text and the dock behind it) stayed
+  lit: while the test runs that strip is its own, and `go_dark` left it alone. Fixed for the next build: off now means
+  the whole screen, and neither the test nor the debug line (which returns after 20 s without a new frame) may draw.
+- Home button wake and flashlight: not reported yet.
 
 ## Bigger storage: 1 GiB to 4.9 GiB (built, NOT on the phone)
 
