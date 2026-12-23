@@ -4436,3 +4436,18 @@ black blocks flicker at the very bottom of Maps, only while the map moves; not n
   17 to 30 pictures a second now.
 - **Black blocks, ruled out:** the chip running out of working memory (the kernel counts that as a failed job; there were none).
 - **Black blocks, still open:** whether they are in Maps' own picture or in the translucent bar that backboardd draws over it. A video should show it.
+- **A video of the black blocks:** the map is right; for one frame the translucent bar at the bottom is only partly drawn, with the staircase edge of the
+  chip's drawing order. So the screen shows a picture while the chip still draws it; Maps' own picture is not the cause.
+- **Wi-Fi, from TWRP on 24 December:** the radio settings are sent without an error (`docs/WIFI.md`, step 3b).
+
+## Run 186: the chip does not draw into a picture that the panel still reads (built, not flashed yet)
+
+**Untested until it has booted.** Only the kernel changed. For the flicker at the bottom of Maps.
+
+- **Likely cause:** since Run 171 (see `flip.h`) iOS may go on as soon as a picture is handed to the panel, while the panel still reads the one before. That is safe with
+  three buffers in turn; the first 24 pictures in Run 185's log use only two. The panel reads from top to bottom, so the fault shows at the bottom.
+- **Change:** before a job of the screen's program, the chip waits while the panel still reads the picture that the job draws into (at most about 40 ms).
+- **Test:** `tests/flip_test.c` now also runs with two buffers and checks that every such case is noticed.
+- **New in j3probe's words:** jobs that waited, the longest wait, and jobs into the picture that is shown (`runlog.py`: `front`).
+- **To watch for:** Maps' bar; whether swiping stays as smooth.
+- boot.img sha256 `d553d8bc780c4d7e4c5c316aa99313a546d0748a798ed4ed29678d94a25475ac`; SYSTEM as in Run 185. All host tests pass.

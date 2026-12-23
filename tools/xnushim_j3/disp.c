@@ -236,6 +236,9 @@ volatile uint32_t j3_flips[4];          /* flips, not ready in time, not latched
 static uint32_t pace_ask, pace_drawn, pace_done;
 #include "flip.h"
 
+uint32_t j3_flip_use(uint32_t pa) { return dispc ? flip_use(pa) : 0; }
+volatile uint32_t j3_front[3];          /* mali.c: jobs that waited for the panel, longest wait (ticks), jobs into the picture shown */
+
 /* The worker of mali.c shows a picture the moment it is finished, the 60 Hz tick does the rest: one at a time. */
 static uint32_t flip_busy;
 static int flip_lock(uint32_t tries)
@@ -395,6 +398,9 @@ static void perf_publish(void)
         w[1u + i] = i < 2u ? (j3_tq[2u * i] & 0xffffu) | j3_tq[2u * i + 1u] << 16 : late_look[i];
         w[5u + i] = j3_flips[i];
     }
+    w[6] = (j3_flips[1] & 0xfffu) | j3_front[2] << 12;
+    w[7] = (j3_flips[2] & 0xfffu) | j3_front[0] << 12;
+    w[8] = (j3_flips[3] & 0xffffu) | j3_front[1] << 16;
     w[9] = j3_scan_binds;
     w[10] = disp_swaps;
     for (i = 0; i < 8u; i++)

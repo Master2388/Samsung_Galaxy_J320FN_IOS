@@ -482,6 +482,33 @@ static void copy_words(void *d, const void *s, uint32_t n)
         ((uint32_t *)d)[i] = ((const uint32_t *)s)[i];
 }
 
+extern uint32_t j3_flip_use(uint32_t pa);
+extern volatile uint32_t j3_front[3];
+
+/* The screen's own pictures: not into one that the panel is still reading.  It moves on at its next frame, within 17 ms. */
+static void wait_panel(const struct job *j)
+{
+    uint32_t i, k, use, t0 = ticks();
+    if (j->app || !(j->kind & 2u))
+        return;
+    for (i = 0; i < 3u; i++) {
+        uint32_t off = j->r.pp.wb[i * 12u + 1u] - POOL_VA;
+        if (!j->r.pp.wb[i * 12u] || off >= POOL_LEN)
+            continue;
+        for (k = 0; (use = j3_flip_use(POOL_PA + off)) == 1u && k < 40u; k++)
+            iosleep(1);
+        if (k) {
+            t0 = ticks() - t0;
+            j3_front[0]++;
+            if (t0 > j3_front[1])
+                j3_front[1] = t0;
+            return;
+        }
+        if (use == 2u)
+            j3_front[2]++;
+    }
+}
+
 static void worker(void *arg, int r)
 {
     static struct job j;
@@ -499,6 +526,8 @@ static void worker(void *arg, int r)
         mtx_unlock(mtx);
         int err;
         job_limit = j.app ? MS(500) : MS(2000);
+        if (J3_GL >= 2)
+            wait_panel(&j);
         err = run_job(&j);
         if (!j.app || !err)             /* an app's mistake does not slow down the screen */
             clock_step(err);

@@ -1,6 +1,6 @@
 # Wi-Fi: what we know and the plan
 
-Started 23 December 2026. **The chip runs its main firmware and signals that it is ready** (from TWRP, see below). It has no radio settings yet, and iOS has no driver for it. Nothing has run in iOS yet.
+Started 23 December 2026. **The chip runs its main firmware and signals that it is ready** (from TWRP, see below). It has been sent the radio settings, too. iOS has no driver for it yet. Nothing has run in iOS yet.
 
 ## Hardware
 
@@ -71,7 +71,12 @@ without a limit, so it must only be sent after that signal.
 `tools/wifi/rfpack.py` turns the two `.ini` files into the 4096 bytes for the chip, with the table inside Samsung's `download` program:
 80 general settings (616 bytes), then 53 calibration values (3008 bytes). Every value of this phone's file has its place and fits.
 The table's name `rf_init_num` is spelled `RF_init_num` in the general file, so it stays 0, as with Samsung's program if it compares names exactly.
-Not tested: sending it (`wcnload.c`, step 3b). The general file is the tablet's; whether this model had other values is not known.
+The general file is the tablet's; whether this model had other values is not known.
+
+## Step 3b: radio settings (24 December 2026, from TWRP)
+
+After the ready signal `wcnload.c` sent `start_calibration`, the 4096 bytes and `end_calibration`; all three writes were taken in full, and in the
+next 5 s neither the chip nor the kernel reported an error. The chip does not answer these settings, so that it uses them is not proven; a scan will show it.
 
 ## iOS side
 
@@ -85,7 +90,7 @@ half has to be written new after Samsung's GPL driver (`drivers/net/wireless/sc2
 1. **Done:** power on, the chip answers on the serial line. No firmware needed. TWRP's kernel has Samsung's own switch for this
    (`/dev/power_ctl`) and the serial line (`/dev/ttyS0`), so this step can be tried from TWRP without a build.
 2. **Done:** load the first loader, then the chip number over SDIO (`0x233102`).
-3. Load the firmware and the calibration.
+3. **Done:** load the firmware and send the calibration.
 4. Scan: a list of networks in the log.
 5. `en0`, connect to a WPA2 network, Settings and Safari.
 
