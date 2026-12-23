@@ -123,7 +123,7 @@ IOKit HID driver. The power button switches the screen off and on (Run 160). Lef
 
 Working: Home Screen and several apps, starting from eMMC without a host, two CPU cores (Run 152), battery level
 (reading only, Run 155), the phone's own clock (Run 159), flashlight and screen off and on (Run 160), 4.9 GB of storage
-(Run 161), Control Center (Run 163), wallpaper (Run 167) and the app switcher with clean pictures (Run 171).
+(Run 161), Control Center (Run 163), wallpaper (Run 167) and the app switcher (Run 172).
 
 * Mali-400 MP2 GPU driver + Mesa Lima GLES bundle (adapt m0xnu's Mali-400
   MP4 work: PP count 2 vs 4, same job/MMU architecture). **iOS puts its screen together with it since Run 162**, at up
@@ -131,7 +131,7 @@ Working: Home Screen and several apps, starting from eMMC without a host, two CP
   their own parts with the CPU.
 * Wi-Fi (SDIO Marlin), audio (SPRD codec/ADI), charging control (SM5701),
   sensors, saving time changes to the clock.
-* Faster app opening (storage clock is still 24 MHz), automatic lock, serial number and model name in Settings.
+* Kernel clock that only counts whole seconds, faster app opening, automatic lock, serial number and model name in Settings.
 * Done: Home Screen, apps, stable boot from eMMC without a host.
 
 ## M6 — Camera, mobile network and the remaining hardware (**future plans, not started**)

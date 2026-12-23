@@ -4125,7 +4125,7 @@ Result (user report and var174). Storage healthy, no failed drawing jobs:
   `SBSwitcherMetahostingHomePageContentView`, whose `_usesSnapshots` is YES on old chips and hides the live icons after the animation.
 - News did not quit within 5 s when closed from the switcher, so iOS ended it. Cause not known.
 
-## Run 172 (built and tested on the Mac, not flashed): home card in the right switcher, two timers
+## Run 172 (booted 23 Dec 19:50, home card works; app launches measured; kernel clock fault found)
 
 - `j3probe.c`: `_usesSnapshots` = NO in `SBSwitcherMetahostingHomePageContentView`, so the home card should keep its live icons.
 - `j3probe.c`: `APP_READY` in the log when an app has answered its first scene update (`didActivateForScene:transactionID:`), so a launch splits into
@@ -4134,3 +4134,29 @@ Result (user report and var174). Storage healthy, no failed drawing jobs:
 - The driver's own lines in Run 171 show 46 to 52 pictures a second in the last seconds. The slower stretches (15 to 30) draw much more; probably apps
   opening and closing, not proven.
 - Kernel code unchanged; it is rebuilt only for the new program hashes.
+
+Result (user report and var175). Storage healthy, no failed drawing jobs:
+
+- **The home card shows the app icons** (user).
+- **App launches** in ms, "start" until the program exists, "ready" until its first scene update is answered. The apps were closed between the rounds:
+
+| App | First: start + ready | Second: start + ready |
+|---|---|---|
+| Settings | 271 + 770 = 1041 | 253 + 679 = 932 |
+| Clock | 167 + 1353 = 1520 | 125 + 793 = 918 |
+| Calculator | 536 + 699 = 1235 | 405 + 532 = 937 |
+
+- **Storage is not what makes the second round slow:** 24 KiB read from 102 to 110 s, which covers the second launches of Settings and Clock,
+  and nothing from 110 to 118 s (Calculator). What fills the time (work or waiting) is not known. The user found Calculator the slowest; its "start" is.
+- **`cpu=` was useless:** the kernel only counts whole seconds there, which led to the next point.
+- **Kernel clock fault (proven in the code):** the kernel turns ticks into microseconds by dividing by "ticks per microsecond". At 32768 Hz
+  that is 0, and its divide routine (`0x80392ff0`) answers 0 when dividing by 0 (`0x803931e8`). So the microseconds are always 0, in
+  `absolutetime_to_microtime` (`0x800cb698`), `clock_get_system_microtime` (`0x800cb658`) and about 100 copies of the same calculation.
+  Programs see whole seconds too (`gettimeofday`, noted earlier). Apple's timers that use dates may fire up to a second off.
+  Whether this slows launches or drawing is a guess.
+
+## Next (not built): kernel clock fix
+
+- Divide routine: when dividing by 0, answer `ticks * 15625 >> 9` (microseconds from 32768 Hz ticks), which corrects all the copies at once.
+- `gettimeofday` in programs: their shortcut cannot express this clock (it only multiplies by less than 1), so send them to the kernel.
+- Measure during a launch how busy the two cores are.
