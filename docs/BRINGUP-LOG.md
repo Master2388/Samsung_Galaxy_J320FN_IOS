@@ -4469,6 +4469,6 @@ Only the kernel changed. For the flicker at the bottom of Maps.
 - **Checked in TWRP (reading only, chip off):** the pins of the serial line, the clocks and the reset line are as in Samsung's sources.
 - **Firmware:** built in only with `J3_WIFI=1`, from `fw/wifi/` (not in this repository).
 - **`tests/wcn_test.c`:** the frame code against the chip's own answers from TWRP.
-- **New in j3probe's log:** `[J3W]`; expected `000b0008 53505244` (8 = all done, 11 answers, "SPRD").
+- **New in j3probe's log:** `[J3W]`; expected `000c0008 53505244` (8 = all done, 12 answers, "SPRD").
 - **Build options:** `J3_WIFI=1 J3_VAR=big J3_GL=2 J3_GPU_TEST=3 J3_BATTERY=1 J3_CPUS=2 J3_MEM=big`.
 - boot.img sha256 `03ed9d5b7e2edf4868aa260bcb9d5065ec26cd237e5a23f3906471418e6ccc01`, j3probe hash `dc21c9b0439ab5e9f09f096c0ce4bfb7f5b73bea`. All host tests pass.
