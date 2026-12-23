@@ -642,7 +642,7 @@ LATE void exy_smp_timer_init(void)
     wr(gicd + GICD_ISENABLER + w, b);
 }
 
-/* ---- time hooks: fixed 2016 epoch + uptime (no IORTC / RTC driver) ---- */
+/* ---- time hooks: the real time comes from rtc.c; this one is not known to be used ---- */
 uint32_t exy_gmt_time(void)
 {
     return 1471600000u + (timer_now() >> 15);
@@ -651,16 +651,6 @@ uint32_t exy_gmt_time(void)
 void exy_set_gmt_time(uint32_t sec)
 {
     (void)sec;
-}
-
-int exy_get_utc_time(void *self, uint32_t *sec, uint32_t *usec)
-{
-    (void)self;
-    if (sec)
-        *sec = exy_gmt_time();
-    if (usec)
-        *usec = 0;
-    return 0;
 }
 
 void exy_set_utc_time(void *self, uint32_t sec, uint32_t usec)

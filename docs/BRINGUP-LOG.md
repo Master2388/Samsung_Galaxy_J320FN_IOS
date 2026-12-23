@@ -3788,6 +3788,14 @@ Result (var160, photo IMG_1267):
 - SYSTEM only: `com.j3.gltest` added with `tools/iosbin/allow_daemon.py`. KERNEL is unchanged. Rootfs sha256
   `b6022354...30a2`.
 
+## Real date and time (code ready, UNTESTED, not in any flashed build)
+
+- `tools/xnushim_j3/rtc.c` reads the power chip's clock (PMIC + `0x80`: seconds, minutes, hours, days since
+  2015-01-01) when iOS asks for the time during start-up, instead of a fixed date in 2016. Reading only.
+- If the clock was reset or makes no sense, iOS starts from 2026-12-23. `tests/rtc_test.c` covers both cases.
+- Not known: whether the clock holds the right time, since the battery has been out many times. TWRP can show
+  it (`/sys/class/rtc/rtc0`). Time changes made in iOS are not written back yet.
+
 ## Battery gauge and charger, reading only (both work, Run 154)
 
 - `tools/xnushim_j3/battery.c`, built with `J3_BATTERY=1`: reads the SC2723 gauge (PMIC + `0x500`) and the SM5701

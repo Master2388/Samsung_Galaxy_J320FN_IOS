@@ -114,6 +114,13 @@ static inline void dmb(void) { __asm__ volatile("dmb" ::: "memory"); }
 extern uint32_t j3_adi_lock(void);
 extern void j3_adi_unlock(uint32_t f);
 
+int j3_pmic_map(void)
+{
+    if (!adi)
+        adi = tp_io_map(ADI_PA, 0x9000u);
+    return adi ? 0 : -1;
+}
+
 int j3_pmic_read(uint32_t off, uint32_t *out)
 {
     uint32_t cfg = rd(adi + 0x1cu), v = 0, i, f;
