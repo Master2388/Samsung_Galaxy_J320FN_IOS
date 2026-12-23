@@ -22,7 +22,8 @@ Started 23 December 2026. **The chip runs its first small program and reports it
 4. Send the radio calibration: `connectivity_configure.ini` and this phone's own calibration.
 5. Then the chip takes commands: scan, connect, send, receive.
 
-To check for this phone: where its calibration is (on the SM-T280: `prodnv`; the address in `efs`).
+On this phone, too, the calibration is in `prodnv` (`connectivity_calibration.back.ini`) and the address in `efs` (`wifi/.mac.info`); seen by name
+only, not read yet.
 
 **Never commit:** the firmware files (Samsung's), the calibration and the Wi-Fi address (belong to this one phone).
 

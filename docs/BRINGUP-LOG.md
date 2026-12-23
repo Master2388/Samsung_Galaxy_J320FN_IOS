@@ -4389,7 +4389,7 @@ off and on are fine.
   no crash, but not measured directly).
 - **Wi-Fi, from TWRP on the same evening:** the chip ran its first program and reported its number, `0x233102` (`docs/WIFI.md`).
 
-## Run 184: the chip draws finished app pictures straight into the app's own memory (built, not flashed yet)
+## Run 184 (flashed 23 Dec, started 23:55:19, result pending): the chip draws finished app pictures straight into the app's own memory
 
 **Untested until it has booted.** Why: in Run 183 the cube needed about 58 ms per picture for drawing and copying.
 
