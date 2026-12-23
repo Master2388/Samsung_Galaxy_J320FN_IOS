@@ -10,3 +10,4 @@ fw/
 *.ipsw
 # pulls of the phone storage: never commit
 var*.img.gz
+var*.runs.gz

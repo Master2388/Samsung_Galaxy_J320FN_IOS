@@ -40,7 +40,14 @@ PAGE = 0x1000
 EMMC_SYSTEM_LBA = 671744        # GPT SYSTEM, 2 GiB partition
 EMMC_USERDATA_LBA = 4947968     # GPT userdata
 EMMC_ROOT_SIZE = 0x7ffff000     # md0 size announced via RAMDisk (<= SYSTEM)
-EMMC_VAR_SECTORS = 1 << 21      # md1 uses first 1 GiB of userdata
+# md1: first 1 GiB of userdata, or with J3_VAR=big all of its 10297344 sectors but the last 16 MiB, which
+# hold the crash log (1 MiB after md1's end).  The HFS+ volume must have the same size (tools/hfs_grow.py):
+# a 1 GiB kernel would write its crash log into a big volume.
+EMMC_VAR_SECTORS = 10297344 - 32768 if os.environ.get("J3_VAR") == "big" else 1 << 21
+
+MDEV_COUNT_SITE = 0x800d47e0
+MDEV_COUNT_ORIG = bytes.fromhex("c4f804b001eb02300138bef201fc2060")
+MDEV_COUNT_NEW = bytes.fromhex("c4f804b04ff48050b0fbf1f050432060")
 
 # Zero areas in the exact n94 kernelcache (same as m0xnu)
 STUB_AREA = (0x800c5110, 0x800c6000)  # core shim .text must fit here
@@ -731,6 +738,11 @@ def build(cmdline, emmc_root=False, emmc_var=False, trust_cache=()):
         o = img.index(name, info_lo, info_lo + PRELINK_INFO_SIZE)
         img[o:o + len(name)] = b"vxe,disabled"
 
+    # mdevioctl DKIOCGETBLOCKCOUNT computes pages << 12 in 32 bits, which wraps at 4 GiB:
+    # use pages * (4096 / sector size) instead.  str.w fp,[r4,#4]; mov.w r0,#0x1000; udiv r0,r0,r1; muls r0,r2; str r0,[r4]
+    o = MDEV_COUNT_SITE - start
+    assert img[o:o + 16] == MDEV_COUNT_ORIG, img[o:o + 16].hex()
+    img[o:o + 16] = MDEV_COUNT_NEW
     o = AMFI_BOOTARG_GATE - start
     assert img[o:o + len(AMFI_BOOTARG_ORIG)] == AMFI_BOOTARG_ORIG
     img[o:o + 2] = bytes.fromhex("00bf")

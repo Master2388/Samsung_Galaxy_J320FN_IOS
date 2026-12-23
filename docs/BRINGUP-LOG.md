@@ -3803,7 +3803,7 @@ Result (var160, photo IMG_1267):
 - **Cause, very likely:** `com.apple.jetsamproperties.N94.plist` gives every daemon without its own entry 5 MB. The
   test had none, and compiling a shader needs much more. My mistake in Run 158. Not proven until a run gets past it.
 
-## Run 160 (built, UNTESTED): test with 200 MB, screen off and wake, power button, flashlight
+## Run 160 (flashed 23 Dec 13:29, test in progress): test with 200 MB, screen off and wake, power button, flashlight
 
 - `allow_daemon.py` takes a memory limit; `com.j3.gltest` gets 200 MB.
 - **Screen off** (`disp.c`): iOS shows an empty frame and then asks for display power off (IOMobileFramebuffer slot 277,
@@ -3817,6 +3817,26 @@ Result (var160, photo IMG_1267):
   sets the SM5701 on the battery thread, at most 100 mA, reads every register back and undoes everything on an error.
 - Log: `[J3D] dark,offs,ons,requests,empty` and `[J3D] torch want,now,err,tries,regs`.
 - boot.img sha256 `aa486b7d...9e96`, rootfs `1fa5305e...a4e7`.
+
+### Run 160 so far (seen on the phone, logs not pulled yet)
+
+- The graphics test passed the shaders, texture, blending and depth steps, showed `GL 8 checks: 0 wrong` and then the
+  turning cube. So Mesa renders inside iOS on the Mali-400. The new memory limit was the change that mattered.
+- The clock shows the right minute in US Pacific time: `/var/db/timezone/localtime` still points to `US/Pacific`, so the
+  zone chosen in Setup was never saved.
+- Screen off, power button and flashlight: not reported yet.
+
+## Bigger storage: 1 GiB to 4.9 GiB (built, NOT on the phone)
+
+- iOS shows 1 GB because md1 is only the first 1 GiB of `userdata` (4.91 GiB). `J3_VAR=big` uses all but the last
+  16 MiB, which keep the crash log.
+- iOS computes the disk's sector count from `pages << 12` in 32 bits, which wraps at 4 GiB; patched in `mkxnu_j3.py`.
+- `tools/hfs_grow.py` enlarges the HFS+ volume. On a copy of var162 it changes 42 blocks; all 665 files are identical,
+  the rebuilt bitmap matches, and macOS mounts it (read-only) as 4.9 GiB.
+- `tools/pull_var.py` copies only the used blocks, so pulls stay small. Tested against a simulated phone.
+- **Kernel and volume must change together.** A 1 GiB kernel would write its crash log into the big volume, so going back
+  to an older kernel also needs the older `/var`.
+- Still a guess: that iOS mounts and checks the bigger volume without trouble.
 
 ## Real date and time (works, Run 159)
 
