@@ -11,6 +11,7 @@
  * the program that puts every picture on the screen together.  All others draw their own part with the CPU.
  */
 #include <stdint.h>
+#include "nap.h"
 
 #define PPS          2u
 /* RAM above the framebuffer and Samsung's overlay area.  XNU never uses it: its memory ends at
@@ -290,7 +291,7 @@ static uint32_t run_gp(const uint32_t *r)
 #define CLK_HIGH    4u
 #define CLK_WAIT    0u
 /* for the log: [4..7] full-screen jobs, their ticks, other jobs, their ticks;
- * [8] clock register, [9] sleeps while waiting for pixels */
+ * [8] clock register, [9] low half: sleeps while waiting for pixels; high half: the chip was finished first */
 volatile uint32_t j3_mali_perf[10], j3_mali_cycles[2];
 static uintptr_t apb;
 static uint32_t clk_high, clk_t0;
@@ -321,7 +322,8 @@ static void clock_step(uint32_t failed)
 
 static uint32_t run_pp(const struct pp_submit *p)
 {
-    uint32_t i, j, raw, t0, t, left = 0, err = 0;
+    static struct nap_hist naps[2];     /* full screen, smaller */
+    uint32_t i, j, raw, t0, t, kind, left = 0, err = 0;
     for (i = 0; i < p->num_pp; i++)
         if (pp_reset(i))
             return fail(0x40u + i, 1u + i, 0);
@@ -340,6 +342,16 @@ static uint32_t run_pp(const struct pp_submit *p)
         left |= 1u << i;
     }
     t0 = ticks();
+    /* Run 173: asking all the time cost a third of a core during app launches.  Sleep first, for a time after which the
+     * chip is still at work, going by the last pictures of this kind. */
+    kind = (p->frame[10] + 1u) * (p->frame[11] + 1u) >= 720u * 1280u ? 0u : 1u;
+    i = nap_ms(nap_expect(&naps[kind]));
+    if (i) {
+        iosleep(i);
+        for (raw = 0, i = 0; i < p->num_pp; i++)
+            raw |= !(rd(gpu + M_PP(i) + PP_RAW) & 1u);
+        j3_mali_perf[9] += raw ? 1u : 0x10001u;
+    }
     while (left) {
         t = ticks() - t0;
         for (i = 0; i < p->num_pp; i++) {
@@ -357,10 +369,11 @@ static uint32_t run_pp(const struct pp_submit *p)
         }
         if (left && t > SPIN) {
             iosleep(1);
-            j3_mali_perf[9]++;
         }
     }
     t = ticks() - t0;
+    if (!err)
+        nap_note(&naps[kind], t);
     j3_mali_stat[5] += t;
     /* frame[10], [11]: width - 1, height - 1 */
     i = 4u + ((p->frame[10] + 1u) * (p->frame[11] + 1u) >= 720u * 1280u ? 0u : 2u);

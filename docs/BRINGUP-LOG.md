@@ -4184,7 +4184,12 @@ Result (user report and var176). Storage healthy, no failed drawing jobs:
   Cause not known. Before this run the clock only had whole seconds, so it may be older. Suspects: a picture buffer with old content in a
   part that was not redrawn, or an old version of the app's own picture of the digits.
 
-## Next (not built): sleep while the chips work
+## Run 174 (built and tested on the Mac, not flashed): sleep while the graphics chip draws
 
-- `mali.c`: sleep for most of the time the last job of that size took, and only watch closely at the end. The same for touch, and for storage
-  if its callers may sleep.
+- `nap.h`, `mali.c`: the worker sleeps first, for the shortest time the last four pictures of that kind (full screen or smaller) took, less 3 ms;
+  then it watches closely as before. Pictures under 4 ms are only watched. `tests/nap_test.c`: never past the expected end, even if a sleep
+  takes 2 ms longer than asked. A picture that is quicker than the last four can still be noticed late.
+- `j3_mali_perf[9]` counts the sleeps, and in its upper half the times the chip was finished first.
+- Not changed: **touch** (waits of about 0.02 ms per byte, sleeping would delay every touch) and **storage** (at most 32 KB at a time, about
+  1.4 ms, too short to sleep; larger reads would be needed).
+- Only the kernel changes; the system image is the one of Run 173.
