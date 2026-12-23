@@ -683,6 +683,16 @@ static BOOL rep_ml3_fileexists(id self, SEL cmd)
     return r;
 }
 
+/* Run 176: without mediaserverd there is no AVController, and SpringBoard ends itself with "Failed to create AVController"
+ * when a timer runs out.  Stay silent instead; stopSound: does nothing for a sound that is not playing. */
+typedef void (*play_av_fn_t)(id, SEL, id, id);
+ORIG(play_av, play_av_fn_t);
+static void rep_play_av(id self, SEL cmd, id item, id sound)
+{
+    (void)self; (void)cmd; (void)item; (void)sound;
+    wmsg("SOUND skipped: no sound service");
+}
+
 static void install_inst(const char *clsname, const char *selname, IMP repl, IMP *orig)
 {
     Class cls = objc_getClass(clsname);
@@ -1458,6 +1468,7 @@ __attribute__((constructor)) static void probe_init(void)
     start_sampler();
     install_class("SBFDeviceLockController", "_selectDeviceLockModel", (IMP)rep_select_model, (IMP *)&orig_select_model);
     clear_old_wallpaper();
+    install_inst("SBSoundController", "_playAVItem:forSound:", (IMP)rep_play_av, (IMP *)&orig_play_av);
     install_class("SBSwitcherMetahostingHomePageContentView", "_usesSnapshots", (IMP)rep_home_snap, (IMP *)&orig_home_snap);
     install_inst("SBFStaticWallpaperView", "_setupWallpaperImage:treated:forceNoTreatment:", (IMP)rep_wp_setup, (IMP *)&orig_wp_setup);
     install_inst("SBFDeviceLockController", "deviceLockModelRequestsDeviceWipe:", (IMP)rep_wipe_req, (IMP *)&orig_wipe_req);

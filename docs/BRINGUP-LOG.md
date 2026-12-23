@@ -4226,8 +4226,12 @@ Result (user report and var178). Storage healthy, no failed drawing jobs:
   `-[SBSoundController _playAVItem:forSound:]`, "Failed to create AVController", because `mediaserverd` (sound) is switched off.
   Only SpringBoard restarted (pid 15, then 50); kernel and backboardd ran on. Alarms probably do the same (not tested).
 
-## Next (not built)
+## Run 176 (built and tested on the Mac, not flashed): timers end silently, recorder for the stopwatch
 
-- Timer: skip the sound in `_playAVItem:forSound:` while there is no sound service, so that the alert can appear.
-- Stopwatch: no more guessing. Record for some seconds of small, steady redraws which upload brings the digits, and a check number of their
-  content per picture. That shows whether the app sends old digits, the upload is missing, or the chip draws an old copy.
+- `j3probe.c`: `-[SBSoundController _playAVItem:forSound:]` is skipped while there is no sound service, so SpringBoard should no longer end itself
+  when a timer runs out. Log line `SOUND skipped`. Whether the alert then appears is not known yet. Other kinds of sound take other ways and
+  are not changed.
+- `bb_record.h`: after 60 small pictures in a row 40 are recorded, at most 4 times (`[REC]` lines): uploads, the memory the chip draws from,
+  and the finished picture in 16 bands, each as a check number. A number that comes back means old content; the first place where that happens
+  is where the fault is. The order in which the panel shows the pictures is not recorded.
+- No fix for the flicker in this build. While it records, the stopwatch may run a little less smoothly.
