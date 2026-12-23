@@ -3802,12 +3802,14 @@ Result (var160, photo IMG_1267):
 - Mesa's C++ is built with `-fno-exceptions`, so it no longer needs iOS's SjLj support. Precaution, not a proven fix.
 - KERNEL has the clock below. boot.img sha256 `684e1651...d7b2`, rootfs `c9d0625e...d911`.
 
-## Real date and time (UNTESTED, in Run 159)
+## Real date and time (works, Run 159)
 
 - `tools/xnushim_j3/rtc.c` reads the power chip's clock (PMIC + `0x80`: seconds, minutes, hours, days since
   2015-01-01) when iOS asks for the time during start-up, instead of a fixed date in 2016. Reading only.
 - If the clock was reset or makes no sense, iOS starts from 2026-12-23. `tests/rtc_test.c` covers both cases.
-- The clock was reset (2015 in TWRP, `/sys/class/rtc/rtc0`), so it has to be set once from TWRP. Time changes made in iOS are not written back yet.
+- The clock was reset (2015 in TWRP, `/sys/class/rtc/rtc0`), so it was set once from TWRP.
+- Run 159: iOS shows the right date and minutes. The hour is that of California (03:11 at 11:11 UTC, photo), not of the
+  time zone chosen in Setup, so iOS does not use that choice. Cause not known. Time changes made in iOS are not written back yet.
 
 ## Flashlight and NFC: what the Samsung sources say (nothing tried)
 
