@@ -45,7 +45,15 @@ int main(void)
         static const uint8_t chip[12] = { 4, 0, 12, 0, 0xff, 0xff, 0xef, 0xff, 0, 0, 0, 0 };
         uint8_t p[12];
         memset(p, 0xaa, sizeof(p));
-        assert(wcn_ask_chip(p) == 12 && !memcmp(p, chip, 12));
+        assert(wcn_packet(p, 12, 0) == 12 && !memcmp(p, chip, 12));
+        {   /* a data part: 0x20000 bytes, as tools/wifi/wcnload.c sends it */
+            static uint8_t big[8 + 0x20000];
+            static const uint8_t head[8] = { 0, 0, 2, 2, 0, 0, 0xfd, 0xfd };
+            static const uint32_t two[2] = { 0x80000001u, 5 };
+            assert(wcn_packet(big, 2, 0x20000) == 0x20008 && !memcmp(big, head, 8));
+            assert(wcn_sum(0, two, 8) == 8);    /* (1 << 1 | 1) + 5 */
+        }
+        assert(CMD53(1, 1, 3 + 0x20000, CMD53_BLOCKS | 256) == 0x9c000700u);
         assert(CMD52(1, 0, 6, 8) == 0x80000c08u && CMD52(0, 0, 0x841, 0) == 0x00108200u);
         assert(CMD53(1, 1, 3, 12) == 0x9400060cu && CMD53(0, 1, 12, 6) == 0x14001806u);
         for (i = 100000; i < 50000000; i += 77777) {

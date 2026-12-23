@@ -601,6 +601,23 @@ def build_stubs(resolved):
 EXC_PAGE_PA = 0x81273000  # free page between shim_data end and top
 
 
+def wifi_file():
+    """out/j3wifi.bin for SYSTEM (/usr/share/j3wifi.bin): main firmware, filled up to 0xc0000, and this phone's radio
+    settings (tools/wifi/rfpack.py).  Returns the sum that wifi.c compares.  Never in this repository."""
+    p = os.path.join(os.path.dirname(SHIM_DIR), "..", "fw", "wifi")
+    fw = open(os.path.join(p, "sc2331_fw.bin"), "rb").read()
+    rf = open(os.path.join(p, "rfpara.bin"), "rb").read()
+    assert len(fw) == 661552 and hashlib.sha256(fw).hexdigest().startswith("659b0fd5"), "not the known sc2331_fw.bin"
+    assert len(rf) == 4096
+    data = fw.ljust(0xc0000, b"\0") + rf
+    with open(os.path.join(p, "..", "..", "out", "j3wifi.bin"), "wb") as f:
+        f.write(data)
+    s = 0
+    for (v,) in struct.iter_unpack("<I", data):
+        s = ((s << 1 | s >> 31) + v) & 0xffffffff
+    return s
+
+
 def build_exc_page():
     """Assemble the early high-vector diagnostic page (4 KiB max)."""
     srcp = os.path.join(SHIM_DIR, "exc_handler.S")
@@ -637,6 +654,7 @@ def build_shim(text_va, data_va):
             assert len(fdl) == 7288 and hashlib.sha256(fdl).hexdigest().startswith("065474b8"), "not the known sc2331_fdl.bin"
             with open(os.path.join(d, "wcn_fdl.h"), "w") as h:
                 h.write("static const uint8_t wcn_fdl[0x2000] = {%s};\n" % ",".join(map(str, fdl)))
+                h.write("#define WCN_FILE_SUM %#xu\n" % wifi_file())
             cflags += ["-DJ3_WIFI", f"-I{d}"]
         elf = os.path.join(d, "shim.elf")
         objs = []

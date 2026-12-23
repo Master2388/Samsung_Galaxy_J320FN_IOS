@@ -4502,3 +4502,24 @@ Wi-Fi part 4b. Still no network.
 - One log line caught it at work (step 6, five answers); all later ones show the final state.
 - 0 of 145,168 drawing jobs failed; storage healthy.
 - **Not tested yet:** larger transfers, more than one data line, a faster clock, the data-ready line.
+
+## Run 189: iOS's kernel sends the main firmware and radio settings to the Wi-Fi chip (built, not flashed yet)
+
+**Untested until it has booted.** Wi-Fi part 4c. Still no network.
+
+- **File on SYSTEM:** `/usr/share/j3wifi.bin`, 790,528 bytes: `sc2331_fw.bin` filled up to `0xc0000`, then this phone's 4096 bytes of radio settings.
+  `tools/mkxnu_j3.py` makes it from `fw/wifi/`; it is not in this repository. The kernel reads it with its own `vnode_open` and `vn_rdwr` and
+  compares a sum before the chip is touched.
+- **Faster:** four data lines, 19.2 MHz (24 MHz asked for; below the 25 MHz that every card must take). The chip's number is asked for again at that speed; if it does not come, the
+  driver goes back to one line at 400 kHz.
+- **Large transfers:** whole blocks of 512 bytes in one command, then the rest, as Linux does it for Samsung's driver.
+- **Ready signal:** in TWRP's log GPIO 97 was high for less than 0.1 ms. The driver watches the line and also reads the edge that the GPIO bank
+  remembers. That the bank remembers it with the interrupt off is a guess; the log says which of the two saw it. Limit 3 s.
+- **Then** the settings to channel 0, 2 s wait, a look whether the chip still answers, everything off as before. Samsung's texts
+  `start_calibration` and `end_calibration` go to its kernel only, not to the chip.
+- **Found while building:** the transfer area is strongly ordered memory; byte writes that the compiler joins at odd addresses would fault there.
+  Packets are now built in normal memory and copied in whole words (checked in the compiled code).
+- **`[J3W]`:** answers, error, step (18 = all done); chip number; ms until ready, how seen, fast; supply and card address; controller error; ms for the
+  firmware, channels, functions; bytes and time. Expected: `00170012 00233102` (23 answers) if the fast speed works at the first try.
+- **KERNEL and SYSTEM change** (SYSTEM: only the new file). Build options as in Run 187.
+- boot.img sha256 `6c650034bb8ffb50a033bb2b5a771539c70cb2d75a828e0e8abb1621dace4da0`. All host tests pass.

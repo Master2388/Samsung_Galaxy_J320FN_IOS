@@ -1,6 +1,7 @@
 /*
  * Wi-Fi chip SC2331 (Samsung: "marlin"), first parts: once, about a minute after the Home Screen, switch it on, load its
  * first small program over the serial line (Run 187), find it on its SDIO controller and ask for its number (Run 188),
+ * send the main firmware and this phone's radio settings from a file on SYSTEM (Run 189),
  * switch it off again.  No network in iOS yet.
  *
  * Registers as in the GPL Samsung kernel for this phone: drivers/misc/sprd_dwnload/sprd_power_ctl.c, the regulator and
@@ -61,9 +62,9 @@ static inline uint32_t rd(uintptr_t a) { return *(volatile uint32_t *)a; }
 static inline void wr(uintptr_t a, uint32_t v) { *(volatile uint32_t *)a = v; }
 static uint32_t ticks(void) { return ~rd(gpt0 + 0x30u); }
 
-/* For j3probe, commpage + 0xce0, eight words: magic, step | error << 8 | answers << 16, chip number, answer to CMD5 (voltages,
- * functions), supply switches after << 16 | card address, last error status of the controller, state of the channels
- * (room to write << 16 | status << 8 | functions ready), bytes received << 16 | time in ms.  Run 187 had other words. */
+/* For j3probe, commpage + 0xce0, eight words: magic, step | error << 8 | answers << 16, chip number, ms until the ready signal
+ * << 16 | how it was seen << 8 (1 line, 2 latch) | fast, supply switches after << 16 | card address, last error status of the
+ * controller, ms for the firmware << 16 | channels with data << 8 | functions ready, bytes on the serial line << 16 | time in ms */
 #define WIFI_SHARE_OFF 0xce0u
 static uint32_t w[8];
 static void publish(void)
@@ -179,8 +180,50 @@ static uint32_t load(void)
     return ask(4, 4) ? 16u : 0;
 }
 
-/* ---- SDIO: one data line, 400 kHz, no interrupts; every wait has an end ---- */
+/* ---- the file on SYSTEM: firmware and settings, read with the kernel's own functions ---- */
+#define FW_FILE       "/usr/share/j3wifi.bin"
+#define FW_LEN        0xc0000u
+#define RF_LEN        0x1000u
+#define FW_PART       0x20000u
+#define ctx_kernel    ((void *(*)(void))0x80103365)
+#define ctx_cred      ((void *(*)(void *))0x801033e9)
+#define vnode_open    ((int (*)(const char *, int, int, int, void **, void *))0x800ec85d)
+#define vnode_close   ((int (*)(void *, int, void *))0x800ec919)
+#define vn_rdwr       ((int (*)(int, void *, void *, int, uint32_t, uint32_t, int, int, void *, int *, void *))0x80100161)
+#define kernproc      (*(void *volatile *)0x80412134)
+static void *file;
+static uint32_t chunk[1024];
+
+/* one 4 KiB piece into chunk */
+static int file_read(uint32_t off)
+{
+    int left = -1;
+    return vn_rdwr(0, file, chunk, sizeof(chunk), off, 0, 2, 0, ctx_cred(ctx_kernel()), &left, kernproc) || left ? -1 : 0;
+}
+
+static uint32_t file_open(void)
+{
+    uint32_t off, sum = 0;
+    if (vnode_open(FW_FILE, 1, 0, 0, &file, ctx_kernel()) || !file)
+        return 40u;
+    for (off = 0; off < FW_LEN + RF_LEN; off += sizeof(chunk)) {
+        if (file_read(off))
+            return 41u;
+        sum = wcn_sum(sum, chunk, sizeof(chunk));
+    }
+    return sum == WCN_FILE_SUM ? 0 : 42u;
+}
+
+static void file_close(void)
+{
+    if (file)
+        (void)vnode_close(file, 1, ctx_kernel());
+    file = 0;
+}
+
+/* ---- SDIO, no interrupts; every wait has an end ---- */
 static uintptr_t sd;
+static uint32_t fast;                   /* four data lines, 19.2 MHz; else one, 400 kHz */
 static inline void wr16(uintptr_t a, uint32_t v) { *(volatile uint16_t *)a = (uint16_t)v; }
 static inline void wr8(uintptr_t a, uint32_t v) { *(volatile uint8_t *)a = (uint8_t)v; }
 #define SD_ERRORS  0x03ff8000u
@@ -197,29 +240,31 @@ static void sd_reset(uint32_t what)
         ;
 }
 
-/* n = 0: only a command; else n bytes between DMA_PA and the chip */
+/* n = 0: only a command; else n bytes between dma_at and the chip, from 512 on in whole blocks */
+static uint32_t dma_at = DMA_PA;
 static int sd_cmd(uint32_t index, uint32_t arg, uint32_t kind, uint32_t n, int write, uint32_t *answer)
 {
+    uint32_t blocks = n >> 9, limit = 3300u + (fast ? n >> 3 : n);
     uint32_t want = SD_CMD_END | (n ? SD_ALL_END : 0), got = 0, st, t0;
     wr8(sd + 0x2eu, 0x0eu);
     wr(sd + 0x30u, ~0u);
     wr(sd + 0x34u, want | SD_ERRORS);
     wr(sd + 0x38u, want | SD_ERRORS);   /* as in emmc.c; the line to the CPU is not enabled */
     if (n) {
-        wr16(sd + 4u, n | 0x7000u);
-        wr16(sd + 6u, 1u);
-        wr(sd, DMA_PA);
+        wr16(sd + 4u, (blocks ? 512u : n) | 0x7000u);
+        wr16(sd + 6u, blocks ? blocks : 1u);
+        wr(sd, dma_at);
     }
     wr(sd + 8u, arg);
     __asm__ volatile("dsb sy" ::: "memory");
-    wr(sd + 0x0cu, (index << 8 | (n ? 0x20u : 0) | kind) << 16 | (n ? (write ? 1u : 0x11u) : 0));
+    wr(sd + 0x0cu, (index << 8 | (n ? 0x20u : 0) | kind) << 16 | (n ? (write ? 1u : 0x11u) | (blocks > 1u ? 0x22u : 0) : 0));
     t0 = ticks();
     while ((got & want) != want) {
         uint32_t t = ticks() - t0;
         st = rd(sd + 0x30u);
         wr(sd + 0x30u, st);
         got |= st;
-        if (st & SD_ERRORS || t > 3300u) {
+        if (st & SD_ERRORS || t > limit) {
             w[5] = st & SD_ERRORS ? st : 0xffff0000u | index;
             sd_reset(6u);
             wr(sd + 0x34u, 0);
@@ -257,16 +302,227 @@ static int32_t chan_len(uint32_t chan)
     return a < 0 || b < 0 || c < 0 || a == 0xff || b == 0xff || c == 0xff ? -1 : a | b << 8 | c << 16;
 }
 
+/* n bytes between DMA_PA and a channel: whole blocks first, then the rest, as Linux does it */
+static int sd_move(int write, uint32_t chan, uint32_t n)
+{
+    uint32_t done = 0, a, now;
+    while (done < n) {
+        now = n - done >= 512u ? (n - done) & ~511u : n - done;
+        if (now > 511u * 512u)
+            return -1;
+        dma_at = DMA_PA + done;
+        if (sd_cmd(53, CMD53(write, 1, chan + done, now >= 512u ? CMD53_BLOCKS | now >> 9 : now), R1, now, write, &a))
+            return -1;
+        if (a & 0xcb00u) {
+            w[5] = a;
+            return -1;
+        }
+        done += now;
+    }
+    return 0;
+}
+
+static int sd_clock(uint32_t hz)
+{
+    uint32_t i, div = wcn_div(96000000u, hz);
+    wr16(sd + 0x2cu, 0);
+    wr16(sd + 0x2cu, (div & 0x300u) >> 2 | (div & 0xffu) << 8 | 1u);
+    for (i = 0; i < 20u && !(rd(sd + 0x2cu) & 2u); i++)
+        iosleep(1);
+    if (i == 20u)
+        return -1;
+    wr16(sd + 0x2cu, (rd(sd + 0x2cu) & 0xffffu) | 4u);
+    iosleep(2);
+    return 0;
+}
+
 #define CH_TO_CHIP   3u
 #define CH_FROM_CHIP 12u                /* bit 4 of register 0x841 */
 
+#define CH_SETTINGS  0u
+
+/* One packet to the first program and the answer; 0 = came, six bytes in say.  data: at most 8 bytes; a data part
+ * (command 2) is at DMA_PA + 8 already.  The memory at DMA_PA is strongly ordered: only whole, aligned words there. */
+static uint8_t say[8];
+static uint32_t sd_ask(uint32_t cmd, const uint8_t *data, uint32_t n)
+{
+    volatile uint32_t *dma = (volatile uint32_t *)DMA_PA;
+    union { uint8_t b[16]; uint32_t w[4]; } p;
+    uint32_t i;
+    int32_t len = 0;
+    int v = 0;
+    for (i = 0; data && i < n && i < 8u; i++)
+        p.b[8u + i] = data[i];
+    i = n;
+    n = wcn_packet(p.b, cmd, n);
+    dma[0] = p.w[0];
+    dma[1] = p.w[1];
+    if (cmd != 2u) {
+        dma[2] = p.w[2];
+        if (i > 4u)
+            dma[3] = p.w[3];
+    }
+    for (i = 0; i < 100u && (len = chan_len(CH_TO_CHIP)) < (int32_t)n; i++)
+        iosleep(5);
+    if (i == 100u)
+        return 30u;
+    if (sd_move(1, CH_TO_CHIP, n))
+        return 31u;
+    for (i = 0; i < 400u; i++) {
+        v = reg(0, 0, 0x841u, 0);
+        if (v >= 0 && v != 0xff && v & 0x10)
+            break;
+        if (i > 20u)
+            iosleep(5);
+    }
+    if (i == 400u)
+        return 32u;
+    len = chan_len(CH_FROM_CHIP);
+    if (len != 6)
+        return 33u;
+    if (sd_move(0, CH_FROM_CHIP, 6u))
+        return 34u;
+    p.w[0] = dma[0];
+    p.w[1] = dma[1];
+    for (i = 0; i < 6u; i++)
+        say[i] = p.b[i];
+    w[1] += 0x10000u;
+    return 0;
+}
+
+static uint32_t ask_number(void)
+{
+    uint32_t e = sd_ask(12, 0, 0);
+    if (e)
+        return e;
+    w[2] = (uint32_t)say[0] << 24 | (uint32_t)say[1] << 16 | (uint32_t)say[2] << 8 | say[3];
+    return w[2] >> 8 == 0x2331u ? 0 : 35u;
+}
+
+static uint32_t sd_ask_ok(uint32_t cmd, const uint8_t *data, uint32_t n)
+{
+    uint32_t e = sd_ask(cmd, data, n);
+    return e ? e : say[0] || say[1] != 0x80u ? 36u : 0;
+}
+
+/* four data lines and 19.2 MHz (below the 25 MHz that every card must take); back to slow if the chip's number does not come */
+static uint32_t go_fast(void)
+{
+    int v = reg(0, 0, 7, 0);
+    if (v < 0 || reg(1, 0, 7, ((uint32_t)v & ~3u) | 0x82u) < 0)
+        return 37u;
+    wr8(sd + 0x28u, 2u);
+    fast = 1u;
+    if (!sd_clock(24000000u) && !ask_number())
+        return 0;
+    fast = 0;
+    sd_reset(6u);
+    wr8(sd + 0x28u, 0);
+    if (sd_clock(400000u) || reg(1, 0, 7, (uint32_t)v & ~3u) < 0)
+        return 38u;
+    return ask_number();
+}
+
+static uint32_t file_to_dma(uint32_t off, uint32_t n, uint32_t at)
+{
+    volatile uint32_t *d = (volatile uint32_t *)(DMA_PA + at);
+    uint32_t i;
+    for (; n; n -= sizeof(chunk), off += sizeof(chunk)) {
+        if (file_read(off))
+            return 43u;
+        for (i = 0; i < 1024u; i++)
+            *d++ = chunk[i];
+    }
+    return 0;
+}
+
+/* The chip says "ready" with one pulse of about 0.1 ms on GPIO 97 (bank 6, bit 1).  The bank remembers a rising edge in its raw
+ * status even with the interrupt off; the line itself is watched as well. */
+#define RDY_BANK 0x300u
+#define RDY_BIT  2u
+static uint32_t rdy_is;
+static void ready_arm(void)
+{
+    uintptr_t b = gpio + RDY_BANK;
+    rdy_is = rd(b + 0x0cu) & RDY_BIT;
+    wr(b + 0x18u, rd(b + 0x18u) & ~RDY_BIT);    /* no interrupt */
+    wr(b + 4u, rd(b + 4u) | RDY_BIT);
+    wr(b + 8u, rd(b + 8u) & ~RDY_BIT);
+    wr(b + 0x0cu, rd(b + 0x0cu) & ~RDY_BIT);    /* edge, */
+    wr(b + 0x10u, rd(b + 0x10u) & ~RDY_BIT);    /* not both, */
+    wr(b + 0x14u, rd(b + 0x14u) | RDY_BIT);     /* rising */
+    wr(b + 0x24u, RDY_BIT);
+}
+static uint32_t ready_wait(void)
+{
+    uintptr_t b = gpio + RDY_BANK;
+    uint32_t t0 = ticks(), t, seen = 0;
+    do {
+        t = ticks() - t0;
+        seen = (rd(b) & RDY_BIT ? 1u : 0) | (rd(b + 0x1cu) & RDY_BIT ? 2u : 0);
+        if (t > 9900u)
+            iosleep(1);
+    } while (!seen && t < 98304u);
+    w[3] |= (t / 33u) << 16 | seen << 8;
+    return seen;
+}
+static void ready_done(void)
+{
+    uintptr_t b = gpio + RDY_BANK;
+    wr(b + 0x24u, RDY_BIT);
+    wr(b + 0x0cu, rd(b + 0x0cu) | rdy_is);
+}
+
+static uint32_t firmware(void)
+{
+    static const uint8_t at[8] = { 0, 0x10, 0, 0, 0, 0x0c, 0, 0 };      /* address 0x100000, length 0xc0000 */
+    uint32_t i, off, e, t0 = ticks();
+    int v;
+    if ((e = sd_ask_ok(1, at, 8)))
+        return e + 20u;
+    step(13);
+    for (off = 0; off < FW_LEN; off += FW_PART) {
+        if ((e = file_to_dma(off, FW_PART, 8u)))
+            return e;
+        if ((e = sd_ask_ok(2, 0, FW_PART)))
+            return e + 30u;
+    }
+    if ((e = sd_ask_ok(3, 0, 0)))
+        return e + 40u;
+    w[6] = ((ticks() - t0) / 33u) << 16;
+    step(14);
+    ready_arm();
+    if ((e = sd_ask_ok(4, at, 4))) {
+        ready_done();
+        return e + 50u;
+    }
+    step(15);
+    i = ready_wait();
+    ready_done();
+    if (!i)
+        return 44u;
+    step(16);
+    iosleep(50);
+    if ((e = file_to_dma(FW_LEN, RF_LEN, 0)))
+        return e;
+    if (sd_move(1, CH_SETTINGS, RF_LEN))
+        return 45u;
+    step(17);
+    iosleep(2000);                      /* does it stay alive? */
+    if ((v = reg(0, 0, 0x841u, 0)) < 0)
+        return 46u;
+    w[6] |= (uint32_t)v << 8;
+    if ((v = reg(0, 0, 3, 0)) < 0)
+        return 47u;
+    w[6] |= (uint32_t)v;
+    return v & 2 ? 0 : 48u;
+}
+
 static uint32_t sdio_part(void)
 {
-    volatile uint8_t *dma = (volatile uint8_t *)DMA_PA;
-    uint8_t p[12];
-    uint32_t i, a = 0, rca, div, n;
-    int32_t len;
+    uint32_t i, a = 0, rca, n;
     int v = 0;
+    fast = 0;
     wr(sd + 0x38u, 0);
     wr(sd + 0x34u, 0);
     sd_reset(1u);
@@ -275,14 +531,8 @@ static uint32_t sdio_part(void)
     wr(sd + 0x88u, 3u);
     wr8(sd + 0x28u, 0);                 /* one data line, simple DMA */
     wr16(sd + 0x3eu, 0);
-    div = wcn_div(96000000u, 400000u);
-    wr16(sd + 0x2cu, 0);
-    wr16(sd + 0x2cu, (div & 0x300u) >> 2 | (div & 0xffu) << 8 | 1u);
-    for (i = 0; i < 20u && !(rd(sd + 0x2cu) & 2u); i++)
-        iosleep(1);
-    if (i == 20u)
+    if (sd_clock(400000u))
         return 20u;
-    wr16(sd + 0x2cu, (rd(sd + 0x2cu) & 0xffffu) | 4u);
     iosleep(10);
     step(8);
 
@@ -291,10 +541,9 @@ static uint32_t sdio_part(void)
         iosleep(20);
     if (i == 20u)
         return 21u;
-    w[3] = a;
-    if (!(a & 0x360080u))
-        return 22u;                     /* no voltage in common */
     n = a & 0x360080u;
+    if (!n)
+        return 22u;                     /* no voltage in common */
     for (i = 0; i < 50u; i++) {
         if (sd_cmd(5, n, R4, 0, 0, &a))
             return 23u;
@@ -302,7 +551,6 @@ static uint32_t sdio_part(void)
             break;
         iosleep(10);
     }
-    w[3] = a;
     if (i == 50u)
         return 24u;
     if (sd_cmd(3, 0, R1, 0, 0, &rca) || !(rca >> 16))
@@ -318,40 +566,17 @@ static uint32_t sdio_part(void)
         iosleep(10);
     if (i == 50u)
         return 28u;
-    w[6] = (uint32_t)v;
     if (reg(1, 0, 0x110u, 0) < 0 || reg(1, 0, 0x111u, 2) < 0)                   /* its blocks: 512 bytes */
         return 29u;
     step(10);
-
-    for (i = 0; i < 50u && (len = chan_len(CH_TO_CHIP)) < 12; i++)
-        iosleep(10);
-    if (i == 50u)
-        return 30u;
-    w[6] |= (uint32_t)len << 16;
-    n = wcn_ask_chip(p);
-    for (i = 0; i < n; i++)
-        dma[i] = p[i];
-    if (sd_cmd(53, CMD53(1, 1, CH_TO_CHIP, n), R1, n, 1, &a) || a & 0xcb00u)
-        return 31u;
+    if ((a = ask_number()))
+        return a;
     step(11);
-    for (i = 0; i < 100u; i++) {
-        v = reg(0, 0, 0x841u, 0);
-        if (v >= 0 && v != 0xff && v & 0x10)
-            break;
-        iosleep(10);
-    }
-    w[6] |= (uint32_t)(v & 0xff) << 8;
-    if (i == 100u)
-        return 32u;
-    len = chan_len(CH_FROM_CHIP);
-    if (len < 4 || len > 64)
-        return 33u;
-    for (i = 0; i < 64u; i++)
-        dma[i] = 0;
-    if (sd_cmd(53, CMD53(0, 1, CH_FROM_CHIP, (uint32_t)len), R1, (uint32_t)len, 0, &a) || a & 0xcb00u)
-        return 34u;
-    w[2] = (uint32_t)dma[0] << 24 | (uint32_t)dma[1] << 16 | (uint32_t)dma[2] << 8 | dma[3];
-    return w[2] >> 8 == 0x2331u ? 0 : 35u;
+    if ((a = go_fast()))
+        return a;
+    w[3] = fast;
+    step(12);
+    return firmware();
 }
 
 static uint32_t try_sdio(uintptr_t ckg, uintptr_t pin)
@@ -465,11 +690,14 @@ static void wifi_thread(void *arg, int r)
         iosleep(1000);
     step(1);
     t0 = ticks();
-    err = try_it();
+    err = file_open();                  /* before the chip is touched */
+    if (!err)
+        err = try_it();
+    file_close();
     w[1] |= err << 8;
     w[7] += ((ticks() - t0) / 33u) & 0xffffu;
     if (!err)
-        step(12);
+        step(18);
     publish();
     for (;;)
         iosleep(3600000u);
