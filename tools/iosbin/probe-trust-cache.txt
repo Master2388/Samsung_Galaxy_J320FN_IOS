@@ -23,9 +23,9 @@ a884c943e9723e97fea7f09e6977aca6c814143a
 923c5e44a6a03c4a324f348a5629235b1f671daf
 # /usr/libexec/j3touchd (Run160: power button, no system sleep)
 373cac862105a38b61926ea97fe7033c0898329f
-# libj3probe.dylib (Run160: flashlight button, screen wake)
-4b8e0eeb2877e1101447882594fd2848b5ddeda8
-# /usr/libexec/j3gltest (Run159: OpenGL ES test)
-a9836c363e1275ad7605726ad3261aab09b53e4c
+# libj3probe.dylib (Run161: Control Center log)
+b9378cde8889f87149348ad9d50ce502c0d80cc6
+# /usr/libexec/j3gltest (Run161: OpenGL ES test, speed breakdown)
+f3aef2965aa300c433c398fd7a3763d484268f5b
 # Mali400GLDriverEX.bundle (Run159: Mesa lima for iOS)
 df3222f12b440911cab5306fc075ef4af7168c86

@@ -399,6 +399,32 @@ static int run(void)
         glFinish();
     }
     t1 = mach_absolute_time() - t0;
+    {   /* what the time goes to: layers, blending, height of the drawn area; pixel time is in 1/32768 s */
+        static const struct { int layers, blend, w, h; } c[] = {
+            { 0, 0, 720, 1280 }, { 1, 0, 720, 1280 }, { 1, 1, 720, 1280 }, { 4, 1, 360, 640 }, { 4, 0, 720, 1280 } };
+        for (unsigned k = 0; k < sizeof(c) / sizeof(c[0]); k++) {
+            uint32_t a[8] = {0}, b[8] = {0};
+            size_t z = sizeof(a);
+            uint64_t s;
+            (c[k].blend ? glEnable : glDisable)(0x0be2);
+            glViewport(0, 0, c[k].w, c[k].h);
+            IOConnectCallStructMethod(conn, 41, NULL, 0, a, &z);
+            s = mach_absolute_time();
+            for (n = 0; n < 10; n++) {
+                glClear(0x4100);
+                for (int l = 0; l < c[k].layers; l++)
+                    glDrawArrays(4, 0, 6);
+                glFinish();
+            }
+            s = mach_absolute_time() - s;
+            z = sizeof(b);
+            IOConnectCallStructMethod(conn, 41, NULL, 0, b, &z);
+            SAY("speed %d layers blend %d %dx%d: 10 frames %u ms, gp %u pp %u", c[k].layers, c[k].blend, c[k].w, c[k].h,
+                (unsigned)(s * 1000 / 32768), b[4] - a[4], b[5] - a[5]);
+        }
+        glEnable(0x0be2);
+        glViewport(0, 0, 720, 1280);
+    }
     SAY("full screen, 4 layers: 60 frames in %u ms", (unsigned)(t1 * 1000 / 32768));
     SHOW("GL 9 full screen %u ms/frame", (unsigned)(t1 * 1000 / 32768 / 60));
     counters();

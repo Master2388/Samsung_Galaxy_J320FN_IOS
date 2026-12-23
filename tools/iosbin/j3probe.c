@@ -879,6 +879,31 @@ static void rep_menu_held(id self, SEL cmd)
     wtime("HOME held");
     orig_menu_held(self, cmd);
 }
+/* Control Center opens from the lock screen but not from the home screen: log every condition iOS checks. */
+typedef BOOL (*cc_begin_fn_t)(id, SEL, id);
+ORIG(cc_begin, cc_begin_fn_t);
+ORIG(cc_show, void1_fn_t);
+static BOOL rep_cc_begin(id self, SEL cmd, id g)
+{
+    id dm = m0((id)objc_getClass("SBSystemGestureManager"), "mainDisplayManager");
+    id ic = m0((id)objc_getClass("SBIconController"), "sharedInstance");
+    BOOL r = orig_cc_begin(self, cmd, g);
+    wkv("CC begin", "result", (unsigned long)(r & 0xff));
+    if (dm) wkv("CC", "general", (unsigned long)(((BOOL (*)(id, SEL, unsigned))objc_msgSend)(dm, S("isGestureWithTypeAllowed:"), 3) & 0xff));
+    wkv("CC", "allows", (unsigned long)(mb0(self, "allowShowTransitionSystemGesture") & 0xff));
+    wkv("CC", "transition", (unsigned long)(mb0(self, "allowShowTransition") & 0xff));
+    wkv("CC", "moving", (unsigned long)(mb0(self, "isTransitioning") & 0xff));
+    wkv("CC", "presented", (unsigned long)(mb0(self, "isPresented") & 0xff));
+    wkv("CC", "grabber", (unsigned long)(mb0(self, "isGrabberVisible") & 0xff));
+    if (responds(ic, "isScrolling")) wkv("CC", "icons scroll", (unsigned long)(mb0(ic, "isScrolling") & 0xff));
+    if (responds(ic, "isFolderScrolling")) wkv("CC", "folder scrolls", (unsigned long)(mb0(ic, "isFolderScrolling") & 0xff));
+    return r;
+}
+static void rep_cc_show(id self, SEL cmd, id g)
+{
+    wkv("CC gesture", "state", (unsigned long)((long (*)(id, SEL))objc_msgSend)(g, S("state")));
+    orig_cc_show(self, cmd, g);
+}
 static BOOL rep_gesture_running(id self, SEL cmd)
 {
     return home_force ? 0 : orig_gesture_running(self, cmd);
@@ -1290,6 +1315,8 @@ __attribute__((constructor)) static void probe_init(void)
         install_inst("AVFlashlight", "setFlashlightLevel:withError:", (IMP)rep_fl_set, &old);
         install_inst("AVFlashlight", "flashlightLevel", (IMP)rep_fl_level, &old);
     }
+    install_inst("SBControlCenterController", "gestureRecognizerShouldBegin:", (IMP)rep_cc_begin, (IMP *)&orig_cc_begin);
+    install_inst("SBControlCenterController", "_handleShowControlCenterGesture:", (IMP)rep_cc_show, (IMP *)&orig_cc_show);
     install_inst("SBSystemGestureManager", "isAnyGestureRunning", (IMP)rep_gesture_running, (IMP *)&orig_gesture_running);
     install_inst("SBToAppsWorkspaceTransaction", "_beginTransition", (IMP)rep_tx_begin, (IMP *)&orig_tx_begin);
     install_inst("SBToAppsWorkspaceTransaction", "_synchronizeWithSceneUpdates", (IMP)rep_tx_sync, (IMP *)&orig_tx_sync);

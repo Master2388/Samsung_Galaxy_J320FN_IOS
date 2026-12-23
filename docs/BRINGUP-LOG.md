@@ -3803,7 +3803,7 @@ Result (var160, photo IMG_1267):
 - **Cause, very likely:** `com.apple.jetsamproperties.N94.plist` gives every daemon without its own entry 5 MB. The
   test had none, and compiling a shader needs much more. My mistake in Run 158. Not proven until a run gets past it.
 
-## Run 160 (flashed 23 Dec 13:29, test in progress): test with 200 MB, screen off and wake, power button, flashlight
+## Run 160 (flashed 23 Dec 13:29): graphics test passes, power button, wake and flashlight work: test with 200 MB, screen off and wake, power button, flashlight
 
 - `allow_daemon.py` takes a memory limit; `com.j3.gltest` gets 200 MB.
 - **Screen off** (`disp.c`): iOS shows an empty frame and then asks for display power off (IOMobileFramebuffer slot 277,
@@ -3818,7 +3818,7 @@ Result (var160, photo IMG_1267):
 - Log: `[J3D] dark,offs,ons,requests,empty` and `[J3D] torch want,now,err,tries,regs`.
 - boot.img sha256 `aa486b7d...9e96`, rootfs `1fa5305e...a4e7`.
 
-### Run 160 so far (seen on the phone, logs not pulled yet)
+### Run 160 result
 
 - The graphics test passed the shaders, texture, blending and depth steps, showed `GL 8 checks: 0 wrong` and then the
   turning cube. So Mesa renders inside iOS on the Mali-400. The new memory limit was the change that mattered.
@@ -3831,9 +3831,25 @@ Result (var160, photo IMG_1267):
 - **Flashlight works**, from Control Center on the lock screen: the first driver that writes to the SM5701.
 - Control Center opens by an edge swipe on the lock screen but not on the home screen. Touches do reach row 1271 of
   1280, so it is not the touch range; cause unknown.
-- Home button wake and automatic lock: not reported yet.
+- **Logs (var163):** the home button woke the screen both times. The torch was switched on and off twice without an error,
+  and the chip's mode register was back at its old value. `SleepDisabled` was accepted. iOS asked for the automatic lock
+  once and was allowed to; whether it locked was not seen.
+- **Graphics test:** 3278 jobs, 0 failed. The cube takes about 1.3 ms of pixel time per frame, but a full screen with four
+  see-through layers 230 ms, roughly ten times more than expected at 153.6 MHz. Cause unknown; this has to be fixed
+  before iOS itself can use the chip.
+- The phone was on USB power, so the log cannot say what a black screen costs.
 
-## Bigger storage: 1 GiB to 4.9 GiB (built, NOT on the phone)
+## Run 161 (built, UNTESTED): bigger storage, whole screen dark, time zone, Control Center log
+
+- Kernel with `J3_VAR=big` and the enlarged `/var` (below), made from var163: 9 changed blocks, everything else identical.
+- Screen off covers the whole screen, also during the graphics test.
+- Time zone: the `localtime` link now names the user's zone. Why Setup does not save it is still open.
+- `j3probe` logs each condition for the Control Center swipe (`CC ...`). iOS also refuses system gestures while it
+  thinks a folder is scrolling; whether that is the cause here is a guess.
+- The graphics test measures clearing, one layer, blending, four layers and a smaller area separately.
+- boot.img sha256 `d9ec6ee6...f4d5`, rootfs `1b9ba892...1f4a`.
+
+### Bigger storage: 1 GiB to 4.9 GiB
 
 - iOS shows 1 GB because md1 is only the first 1 GiB of `userdata` (4.91 GiB). `J3_VAR=big` uses all but the last
   16 MiB, which keep the crash log.
