@@ -4479,3 +4479,18 @@ Wi-Fi part 4a: power and the first small program. No network yet.
 - **Supply:** only bit 13 of the switch register changed (`ecf7` to `ccf7`), and it was `ecf7` again afterwards. The voltage was at 1.6 V already (`140`), so it was
   not written. The pins were as in TWRP; the serial port's clock was at its 26 MHz source and was put back to it.
 - 0 of 266,497 drawing jobs failed; storage healthy.
+
+## Run 188: iOS's kernel asks the Wi-Fi chip for its number over SDIO (built, not flashed yet)
+
+**Untested until it has booted.** Wi-Fi part 4b. Still no network.
+
+- **`tools/xnushim_j3/wifi.c`:** after the first program (Run 187) the chip stays on, the kernel starts the chip's own SDIO controller (`0x20400000`,
+  400 kHz, one data line), looks for the chip (CMD5, CMD3, CMD7), switches its function 1 on and asks for its number, as TWRP did. Then
+  everything off as in Run 187. Every wait has an end; no interrupts are used.
+- **The storage driver is not touched:** other controller, own 1 KiB transfer area at `0x9fe40000` (`emmc.c` uses the first 32 KiB of that megabyte).
+- **Checked in TWRP (reading only):** the six SDIO pins and the clock source (76.8 MHz) are as the driver sets them.
+- **`tests/wcn_test.c`:** the question is byte for byte the one that the chip answered in TWRP; command words; clock divider.
+- **`[J3W]` has new words:** answers, error, step; chip number; voltages; supply and card address; controller error; channels; bytes and time. The
+  text in front still names Run 187's words, because the log program did not change. Expected: `000c000c 00233102`.
+- **Only KERNEL changes.** Build options as in Run 187.
+- boot.img sha256 `35a93b4c20d124d3df81146b08dcf3cdf777f69d4e2e835997a442b1f088bc5f`. All host tests pass.

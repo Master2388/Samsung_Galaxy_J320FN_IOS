@@ -91,7 +91,11 @@ half has to be written new after Samsung's GPL driver (`drivers/net/wireless/sc2
    (`/dev/power_ctl`) and the serial line (`/dev/ttyS0`), so this step can be tried from TWRP without a build.
 2. **Done:** load the first loader, then the chip number over SDIO (`0x233102`).
 3. **Done:** load the firmware and send the calibration.
-4. Scan: a list of networks in the log.
+4. Our own driver in iOS's kernel, up to a list of networks in the log:
+   - 4a. **Done (Run 187):** power, first program over the serial line.
+   - 4b. **Built, not tested (Run 188):** our own SDIO driver, chip number.
+   - 4c. Main firmware and radio settings.
+   - 4d. Scan.
 5. `en0`, connect to a WPA2 network, Settings and Safari.
 
 ## Sources

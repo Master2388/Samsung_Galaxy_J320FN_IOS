@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "../tools/xnushim_j3/wcn_frame.h"
+#include "../tools/xnushim_j3/wcn_sdio.h"
 
 static uint32_t feed(struct wcn_rx *r, const uint8_t *b, uint32_t n)
 {
@@ -40,6 +41,19 @@ int main(void)
     n = wcn_pack(out, raw, 2, WCN_DATA);
     assert(n <= sizeof(out) && !feed(&r, out, n));              /* longer than any answer: dropped, no overflow */
     assert(feed(&r, ack, sizeof(ack)) == 6);
+    {   /* SDIO: the packet that the chip answered in TWRP; words as in the SDIO specification */
+        static const uint8_t chip[12] = { 4, 0, 12, 0, 0xff, 0xff, 0xef, 0xff, 0, 0, 0, 0 };
+        uint8_t p[12];
+        memset(p, 0xaa, sizeof(p));
+        assert(wcn_ask_chip(p) == 12 && !memcmp(p, chip, 12));
+        assert(CMD52(1, 0, 6, 8) == 0x80000c08u && CMD52(0, 0, 0x841, 0) == 0x00108200u);
+        assert(CMD53(1, 1, 3, 12) == 0x9400060cu && CMD53(0, 1, 12, 6) == 0x14001806u);
+        for (i = 100000; i < 50000000; i += 77777) {
+            uint32_t d = wcn_div(96000000u, i);
+            assert(96000000u / (2 * (d + 1)) <= i);
+        }
+        assert(wcn_div(96000000u, 400000u) == 119);
+    }
     puts("wcn OK");
     return 0;
 }
