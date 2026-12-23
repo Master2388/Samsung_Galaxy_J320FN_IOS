@@ -931,6 +931,40 @@ static struct pipe_resource *ensure_scanout_res(struct pipe_screen *scr, uint32_
     return r;
 }
 
+static struct {
+    void *surf;
+    struct pipe_resource *pt;
+    uint32_t copies;
+} g_bb_swap[8];
+
+/* A 720x1280 surface is not always a picture for the panel: iOS also draws the app switcher's saved app pictures into
+ * one.  A page flip leaves the IOSurface itself empty, so those were saved black (Runs 162 to 166).  Only the display's
+ * own surfaces are used again and again: also copy the pixels the first few times each new surface is finished. */
+#define BB_COPIES 6u
+static void bb_copy_back(void *surf, struct lima_resource *lres)
+{
+    int copy = 0;
+    pthread_mutex_lock(&gles_mtx);
+    for (int i = 0; i < 8; i++)
+        if (g_bb_swap[i].surf == surf && g_bb_swap[i].copies < BB_COPIES) {
+            g_bb_swap[i].copies++;
+            copy = 1;
+        }
+    pthread_mutex_unlock(&gles_mtx);
+    if (!copy || (size_t)lres->levels[0].offset + 1280u * 2880u > lres->bo->size)
+        return;
+    mali_wait_idle();
+    const uint8_t *src = (const uint8_t *)lima_bo_map(lres->bo);
+    if (!src || IOSurfaceLock(surf, 0, NULL) != 0)
+        return;
+    uint8_t *dst = (uint8_t *)IOSurfaceGetBaseAddress(surf);
+    size_t bpr = IOSurfaceGetBytesPerRow(surf);
+    if (dst && bpr >= 2880u && IOSurfaceGetHeight(surf) >= 1280u)
+        for (uint32_t y = 0; y < 1280u; y++)
+            memcpy_neon(dst + y * bpr, src + lres->levels[0].offset + y * 2880u, 2880u);
+    IOSurfaceUnlock(surf, 0, NULL);
+}
+
 struct dirty_snap {
     void *surf;
     struct pipe_resource *pt;
@@ -1091,6 +1125,7 @@ static int flush_current_fbo_iosurf(char tag)
                         IOSurfaceUnlock(s->surf, 1, NULL);
                     }
                 }
+                bb_copy_back(s->surf, src_lres);
                 if (g_sc_log < 24u) {
                     uint32_t t1 = now_ms();
                     g_sc_log++;
@@ -2159,10 +2194,6 @@ static void bind_iosurf_slot(void *owner, int is_rb, GLuint obj_id, void *surf, 
 
 extern void _mesa_update_renderbuffer_surface(struct gl_context *ctx, struct gl_renderbuffer *rb);
 
-static struct {
-    void *surf;
-    struct pipe_resource *pt;
-} g_bb_swap[8];
 static uint32_t g_bb_swap_next = 0;
 
 static uint8_t swiz_texImageIOSurface(void *self, void *cmd,
@@ -2237,6 +2268,7 @@ static uint8_t swiz_texImageIOSurface(void *self, void *cmd,
                 }
                 CFRetain(surf);
                 g_bb_swap[slot].surf = surf;
+                g_bb_swap[slot].copies = 0;
                 pipe_resource_reference(&g_bb_swap[slot].pt, new_pt);
                 pthread_mutex_unlock(&gles_mtx);
             }

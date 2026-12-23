@@ -251,6 +251,9 @@ static uint32_t fail(uint32_t code, uint32_t mmu, uint32_t raw)
     return code;
 }
 
+/* Watch the chip this long before sleeping.  Run 166: a full-screen picture keeps it busy for 3 to 8 ms, but a
+ * sleep of "1 ms" took 5 to 27 ms on average, so pictures took 10 to 33 ms. */
+#define SPIN MS(12)
 static uint32_t run_gp(const uint32_t *r)
 {
     uint32_t cmd = (r[0] != r[1] ? 1u : 0u) | (r[2] != r[3] ? 2u : 0u), i, raw, t0, t;
@@ -272,7 +275,7 @@ static uint32_t run_gp(const uint32_t *r)
             break;
         if (t > MS(2000))
             return fail(0x92u, 0, raw);
-        if (t > MS(3))
+        if (t > SPIN)
             iosleep(1);
     }
     wr(gpu + GP_CLEAR, 0x7fffffu);
@@ -352,7 +355,7 @@ static uint32_t run_pp(const struct pp_submit *p)
             wr(gpu + M_PP(i) + PP_CLEAR, 0x1fffu);
             left &= ~(1u << i);
         }
-        if (left && t > MS(3)) {
+        if (left && t > SPIN) {
             iosleep(1);
             j3_mali_perf[9]++;
         }

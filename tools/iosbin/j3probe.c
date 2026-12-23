@@ -1212,8 +1212,8 @@ static void log_perf(void)
     const volatile unsigned *t = (const volatile unsigned *)0xffff4d80u;
     unsigned i;
     if (t[0] != 0x4a335046u) return;
-    wstr("[J3F] lost0,lost1,late0,late1 | flips,slow,unlatched,copies | binds,swaps | jobs,failed,err,raw,gp,pp,fault,init | pace: pictures,draw,show,ios | full,ticks,other,ticks | clk,sleeps | full: 1024 cycles,1024 reads");
-    for (i = 1; i < 31; i++) { wstr(" "); whex(t[i]); }
+    wstr("[J3F] lost0,lost1,look1 ticks,n | flips,slow,unlatched,copies | binds,swaps | jobs,failed,err,raw,gp,pp,fault,init | pace: pictures,draw,show,ios | full,ticks,other,ticks | clk,sleeps | full: 1024 cycles | look0 ticks,n");
+    for (i = 1; i < 32; i++) { wstr(" "); whex(t[i]); }
     wraw("\n", 1);
 }
 
@@ -1405,7 +1405,7 @@ __attribute__((constructor)) static void probe_init(void)
     stop_reconnect_loops();
     start_sampler();
     install_class("SBFDeviceLockController", "_selectDeviceLockModel", (IMP)rep_select_model, (IMP *)&orig_select_model);
-    install_class("SBFStaticWallpaperView", "_setupWallpaperImage:treated:forceNoTreatment:", (IMP)rep_wp_setup, (IMP *)&orig_wp_setup);
+    install_inst("SBFStaticWallpaperView", "_setupWallpaperImage:treated:forceNoTreatment:", (IMP)rep_wp_setup, (IMP *)&orig_wp_setup);
     install_inst("SBFDeviceLockController", "deviceLockModelRequestsDeviceWipe:", (IMP)rep_wipe_req, (IMP *)&orig_wipe_req);
     install_inst("SBFDeviceLockController", "_keybagLockStateChangedTo:", (IMP)rep_keybag_changed, (IMP *)&orig_keybag_changed);
     install_inst("SBDeviceLockController", "_wipeDevice", (IMP)rep_sb_wipe, (IMP *)&orig_sb_wipe);

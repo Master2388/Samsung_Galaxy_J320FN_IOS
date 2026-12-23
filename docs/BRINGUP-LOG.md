@@ -3999,12 +3999,34 @@ Result (user report and var168):
   service `assetsd` is switched off in this rootfs.
 - App switcher: the app pictures look glitchy (user report, photo to follow). Cause not known.
 
-## Run 166 (flashed 23 Dec, result pending): wallpaper without the darkening step
+## Run 166 (boots, wallpaper still black, swiping the same): wallpaper without the darkening step
 
 - `j3probe.c`: the method above is always called with "no treatment", so the stored picture is shown as it is. It logs what iOS
   had asked for (`WALLPAPER`). Side effect: no gradient behind the clock and labels.
 - `mali.c`: pixel core 0 counts working cycles and bus reads of full-screen jobs, to tell whether the chip calculates or waits
-  for memory. In `[J3F]` they replace the RAM clock registers. Untested on the phone.
+  for memory. In `[J3F]` they replace the RAM clock registers.
+
+Result (user report, photo and var169):
+
+- **Wallpaper:** the change never ran. It was attached as a class method, but this is an instance method (`no-method` in the
+  log). So the idea is still untested. The prepared picture is still all black.
+- **Swiping: the driver's waiting costs the time, not the chip.** Per full-screen job, pixel core 0 counted 1.2 to 3.1 million
+  working cycles, 3 to 8 ms at 384 MHz, but the driver saw the end after 10 to 33 ms. After 3 ms it slept with `IOSleep(1)`;
+  from the logged number of sleeps, each took 5 to 27 ms on average, and 222 ms once on an idle phone. The timers themselves
+  are at most 0.2 ms late. This also fits Run 163, where a faster clock changed nothing. Only core 0 of the two is counted.
+- Why a sleeping thread runs so late is not known. A guess: an idle core is not woken for it.
+- **App switcher:** cards black (photo). The saved pictures of Settings, Clock and App Store are 720x1280 and completely black;
+  Calculator's (640x960), and Calendar's and Maps' from before Run 162, are right. From the code: the graphics driver takes
+  every 720x1280 surface for a picture for the panel and flips to it, and never writes the pixels to the IOSurface. A
+  regression of Run 162.
+
+## Run 167 (built and tested on the Mac, not flashed): no sleeping during a drawing, app pictures, wallpaper
+
+- `mali.c`: watches the chip for up to 12 ms before it sleeps. Cost: one CPU core is busy meanwhile.
+- `disp.c`: measures how late the 2 ms looks at the panel come, for each core (`look0`, `look1` in `[J3F]`).
+- `gles_mesa.c`: the first 6 times a new 720x1280 surface is finished, its pixels are also copied to the IOSurface. Pictures
+  already saved black stay black until the app is left again.
+- `j3probe.c`: wallpaper change attached as an instance method.
 
 ## Real date and time (works, Run 159)
 

@@ -208,16 +208,28 @@ static uint32_t shown = DISP_FB_PA, next_pa, next_seq, next_wait, latch_wait, la
 /* After a flip: look every 2 ms whether the panel has taken it over, not only at the 60 Hz tick (Run 164: 21 to 30 ms
  * per picture were lost there). */
 static void *latch_tc;
+extern uintptr_t gpt0;
+static uint32_t pace_now(void) { return ~*(volatile uint32_t *)(gpt0 + 0x30u); }
+/* how much later than asked these looks come, by the core they run on: ticks, count for core 0, then core 1 */
+static volatile uint32_t late_look[4];
+static uint32_t latch_armed;
+static void late_note(void)
+{
+    uint32_t c, d = pace_now() - latch_armed;
+    __asm__ volatile("mrc p15, 0, %0, c0, c0, 5" : "=r"(c));
+    c = (c & 1u) * 2u;
+    late_look[c] += d > 66u ? d - 66u : 0u;     /* 2 ms = 65.5 ticks */
+    late_look[c + 1u]++;
+}
 static void latch_again(void)
 {
     uint64_t dl = 0;
     if (!latch_tc)
         return;
+    latch_armed = pace_now();
     clk_int_deadline(2, 1000000, &dl);
     tc_enter_delayed(latch_tc, dl);
 }
-extern uintptr_t gpt0;
-static uint32_t pace_now(void) { return ~*(volatile uint32_t *)(gpt0 + 0x30u); }
 volatile uint32_t j3_flips[4];          /* flips, not ready in time, not latched in time, copies */
 
 static void show_at(uint32_t pa)
@@ -411,13 +423,13 @@ static void perf_publish(void)
         return;
     w += PERF_SHARE_OFF / 4u;
     if (!ok) {
-        for (i = 0; i < 31u; i++)
+        for (i = 0; i < 32u; i++)
             if (w[i])
                 return;                 /* in use after all */
         ok = 1;
     }
     for (i = 0; i < 4u; i++) {
-        w[1u + i] = j3_timer_lost[i];
+        w[1u + i] = i < 2u ? j3_timer_lost[i] : late_look[i];
         w[5u + i] = j3_flips[i];
     }
     w[9] = j3_scan_binds;
@@ -427,7 +439,8 @@ static void perf_publish(void)
     for (i = 0; i < 10u; i++)
         w[19u + i] = i < 4u ? j3_pace[i] : j3_mali_perf[i];
     w[29] = j3_mali_cycles[0];
-    w[30] = j3_mali_cycles[1];
+    w[30] = late_look[0];
+    w[31] = late_look[1];
     w[0] = 0x4a335046u;                 /* J3PF */
 }
 
@@ -437,6 +450,7 @@ static void exy_latch_tick(void *p0, void *p1)
     void *gate = p0 ? *(void **)((uint8_t *)p0 + 0x970) : 0;
     void **gvt = gate ? *(void ***)gate : 0;
     (void)p1;
+    late_note();
     if (gvt)
         ((run_action_t)gvt[0x70 / 4])(gate, latch_gated_action, 0, 0, 0, 0);
 }
