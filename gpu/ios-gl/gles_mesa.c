@@ -136,7 +136,7 @@ struct lima_screen;
 extern void lima_flush_job_accessing_bo(struct lima_context *ctx, struct lima_bo *bo, bool write);
 extern struct lima_bo *lima_bo_create_external(struct lima_screen *screen, uint32_t va, uint32_t size);
 #define MALI_LIMA_GEM_WAIT_WRITE 0x02u
-#define MALI_ZC_MAX_BYTES        0x00500000u
+#define MALI_ZC_MAX_BYTES        0x00400000u
 
 static uint32_t map_iosurf_zc_va(void *surf, uint32_t w, uint32_t h, uint32_t *out_bpr);
 #include "dispatch.h"
@@ -296,6 +296,12 @@ struct fbo_attach {
 
 static uint32_t g_pictures = 1;        /* pictures of the screen */
 static uint32_t g_tex_refreshed;       /* app pictures copied again because they changed */
+/* app pictures since the start: [0] copied, [1] read directly by the chip; number and time (32768 Hz) */
+static uint32_t g_tex_n[2], g_tex_t[2], g_zc_refused;
+extern uint32_t mali_zc_get(const void *base, uint32_t len);
+extern void mali_zc_ref(uint32_t va, int d);
+extern uint64_t mach_absolute_time(void);
+static uint32_t mach_ticks(void) { return (uint32_t)mach_absolute_time(); }
 static pthread_mutex_t gld_mtx = PTHREAD_MUTEX_INITIALIZER;
 static pthread_mutex_t gles_mtx = PTHREAD_MUTEX_INITIALIZER;
 
@@ -1222,11 +1228,12 @@ static int flush_current_fbo_iosurf(char tag)
                             uint32_t dt = t1 - win_t0;
                             uint32_t fps10 = dt ? (300000u / dt) : 0u;
                             uint32_t sub_ms = (g_mali_sub_us - win_sub0) / 1000u;
-                            kperf_log("[FPS] 30f=%ums (%u.%u) act=%u sub=%u d=%u j=%u rl=%u/%u cpu=%u up=%u\n",
+                            kperf_log("[FPS] 30f=%ums (%u.%u) act=%u sub=%u d=%u j=%u rl=%u/%u cpu=%u up=%u copied=%u/%ums direct=%u/%ums refused=%u\n",
                                       dt, fps10 / 10u, fps10 % 10u, win_act, sub_ms, win_d,
                                       lima_stat_jobs - win_j0,
                                       lima_stat_reloads - win_r0,
-                                      lima_stat_reload_skips - win_s0, thread_cpu_ms() - win_cpu0, g_tex_refreshed);
+                                      lima_stat_reload_skips - win_s0, thread_cpu_ms() - win_cpu0, g_tex_refreshed,
+                                      g_tex_n[0], g_tex_t[0] / 33u, g_tex_n[1], g_tex_t[1] / 33u, g_zc_refused);
                             win_n = 0u; win_d = 0u; win_act = 0u;
                         }
                     }
@@ -2482,20 +2489,19 @@ static uint8_t surface_to_gl(void *surf, uint32_t target, uint32_t ifmt, uint32_
             size_t row_bytes = (size_t)w * bpp;
             if (base && bpr >= row_bytes) {
                 int uploaded_direct = 0;
-                /* Zero-copy lookup ONLY for large surfaces created as GPU ZC (>=65536 px, <=5 MiB). */
-                uint64_t zc_tex_va = 0;
-                if (is_backboardd_proc() && !invert && nplanes == 0 && m_fmt == 0x80e1u &&
+                /* Large pictures: the chip reads them where they are (Run 182). */
+                uint32_t zc_tex_va = 0, zc_t0 = mach_ticks();
+                if (is_backboardd_proc() && texObj && tls_cur_ctx->st->pipe && !invert && nplanes == 0 && m_fmt == 0x80e1u &&
                     m_type == GL_UNSIGNED_BYTE && (uint64_t)w * (uint64_t)h >= 65536ull &&
                     ((uintptr_t)base & 0xfffu) == 0u && (bpr & 7u) == 0u && mali_iokit_conn) {
                     size_t img_bytes = (size_t)h * bpr;
                     size_t sz = (img_bytes + 0xfffu) & ~0xfffu;
-                    if (img_bytes > 0u && sz > 0u && sz <= MALI_ZC_MAX_BYTES) {
+                    if (sz <= MALI_ZC_MAX_BYTES) {
                         (void)((volatile const uint8_t *)base)[0];
-                        (void)((volatile const uint8_t *)base)[(sz >> 1) & ~0xfffu];
                         (void)((volatile const uint8_t *)base)[img_bytes - 1u];
-                        uint64_t in[3] = { (uint64_t)(uintptr_t)base, (uint64_t)sz, 0u };
-                        uint32_t cnt = 1;
-                        (void)IOConnectCallScalarMethod(mali_iokit_conn, 10u, in, 3, &zc_tex_va, &cnt);
+                        zc_tex_va = mali_zc_get(base, (uint32_t)sz);
+                        if (!zc_tex_va)
+                            g_zc_refused++;
                     }
                 }
                 if (texObj && tls_cur_ctx->st->pipe && m_type == GL_UNSIGNED_BYTE &&
@@ -2538,27 +2544,27 @@ static uint8_t surface_to_gl(void *surf, uint32_t target, uint32_t ifmt, uint32_
                     if (pt && pt->width0 == w && pt->height0 == h && timg && timg->pt == pt &&
                         iosurf_pipe_fmt_ok(pt->format, m_ifmt, m_fmt, m_type)) {
                         struct lima_resource *lres = lima_resource(pt);
+                        if (zc_tex_va && lres && lres->tiled) {     /* cannot be read directly after all */
+                            mali_zc_ref(zc_tex_va, -1);
+                            zc_tex_va = 0;
+                        }
                         if (zc_tex_va && lres && !lres->tiled && lres->bo) {
                             int zc_ok = 1;
-                            if (lres->bo->va != (uint32_t)zc_tex_va || !(lres->bo->handle & 0x80000000u)) {
+                            if (lres->bo->va != zc_tex_va || !(lres->bo->handle & 0x80000000u)) {
                                 lima_flush_job_accessing_bo((struct lima_context *)tls_cur_ctx->st->pipe, lres->bo, false);
-                                if (!(lres->bo->handle & 0x80000000u)) {
-                                    struct lima_bo *ext = lima_bo_create_external((struct lima_screen *)pt->screen,
-                                                                                  (uint32_t)zc_tex_va, lres->bo->size);
-                                    if (ext) {
-                                        lima_bo_unreference(lres->bo);
-                                        lres->bo = ext;
-                                    } else {
-                                        zc_ok = 0;
-                                    }
-                                }
-                                if (zc_ok) {
-                                    lres->bo->va = (uint32_t)zc_tex_va;
+                                struct lima_bo *ext = lima_bo_create_external((struct lima_screen *)pt->screen,
+                                                                              zc_tex_va, lres->bo->size);
+                                if (ext) {
+                                    lima_bo_unreference(lres->bo);
+                                    lres->bo = ext;
                                     lres->bo_gen = lima_next_bo_gen();
+                                } else {
+                                    zc_ok = 0;
                                 }
                             }
                             if (zc_ok) {
                                 lres->bo->cacheable = false;
+                                lres->bo->map = (void *)(uintptr_t)base;    /* if the CPU ever needs it */
                                 lres->levels[0].stride = (uint32_t)bpr;
                                 lres->levels[0].offset = 0u;
                                 tex_pt = pt;
@@ -2625,6 +2631,13 @@ static uint8_t surface_to_gl(void *surf, uint32_t target, uint32_t ifmt, uint32_
                     pthread_mutex_unlock(&gles_mtx);
                     if (texObj)
                         tex_pt = texObj->pt;
+                }
+                if (zc_tex_va)
+                    mali_zc_ref(zc_tex_va, -1);     /* the texture holds it now */
+                if (is_backboardd_proc()) {
+                    int direct = zc_tex_va && uploaded_direct;
+                    g_tex_n[direct]++;
+                    g_tex_t[direct] += mach_ticks() - zc_t0;
                 }
             }
             IOSurfaceUnlock(surf, 1, NULL);

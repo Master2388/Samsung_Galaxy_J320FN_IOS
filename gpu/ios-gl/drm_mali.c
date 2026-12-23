@@ -356,6 +356,46 @@ static int mali_submit_gpp_timed(uint32_t sel, const void *in, size_t sz, uint32
     return kr;
 }
 
+/* Pictures of apps that the chip reads where they are (kernel: mali.c, share_open).  Counted per place; the last user
+ * gives it back. */
+#define ZC_VA     0x40000000u
+#define ZC_LEN    0x00400000u
+#define ZC_PLACES 24u
+static pthread_mutex_t zc_mtx = PTHREAD_MUTEX_INITIALIZER;
+static uint32_t zc_users[ZC_PLACES];
+uint32_t mali_zc_get(const void *base, uint32_t len);
+void mali_zc_ref(uint32_t va, int d);
+
+uint32_t mali_zc_get(const void *base, uint32_t len)
+{
+    uint64_t in[2] = { (uint64_t)(uintptr_t)base, (uint64_t)len }, va = 0;
+    uint32_t n = 1;
+    pthread_mutex_lock(&zc_mtx);
+    if (IOConnectCallScalarMethod(mali_iokit_conn, 12u, in, 2, &va, &n) != 0 ||
+        va < ZC_VA || (va - ZC_VA) / ZC_LEN >= ZC_PLACES)
+        va = 0;
+    else
+        zc_users[(va - ZC_VA) / ZC_LEN]++;
+    pthread_mutex_unlock(&zc_mtx);
+    return (uint32_t)va;
+}
+
+void mali_zc_ref(uint32_t va, int d)
+{
+    uint32_t i = (va - ZC_VA) / ZC_LEN;
+    if (va < ZC_VA || i >= ZC_PLACES)
+        return;
+    pthread_mutex_lock(&zc_mtx);
+    if (d > 0)
+        zc_users[i]++;
+    else if (zc_users[i] && !--zc_users[i]) {
+        uint64_t in[1] = { va };
+        uint32_t z = 0;
+        IOConnectCallScalarMethod(mali_iokit_conn, 13u, in, 1, NULL, &z);
+    }
+    pthread_mutex_unlock(&zc_mtx);
+}
+
 static int flush_pending_gp(void)
 {
     if (!tls_has_gp || !mali_iokit_conn) {

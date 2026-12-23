@@ -42,6 +42,28 @@ int main(void)
         n++;
     }
     assert(n == POOL_LEN >> 12);
+    {   /* shared pictures: every place has its table, starts blank, is never writable and leaves the pool alone */
+        uint32_t *u = calloc(1, WORK_LEN), *keep = t, m = 0, us = 0, k;
+        t = u;
+        assert(!j3_mali_map(t, WORK_PA, &us, POOL_VA, POOL_PA, POOL_LEN));
+        assert(!j3_mali_share_init(t, WORK_PA, &us) && us == (POOL_LEN >> 22) + SHARES && us <= PT_NUM);
+        for (k = 0; k < SHARE_LEN; k += 0x1000u)
+            assert(!j3_mali_share_page(t, WORK_PA, 3u, k, 0x90000000u + k));
+        assert(j3_mali_share_page(t, WORK_PA, SHARES, 0, BLANK_PA) && j3_mali_share_page(t, WORK_PA, 0, SHARE_LEN, BLANK_PA));
+        assert(j3_mali_share_page(t, WORK_PA, 0, 4u, BLANK_PA) && j3_mali_share_page(t, WORK_PA, 0, 0, 0x90000004u));
+        for (va = 0; va < 1ull << 32; va += 0x1000) {
+            uint32_t e = walk((uint32_t)va), at = (uint32_t)va - SHARE_VA;
+            if (!e || ((uint32_t)va >= POOL_VA && (uint32_t)va - POOL_VA < POOL_LEN)) {
+                assert(!e || e == (POOL_PA + ((uint32_t)va - POOL_VA) | PAGE_FLAGS));
+                continue;
+            }
+            assert(at < SHARES * SHARE_LEN && !(e & 4u));
+            assert(e == ((at / SHARE_LEN == 3u ? 0x90000000u + at % SHARE_LEN : BLANK_PA) | PAGE_READ));
+            m++;
+        }
+        assert(m == SHARES * SHARE_LEN >> 12);
+        t = keep; free(u);
+    }
     s = used;                                           /* mapping again takes no new tables */
     assert(!j3_mali_map(t, WORK_PA, &used, POOL_VA, POOL_PA, APP_POOL) && used == s);
     assert(j3_mali_map(t, WORK_PA, &used, 0x1001, POOL_PA, 0x1000) && j3_mali_map(t, WORK_PA, &used, 0, POOL_PA, 0));

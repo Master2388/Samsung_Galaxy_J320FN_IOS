@@ -9,19 +9,20 @@ Started 23 December 2026. **Nothing here has run on the phone yet.** Read from T
 | Chip | Spreadtrum Marlin, SC2331 (Wi-Fi 2.4 GHz; Bluetooth shares it) | device tree, SM-T280 notes |
 | Data line | SDIO, controller `0x20400000`, SPI 58, `sprd,sdhost-3.0`: the same type as the storage (`emmc.c`), base clock 96 MHz | device tree |
 | Clock delays | write 3, read positive 3, read negative 3 | device tree |
-| GPIOs (`sprd-marlin`, in this order) | 97, 132, 133, 30, 130; what each one does is not checked yet | device tree |
+| GPIOs | 97 wake answer, 132 data ready, 133 wake the chip, 30 SDIO ready, 130 reset | device tree, `sdio_dev.c`, `sprd_power_ctl.c` |
+| Serial line for the first loader | not proven: `/dev/ttyS0` on the SM-T280; here UART0 at `0x70000000`, 48 MHz | device tree, SM-T280 notes |
 | Power | `vddcon` (download), `vddwifipa` (radio amplifier), clock `clk_aux0`; in TWRP `vddcon` and `vddwifipa` are off | device tree, TWRP |
 | GPS | a separate Broadcom BCM47520, not part of this chip | TWRP kernel log |
 
 ## Start-up of the chip (as done on the Samsung SM-T280 with the same chip)
 
-1. Power on.
+1. Power on: reset pin low, `vddcon` 1.6 V, `vddwifipa` 3.3 V, `clk_aux0` at 32 kHz; 2 ms later reset pin high.
 2. Over a serial line (115200 8N1): handshake, then load `sc2331_fdl.bin` (HDLC frames, CRC-16 0x1021).
 3. Over SDIO: ask for the chip number (0x2331xx), load `sc2331_fw.bin`, start it.
 4. Send the radio calibration: `connectivity_configure.ini` and this phone's own calibration.
 5. Then the chip takes commands: scan, connect, send, receive.
 
-To check for this phone: which serial port is wired to the chip, and where its calibration is (on the SM-T280: `prodnv`; the address in `efs`).
+To check for this phone: where its calibration is (on the SM-T280: `prodnv`; the address in `efs`).
 
 **Never commit:** the firmware files (Samsung's), the calibration and the Wi-Fi address (belong to this one phone).
 
@@ -34,7 +35,8 @@ half has to be written new after Samsung's GPL driver (`drivers/net/wireless/sc2
 
 ## Steps
 
-1. Power on, the chip answers on the serial line. No firmware needed.
+1. Power on, the chip answers on the serial line. No firmware needed. TWRP's kernel has Samsung's own switch for this
+   (`/dev/power_ctl`) and the serial line (`/dev/ttyS0`), so this step can be tried from TWRP without a build.
 2. Load the first loader, then the chip number over SDIO.
 3. Load the firmware and the calibration.
 4. Scan: a list of networks in the log.
@@ -43,5 +45,6 @@ half has to be written new after Samsung's GPL driver (`drivers/net/wireless/sc2
 ## Sources
 
 - Start-up steps: <https://github.com/luis-ota/sm-t280-headless/blob/HEAD/docs/wifi.md>
+- Power switch: `drivers/misc/sprd_dwnload/sprd_power_ctl.c` in both kernel trees below
 - Driver: <https://github.com/ne0z/tizen_kernel_sc9830> (`sc2331`), <https://github.com/razkal1/android_kernel_samsung_j3xnlte> (`sdiodev`)
 - iOS side: <https://github.com/square3ang/m0xnu>

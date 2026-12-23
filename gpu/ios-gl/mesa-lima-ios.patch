@@ -124,16 +124,17 @@ index 03916bf..8ebc7fc 100644
     lima_job_add_bo(job, LIMA_PIPE_PP, src_res->bo, LIMA_SUBMIT_BO_READ);
     _mesa_hash_table_insert(ctx->write_jobs, &dst_res->base, job);
 diff --git a/src/gallium/drivers/lima/lima_bo.c b/src/gallium/drivers/lima/lima_bo.c
-index 4b1a78d..a3bc1f6 100644
+index 4b1a78d..3b54717 100644
 --- a/src/gallium/drivers/lima/lima_bo.c
 +++ b/src/gallium/drivers/lima/lima_bo.c
-@@ -75,11 +75,16 @@ void lima_bo_table_fini(struct lima_screen *screen)
+@@ -75,11 +75,17 @@ void lima_bo_table_fini(struct lima_screen *screen)
     _mesa_hash_table_destroy(screen->bo_flink_names, NULL);
  }
  
 +#define LIMA_BO_CACHE_MAX_BYTES (16u * 1024u * 1024u)
 +static uint32_t bo_cache_bytes = 0;
 +static int ext_bo_seq = 0;
++extern void mali_zc_ref(uint32_t va, int d);   /* drm_mali.c */
 +
  static void
  lima_bo_cache_remove(struct lima_bo *bo)
@@ -144,11 +145,12 @@ index 4b1a78d..a3bc1f6 100644
  }
  
  static void lima_close_kms_handle(struct lima_screen *screen, uint32_t handle)
-@@ -96,6 +101,11 @@ lima_bo_free(struct lima_bo *bo)
+@@ -96,6 +102,12 @@ lima_bo_free(struct lima_bo *bo)
  {
     struct lima_screen *screen = bo->screen;
  
 +   if (bo->handle & 0x80000000u) {
++      mali_zc_ref(bo->va, -1);
 +      free(bo);
 +      return;
 +   }
@@ -156,7 +158,7 @@ index 4b1a78d..a3bc1f6 100644
     if (lima_debug & LIMA_DEBUG_BO_CACHE)
        fprintf(stderr, "%s: %p (size=%d)\n", __func__,
                bo, bo->size);
-@@ -162,24 +172,6 @@ lima_bo_cache_get_bucket(struct lima_screen *screen, unsigned size)
+@@ -162,24 +174,6 @@ lima_bo_cache_get_bucket(struct lima_screen *screen, unsigned size)
     return &screen->bo_cache_buckets[lima_bucket_index(size)];
  }
  
@@ -181,7 +183,7 @@ index 4b1a78d..a3bc1f6 100644
  static void
  lima_bo_cache_print_stats(struct lima_screen *screen)
  {
-@@ -200,6 +192,36 @@ lima_bo_cache_print_stats(struct lima_screen *screen)
+@@ -200,6 +194,36 @@ lima_bo_cache_print_stats(struct lima_screen *screen)
     fprintf(stderr, "Total size: %u\n", total_size);
  }
  
@@ -218,7 +220,7 @@ index 4b1a78d..a3bc1f6 100644
  static bool
  lima_bo_cache_put(struct lima_bo *bo)
  {
-@@ -207,6 +229,8 @@ lima_bo_cache_put(struct lima_bo *bo)
+@@ -207,6 +231,8 @@ lima_bo_cache_put(struct lima_bo *bo)
        return false;
  
     struct lima_screen *screen = bo->screen;
@@ -227,7 +229,7 @@ index 4b1a78d..a3bc1f6 100644
  
     mtx_lock(&screen->bo_cache_lock);
     struct list_head *bucket = lima_bo_cache_get_bucket(screen, bo->size);
-@@ -216,18 +240,46 @@ lima_bo_cache_put(struct lima_bo *bo)
+@@ -216,18 +242,46 @@ lima_bo_cache_put(struct lima_bo *bo)
        return false;
     }
  
@@ -278,7 +280,7 @@ index 4b1a78d..a3bc1f6 100644
     return true;
  }
  
-@@ -255,7 +307,7 @@ lima_bo_cache_get(struct lima_screen *screen, uint32_t size, uint32_t flags)
+@@ -255,7 +309,7 @@ lima_bo_cache_get(struct lima_screen *screen, uint32_t size, uint32_t flags)
                 fprintf(stderr, "%s: found BO %p but it's busy\n", __func__,
                         entry);
              }
@@ -287,7 +289,7 @@ index 4b1a78d..a3bc1f6 100644
           }
  
           lima_bo_cache_remove(entry);
-@@ -276,6 +328,27 @@ lima_bo_cache_get(struct lima_screen *screen, uint32_t size, uint32_t flags)
+@@ -276,6 +330,28 @@ lima_bo_cache_get(struct lima_screen *screen, uint32_t size, uint32_t flags)
     return bo;
  }
  
@@ -309,13 +311,14 @@ index 4b1a78d..a3bc1f6 100644
 +   bo->cacheable = false;
 +   bo->clean = true;
 +   p_atomic_set(&bo->refcnt, 1);
++   mali_zc_ref(va, 1);
 +   return bo;
 +}
 +
  struct lima_bo *lima_bo_create(struct lima_screen *screen,
                                 uint32_t size, uint32_t flags)
  {
-@@ -284,7 +357,7 @@ struct lima_bo *lima_bo_create(struct lima_screen *screen,
+@@ -284,7 +360,7 @@ struct lima_bo *lima_bo_create(struct lima_screen *screen,
     size = align(size, LIMA_PAGE_SIZE);
  
     /* Try to get bo from cache first */
@@ -324,7 +327,7 @@ index 4b1a78d..a3bc1f6 100644
     if (bo)
        return bo;
  
-@@ -299,15 +372,19 @@ struct lima_bo *lima_bo_create(struct lima_screen *screen,
+@@ -299,15 +375,19 @@ struct lima_bo *lima_bo_create(struct lima_screen *screen,
     list_inithead(&bo->time_list);
     list_inithead(&bo->size_list);
  
