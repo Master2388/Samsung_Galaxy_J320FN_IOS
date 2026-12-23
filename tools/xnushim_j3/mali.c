@@ -518,7 +518,7 @@ uint32_t j3_mali_publish(void)
 
 /* Finished pictures of backboardd: first page of the IOSurface -> the memory the chip drew it in.  disp.c shows
  * that memory instead of the IOSurface, whose own memory stays empty. */
-#define SCANOUTS 8u
+#define SCANOUTS 16u
 static volatile struct { uint32_t surf, pa, shown; } scan[SCANOUTS];     /* shown: iOS has put it on the panel */
 static uint32_t scan_next;
 volatile uint32_t j3_scan_binds;
@@ -569,6 +569,15 @@ static uint32_t scan_bind(uint32_t va, uint32_t pa, uint64_t *out)
     for (i = 0; k == SCANOUTS && i < SCANOUTS; i++)
         if (!scan[i].surf)
             k = i;
+    /* Full: the oldest one that was never on the panel.  Run 169 also threw out the display's own surfaces after a few
+     * app pictures; iOS then showed their own memory, with the start-up picture (Apple logo) still in it. */
+    for (i = 0; k == SCANOUTS && i < SCANOUTS; i++) {
+        uint32_t n = (scan_next + i) % SCANOUTS;
+        if (!scan[n].shown) {
+            k = n;
+            scan_next = n + 1u;
+        }
+    }
     if (k == SCANOUTS)
         k = scan_next++ % SCANOUTS;
     scan[k].surf = 0;

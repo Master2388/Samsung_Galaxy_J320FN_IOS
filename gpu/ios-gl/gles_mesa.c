@@ -937,6 +937,17 @@ static struct {
     struct pipe_resource *pt;
 } g_bb_swap[8];
 
+/* Write the CPU's cache out to memory.  Run 169: app pictures were right in iOS's saved files, but had short black dashes in
+ * the switcher, one cache line long and only where the copy ended: read from memory before the cache had been written. */
+static void cache_to_memory(void *p, size_t n)
+{
+    static void (*flush)(void *, size_t);
+    if (!flush)
+        flush = (void (*)(void *, size_t))dlsym(RTLD_DEFAULT, "sys_dcache_flush");
+    if (flush && p && n)
+        flush(p, n);
+}
+
 /* A 720x1280 surface is not always a picture for the panel: iOS also draws the app switcher's saved app pictures into
  * one.  A page flip leaves the IOSurface itself empty, so those were saved black (Runs 162 to 167).  Copy the pixels until
  * the kernel says the surface has been on the panel.  Run 168 copied every picture: about 60 ms each. */
@@ -957,9 +968,13 @@ static void bb_copy_back(void *surf, struct lima_resource *lres)
                   *(const uint32_t *)(src + lres->levels[0].offset + 400u * 2880u + 1440u),
                   *(const uint32_t *)(src + lres->levels[0].offset + 900u * 2880u + 1440u));
     }
-    if (dst && bpr >= 2880u && IOSurfaceGetHeight(surf) >= 1280u)
+    if (dst && bpr >= 2880u && IOSurfaceGetHeight(surf) >= 1280u) {
+        size_t len = 1279u * bpr + 2880u;
+        cache_to_memory(dst, len);      /* nothing old may be written over the picture later */
         for (uint32_t y = 0; y < 1280u; y++)
             memcpy_neon(dst + y * bpr, src + lres->levels[0].offset + y * 2880u, 2880u);
+        cache_to_memory(dst, len);
+    }
     IOSurfaceUnlock(surf, 0, NULL);
 }
 
@@ -2472,6 +2487,8 @@ static uint8_t swiz_texImageIOSurface(void *self, void *cmd,
                             if (dst_base) {
                                 uint32_t dst_stride = lres->levels[0].stride;
                                 uint8_t *dst = dst_base + lres->levels[0].offset;
+                                if (w == 720u && h == 1280u && is_backboardd_proc())
+                                    cache_to_memory((void *)(uintptr_t)base, (size_t)(h - 1u) * bpr + row_bytes);
                                 if (!invert && bpr == dst_stride) {
                                     memcpy_neon(dst, base, (size_t)h * bpr);
                                 } else {

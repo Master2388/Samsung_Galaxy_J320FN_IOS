@@ -47,17 +47,17 @@ supply your own legal iOS 9.3.5 IPSW and stock firmware/backups.
 
 ## What works and what does not
 
-As of Run 168 (23 December 2026). Every run is described in
+As of Run 169 (23 December 2026). Every run is described in
 [`docs/BRINGUP-LOG.md`](docs/BRINGUP-LOG.md).
 
 | Works | Not yet |
 |---|---|
-| Lock Screen, Home Screen, app switcher, search, keyboard | The home screen's card in the app switcher is blank |
+| Lock Screen, Home Screen, app switcher, search, keyboard | After using the app switcher the Apple logo flashes, and app cards have black dashes (fix not tested yet) |
 | Control Center (Run 163), opened by a workaround | iOS's own detection of the swipe for it |
 | Settings, Calculator, Clock, Calendar, Health | Notes stays black, Camera does not start, some apps have black bars |
 | Date and time from the phone's own clock | Time changes made in iOS are not saved to that clock |
-| iOS puts the screen together on the graphics chip (Run 162) | Swiping is not smooth yet; apps still draw their parts with the CPU |
-| Wallpaper on both screens (Run 167) | The Dock is plain grey, without the blur; choosing a wallpaper in Settings crashes Settings |
+| iOS puts the screen together on the graphics chip (Run 162) | Much smoother since Run 169 (about 40 pictures a second); apps still draw their parts with the CPU and open slowly |
+| Wallpaper on both screens (Run 167), see-through Dock (Run 169) | Choosing a wallpaper in Settings crashes Settings |
 | Touch, Home, volume and power buttons, screen off and on, flashlight | Real sleep (the screen only goes black for now), automatic lock |
 | Two CPU cores, 491 MiB of RAM for iOS | Cores 3 and 4 |
 | eMMC storage, 4.9 GB for apps and data (Run 161) | Serial number and model name in Settings |

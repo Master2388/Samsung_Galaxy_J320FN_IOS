@@ -4063,11 +4063,29 @@ Result (user report and var171):
 - **Dock:** vImage gives right results. The blurred copies on the phone are old files of one plain colour (same file numbers since
   Run 165), used again at every start. The home card asks the same cache (`SBWallpaperEffectSnapshotCache`) for its wallpaper.
 
-## Run 169 (built and tested on the Mac, not flashed): copy only app pictures, new blurred wallpaper copies
+## Run 169 (booted 23 Dec 19:07, swiping much smoother, Dock right; Apple logo flashes after using the switcher)
 
 - `mali.c`, `gles_mesa.c`: the kernel remembers which surfaces have been on the panel; the driver copies only the others.
 - `j3probe.c`: removes the 11 old wallpaper copies once (marker file `j3-cleared`), so that iOS makes new ones. That these come out
   right, and that this also fills the home card, are guesses. Logs the home card's wallpaper picture (`HOMECARD`).
+
+Result (user report, video and var172):
+
+- **Swiping is much smoother and the Dock is see-through and blurred.** Wallpaper copies: 11 old ones removed, new ones right.
+  The switcher has no blank cards any more, the home screen's included. Apps still open slowly.
+- **Per picture** while in use: draw 3 to 10 ms, show 10 to 13 ms, iOS 6 to 10 ms, so about 40 pictures a second. The driver takes
+  2 to 30 ms, mostly 5 to 8 (62 to 103 in Run 168).
+- **Apple logo:** after a few visits to the switcher the start-up picture took over single frames, also on the home screen. Cause:
+  the kernel's table held 8 surfaces, every app picture took an entry, and the display's own surfaces were thrown out. iOS then
+  showed their own memory, which holds the start-up picture. Proof: shown from surface memory 0 times before the switcher was
+  used, 38 of 76 pictures after.
+- **Black dashes** in the lower part of app cards: one cache line long, only where the copy ended, and not in iOS's saved files of
+  the same pictures. So the copy was still in the CPU's cache when the picture was read from memory (fits all of it, not proven).
+
+## Run 170 (built and tested on the Mac, not flashed): keep the display's surfaces, write app pictures out to memory
+
+- `mali.c`: 16 entries, and surfaces that have been on the panel are kept.
+- `gles_mesa.c`: writes the CPU's cache out (`sys_dcache_flush`) around the copy and before a full-screen picture is loaded.
 
 ## Real date and time (works, Run 159)
 
