@@ -131,7 +131,7 @@ Working: Home Screen and several apps, starting from eMMC without a host, two CP
   their own parts with the CPU.
 * Wi-Fi (SDIO Marlin; from TWRP the chip runs its first program and reports its number, see `WIFI.md`), audio (SPRD codec/ADI), charging control (SM5701),
   sensors, saving time changes to the clock.
-* Faster app opening (mostly the programs' own work on the CPU), faster OpenGL in apps (a test cube turns at about 17 pictures a second), automatic lock, serial number and model name in Settings.
+* Faster app opening (mostly the programs' own work on the CPU), stripes when an OpenGL app is closed (a test cube now turns at 56 pictures a second, Run 184), automatic lock, serial number and model name in Settings.
 * Done: Home Screen, apps, stable boot from eMMC without a host.
 
 ## M6 — Camera, mobile network and the remaining hardware (**future plans, not started**)

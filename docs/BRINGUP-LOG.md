@@ -4389,9 +4389,9 @@ off and on are fine.
   no crash, but not measured directly).
 - **Wi-Fi, from TWRP on the same evening:** the chip ran its first program and reported its number, `0x233102` (`docs/WIFI.md`).
 
-## Run 184 (flashed 23 Dec, started 23:55:19, result pending): the chip draws finished app pictures straight into the app's own memory
+## Run 184 (booted 23 Dec 23:55:19): app pictures drawn in place, the cube runs at 56 pictures a second
 
-**Untested until it has booted.** Why: in Run 183 the cube needed about 58 ms per picture for drawing and copying.
+Why: in Run 183 the cube needed about 58 ms per picture for drawing and copying.
 
 - **Library:** an app still draws in its part of the chip's memory; the chip then turns the finished picture the right way up and writes it into
   the app's own picture (code from m0xnu, never active here before). If the kernel refuses the memory, the picture is copied as before.
@@ -4401,3 +4401,12 @@ off and on are fine.
 - App log: `[APP] ... direct N` = how many of 60 pictures went this way.
 - **To watch for:** the cube black, upside down or with stripes; faults in Maps.
 - boot.img sha256 `61d90e24feada7d1a381b9690674b7c5aaeeff07413907ca2fc766f6033d6c80`, library hash `a2c49a808ff3db347249b51897a228221e5a27e9`. All host tests pass.
+
+**Result: the cube shows 56 (Run 183: 17), right way up. Other apps work. New fault: stripes for a moment when the cube is swiped away to close it.**
+
+- **Proven (logs):** 0 of 31,904 jobs failed; 60 of 60 pictures went the direct way, no picture was refused. The app now needs 1.2 to 1.8 ms per
+  picture instead of about 58; the whole chain runs at 56 to 58 pictures a second, about as fast as the screen. Storage is healthy.
+- **Bug found in Maps' log:** when an app draws and flushes before it presents, the library first writes the unfinished picture into the surface that it
+  handed over last, which is still on the screen, and only then into the new one (`zc#3` and `zc#4`). It costs a second full-screen pass, and the
+  screen can show parts of two pictures. The cube's log does not show this in its first pictures.
+- **Still a guess:** the cause of the stripes. The user believes that they were as wide as the screen, but is not sure. Nothing in the logs marks the moment.
