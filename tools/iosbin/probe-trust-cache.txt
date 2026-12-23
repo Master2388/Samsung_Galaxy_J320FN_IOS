@@ -21,10 +21,10 @@ ed671ffbc3a2280892f64a503157246d2ef33a96
 a884c943e9723e97fea7f09e6977aca6c814143a
 # /usr/lib/libj3probe.dylib (Run141: log the touch contact test and CPU speed)
 923c5e44a6a03c4a324f348a5629235b1f671daf
-# /usr/libexec/j3touchd (Run156: volume up + home restarts to TWRP)
-d063ea8c0900c7fbdb923e42c758563f3d0a6f5c
-# libj3probe.dylib (Run155: battery level in the log)
-c8f541cc842167f6b0577161440c51c172424b91
+# /usr/libexec/j3touchd (Run160: power button, no system sleep)
+373cac862105a38b61926ea97fe7033c0898329f
+# libj3probe.dylib (Run160: flashlight button, screen wake)
+4b8e0eeb2877e1101447882594fd2848b5ddeda8
 # /usr/libexec/j3gltest (Run159: OpenGL ES test)
 a9836c363e1275ad7605726ad3261aab09b53e4c
 # Mali400GLDriverEX.bundle (Run159: Mesa lima for iOS)

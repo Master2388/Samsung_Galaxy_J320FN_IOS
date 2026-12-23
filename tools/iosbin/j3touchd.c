@@ -81,8 +81,9 @@ uint32_t finger_mask(const struct finger *prev, const struct finger *cur)
 
 /* Buttons from tools/xnushim_j3/buttons.c: home, power, volume up, volume down. */
 static const uint16_t button_usage[4] = { 0x40, 0x30, 0xe9, 0xea }; /* consumer page */
-/* Power is only logged for now: iOS would switch the screen off, and this port cannot wake it. */
-#define BUTTONS_SENT 0xdu
+/* Power is sent only once the kernel has agreed never to put the whole phone to sleep, because this
+ * port cannot resume from that.  Screen off is fine (tools/xnushim_j3/disp.c). */
+static uint32_t buttons_sent = 0xdu;
 
 #ifndef J3_HOST_TEST
 typedef const void *CFTypeRef;
@@ -90,6 +91,7 @@ extern uint32_t kIOMasterPortDefault;
 extern void *IOServiceMatching(const char *);
 extern uint32_t IOServiceGetMatchingService(uint32_t, void *);
 extern int IOObjectRelease(uint32_t);
+extern int IORegistryEntrySetCFProperty(uint32_t, CFTypeRef, CFTypeRef);
 extern int IORegistryEntryGetRegistryEntryID(uint32_t, uint64_t *);
 extern void *IOHIDUserDeviceCreate(CFTypeRef, CFTypeRef);
 extern void *IOHIDEventSystemClientCreateWithType(CFTypeRef, int, CFTypeRef);
@@ -262,7 +264,7 @@ static void send_buttons(void *client, uint32_t prev, uint32_t cur)
         if (!(((prev ^ cur) >> i) & 1u))
             continue;
         LOG("button 0x%x %s\n", button_usage[i], down ? "down" : "up");
-        if (!((BUTTONS_SENT >> i) & 1u))
+        if (!((buttons_sent >> i) & 1u))
             continue;
         e = IOHIDEventCreateKeyboardEvent(0, mach_absolute_time(), 0x0c, button_usage[i], down, 0);
         if (!e)
@@ -297,10 +299,25 @@ static uint64_t event_time(uint32_t ms)
     return ts;
 }
 
+/* What "pmset disablesleep 1" does on a Mac. */
+static int no_system_sleep(void)
+{
+    uint32_t root = IOServiceGetMatchingService(kIOMasterPortDefault, IOServiceMatching("IOPMrootDomain"));
+    CFTypeRef key = CFStringCreateWithCString(0, "SleepDisabled", 0x08000100u);
+    int kr = root && key ? IORegistryEntrySetCFProperty(root, key, kCFBooleanTrue) : -1;
+    if (key)
+        CFRelease(key);
+    if (root)
+        IOObjectRelease(root);
+    LOG("no system sleep: %x\n", kr);
+    return kr;
+}
+
 int main(void)
 {
     const volatile struct share *sh = (const volatile struct share *)0xffff4e00u;
     const volatile uint32_t *btn = (const volatile uint32_t *)0xffff4fc0u;
+    const volatile uint32_t *disp = (const volatile uint32_t *)0xffff4d40u;
     struct finger slot[TP_MAX] = {{0}}, prev[TP_MAX] = {{0}}, t[TP_MAX], one = {0};
     struct rep r[RING];
     /* time-constraint thread, in 32.768 kHz ticks: 2 ms of work every 16 ms, within 6 ms */
@@ -311,6 +328,8 @@ int main(void)
 
     setpriority(0, 0, -15);
     rc = thread_policy_set(mach_thread_self(), 2u, rt, 4u);
+    if (!no_system_sleep())
+        buttons_sent = 0xfu;
     dev = make_device();
     LOG("start device=%d share=%x state=%x realtime=%d\n", dev != 0, sh->h.w[W_MAGIC], sh->h.w[W_STATE], rc);
     for (;; ticks++) {
@@ -387,6 +406,20 @@ int main(void)
             LOG("missed %u reports\n", total - seen - RING);
         }
         seen = total;
+        /* No new touches while the screen is dark; a finger that was already down may still go up. */
+        if (disp[0] == 0x4a334453u && disp[1]) {
+            for (i = 0; i < TP_MAX && !prev[i].down; i++)
+                ;
+            if (i == TP_MAX)
+                continue;
+            n = 1;
+            for (i = 0; i < TP_MAX; i++)
+                slot[i].down = 0;
+            send_touch(client, prev, slot, event_time(r[0].ms));
+            for (i = 0; i < TP_MAX; i++)
+                prev[i] = slot[i];
+            continue;
+        }
         for (k = 0; k < n; k++) {
             int c = replay_fingers(&r[k], &one);
             if (!replay_send(r, n, k))

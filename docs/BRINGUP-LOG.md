@@ -3795,12 +3795,28 @@ Result (var160, photo IMG_1267):
 - Not known: where. The first C++ code in the bundle runs in this step (a guess at the cause, nothing more).
 - TWRP shows the power chip's clock at 2015-01-01 10:34: it was reset, so it does not hold the real time.
 
-## Run 159 (flashed 23 Dec 13:09, result pending): the test reports crashes, real clock
+## Run 159: real clock works; iOS kills the graphics test at its memory limit (var162)
 
-- `j3gltest` catches crashes and steps over a minute: `GL n CRASH signal s` or `GL n SLOW` on the bottom line, and
-  registers and call stack in `J3GL.log`. Look addresses up in `out/ios-gl/bundle.unstripped`.
-- Mesa's C++ is built with `-fno-exceptions`, so it no longer needs iOS's SjLj support. Precaution, not a proven fix.
-- KERNEL has the clock below. boot.img sha256 `684e1651...d7b2`, rootfs `c9d0625e...d911`.
+- Mesa's C++ built with `-fno-exceptions`, crash reports in `j3gltest`, clock from the power chip.
+- Proven: the clock (below). The test's last log line is `compile`; its crash handler wrote nothing and the process was
+  gone, so it was not a normal crash. All 2246 signed pages of the library are intact.
+- **Cause, very likely:** `com.apple.jetsamproperties.N94.plist` gives every daemon without its own entry 5 MB. The
+  test had none, and compiling a shader needs much more. My mistake in Run 158. Not proven until a run gets past it.
+
+## Run 160 (built, UNTESTED): test with 200 MB, screen off and wake, power button, flashlight
+
+- `allow_daemon.py` takes a memory limit; `com.j3.gltest` gets 200 MB.
+- **Screen off** (`disp.c`): iOS shows an empty frame and then asks for display power off (IOMobileFramebuffer slot 277,
+  `+0x9b8`/`+0x9bc`). The port ignored both, so the last picture stayed. Now both paint the screen black, and the
+  next real frame lights it again. The panel and its controller stay powered; `[J3B]` current will show the cost.
+- **Power button** (`j3touchd`): sent to iOS, but only if the kernel accepted `SleepDisabled` on IOPMrootDomain, because
+  full system sleep ends in `exy_ml_arm_sleep_hook`, which stops the phone. Touches are dropped while dark.
+- **Automatic lock** (`j3probe`): allowed once the screen has gone dark and come back in the same run.
+- **Flashlight**: `AVFlashlight` in SpringBoard is answered by `j3probe`, which passes the level to the kernel
+  (service in `mali.c`, selector 50, SpringBoard only, so from about 3 minutes after the display starts). `battery.c`
+  sets the SM5701 on the battery thread, at most 100 mA, reads every register back and undoes everything on an error.
+- Log: `[J3D] dark,offs,ons,requests,empty` and `[J3D] torch want,now,err,tries,regs`.
+- boot.img sha256 `aa486b7d...9e96`, rootfs `1fa5305e...a4e7`.
 
 ## Real date and time (works, Run 159)
 
@@ -3820,7 +3836,7 @@ Result (var160, photo IMG_1267):
   Mode 5 is not used on chip revision 4, which takes 1 and so stops charging meanwhile. Samsung's default is 200 mA.
 - iOS side: Control Center uses `AVFlashlight` (`SBCCFlashlightSetting` in SpringBoard), which goes through
   `mediaserverd` to Apple's camera driver. That driver is missing here, so the plan is to answer in SpringBoard from
-  `libj3probe` and pass the level to the kernel. No code yet.
+  `libj3probe` and pass the level to the kernel (Run 160).
 - NFC: PN547 on I2C3 (`0x70800000`) address `0x2b`, interrupt GPIO 51, enable GPIO 85, firmware GPIO 89, clock
   request GPIO 96, supply GPIO 87.
 

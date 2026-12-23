@@ -7,6 +7,12 @@
 int main(void)
 {
     int32_t mv, last = 0;
+    /* torch: this phone's registers, chip revision 9 */
+    assert(j3_torch_reg(0x09, 0xe4, 3, 1, 9, 0x1e4) == 0xe5 && j3_torch_reg(0x09, 0xe4, 3, 0, 9, 0x1e4) == 0xe1);
+    assert(j3_torch_reg(0x09, 0xe4, 3, 1, 4, 0x1e4) == 0xe1 && j3_torch_reg(0x09, 0xe5, 0, 1, 9, 0x1e4) == 0xe4);
+    assert(j3_torch_reg(0x12, 0xf3, 1, 0, 9, 0) == 0xe0 && j3_torch_reg(0x12, 0x13, 99, 0, 9, 0) == 9);
+    assert(j3_torch_reg(0x0f, 0x1a, 1, 0, 9, 0) == 0x09 && j3_torch_reg(0x0f, 0x1a, 0, 0, 9, 0) == 0x08);
+    assert(j3_torch_reg(0x14, 0x2a, 1, 0, 9, 0) == 0x25 && j3_torch_reg(0x13, 0x77, 1, 0, 9, 0) == 0x77);
     assert(j3_bat_mv(J3_FGU_4200MV) == 4200 && j3_bat_mv(0) == 0);
     assert(j3_bat_ma(8192) == 0);
     /* Samsung's kernel computes 2774 steps per ampere from this phone's calibration */

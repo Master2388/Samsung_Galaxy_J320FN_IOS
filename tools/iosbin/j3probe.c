@@ -790,10 +790,14 @@ static void stop_reconnect_loops(void)
  * rep_bb_load: do not load the notification plug-ins (Calendar, Weather, Photos and so on);
  * most of the services behind them are disabled.  Remove both when the port is fast enough. */
 ORIG(user_idle, void0_step_fn_t);
+/* Words from tools/xnushim_j3/disp.c: magic, dark, times off, times on again, requests, empty frames. */
+#define DISP_WORDS ((const volatile unsigned *)0xffff4d40u)
+static int disp_ok(void) { return DISP_WORDS[0] == 0x4a334453u; }
 static void rep_user_idle(id self, SEL cmd)
 {
     static unsigned long n;
-    (void)self; (void)cmd;
+    /* Automatic lock only after the screen has come back once in this run. */
+    if (disp_ok() && DISP_WORDS[3]) { wtime("IDLE_LOCK allowed"); orig_user_idle(self, cmd); return; }
     if (n++ < 10) wtime("IDLE_LOCK skipped");
 }
 typedef void (*void_bool_fn_t)(id, SEL, BOOL);
@@ -831,6 +835,7 @@ ORIG(menu_action, void0_step_fn_t);
 ORIG(gesture_running, bool_fn_t);
 ORIG(menu_double, void0_step_fn_t);
 ORIG(menu_held, void0_step_fn_t);
+static int home_dark;                   /* the press that lights the screen needs no other answer */
 static BOOL rep_hid_event(id self, SEL cmd, void *ev)
 {
     static unsigned long n;
@@ -841,6 +846,7 @@ static BOOL rep_hid_event(id self, SEL cmd, void *ev)
 static void rep_menu_down(id self, SEL cmd, void *ev)
 {
     home_downs++;
+    home_dark = disp_ok() && DISP_WORDS[1];
     if (!home_taps) home_actions_before = home_actions;
     wtime("HOME down");
     orig_menu_down(self, cmd, ev);
@@ -883,6 +889,7 @@ static void home_main(void *ctx)
     unsigned long taps = home_taps;
     if ((unsigned long)ctx != home_ups || home_downs > home_ups) return; /* another press is under way */
     home_taps = 0;
+    if (home_dark) { wtime("HOME woke the screen"); return; }
     if (home_actions != home_actions_before) return; /* iOS answered: single, double or long press */
     wtime("HOME fallback");
     wkv("HOME fallback", "taps", taps);
@@ -895,6 +902,70 @@ static void home_main(void *ctx)
     home_force = 0;
 }
 extern int usleep(unsigned int us);
+
+/* Torch.  Control Center talks to AVFlashlight, which would ask Apple's camera driver.  Answer here and
+ * pass the level to the kernel (selector 50 of the service in tools/xnushim_j3/mali.c; that one starts
+ * about three minutes after the display). */
+extern void *dlsym(void *handle, const char *name);
+static float torch_level;
+static unsigned torch_conn;
+static int torch_send(unsigned step)
+{
+    void *(*matching)(const char *) = (void *(*)(const char *))dlsym((void *)-2, "IOServiceMatching");
+    unsigned (*find)(unsigned, void *) = (unsigned (*)(unsigned, void *))dlsym((void *)-2, "IOServiceGetMatchingService");
+    int (*sopen)(unsigned, unsigned, unsigned, unsigned *) =
+        (int (*)(unsigned, unsigned, unsigned, unsigned *))dlsym((void *)-2, "IOServiceOpen");
+    int (*release)(unsigned) = (int (*)(unsigned))dlsym((void *)-2, "IOObjectRelease");
+    int (*call)(unsigned, unsigned, const unsigned long long *, unsigned, unsigned long long *, unsigned *) =
+        (int (*)(unsigned, unsigned, const unsigned long long *, unsigned, unsigned long long *, unsigned *))
+        dlsym((void *)-2, "IOConnectCallScalarMethod");
+    const unsigned *task = (const unsigned *)dlsym((void *)-2, "mach_task_self_");
+    unsigned long long in = step;
+    unsigned svc;
+    int kr = -1;
+    if (!matching || !find || !sopen || !release || !call || !task) { wmsg("TORCH no IOKit"); return -1; }
+    if (!torch_conn) {
+        svc = find(0, matching("SGXDriver543"));
+        if (svc) {
+            kr = sopen(svc, *task, 0, &torch_conn);
+            release(svc);
+        }
+        if (kr) { torch_conn = 0; wkv("TORCH", "open", (unsigned long)kr); return -1; }
+    }
+    kr = call(torch_conn, 50, &in, 1, 0, 0);
+    wkv("TORCH", "step", step);
+    wkv("TORCH", "kr", (unsigned long)kr);
+    return kr;
+}
+/* Apple's init gives up without a camera, and its dealloc needs what init made: a small leak instead. */
+static id rep_fl_init(id self, SEL cmd) { (void)cmd; return self; }
+static BOOL rep_fl_yes(id self, SEL cmd) { (void)self; (void)cmd; return 1; }
+static BOOL rep_fl_no(id self, SEL cmd) { (void)self; (void)cmd; return 0; }
+static void rep_fl_nop(id self, SEL cmd) { (void)self; (void)cmd; }
+static void fl_level(id self, float level)
+{
+    id key = m1((id)objc_getClass("NSString"), "stringWithUTF8String:", (id)"flashlightLevel");
+    m1(self, "willChangeValueForKey:", key);
+    torch_level = level;
+    m1(self, "didChangeValueForKey:", key);
+}
+static BOOL rep_fl_set(id self, SEL cmd, float level, id *err)
+{
+    (void)cmd;
+    if (err) *err = 0;
+    if (!(level > 0)) level = 0;
+    if (level > 1) level = 1;
+    if (torch_send(level > 0 ? 1u + (unsigned)(level * 9.0f) : 0u)) return 0;
+    fl_level(self, level);
+    return 1;
+}
+static BOOL rep_fl_on(id self, SEL cmd, id *err) { (void)self; (void)cmd; if (err) *err = 0; return 1; }
+static void rep_fl_off(id self, SEL cmd)
+{
+    (void)cmd;
+    if (torch_level > 0 && !torch_send(0)) fl_level(self, 0);
+}
+static float rep_fl_level(id self, SEL cmd) { (void)self; (void)cmd; return torch_level; }
 
 /* Run 137 CPU sampler (diagnostic only).  Every few seconds log the user-space stack of the
  * main thread and of each thread that is running, to find what keeps the CPU busy.  Kernel calls are looked up with
@@ -1033,6 +1104,23 @@ static void log_battery(void)
     wraw("\n", 1);
 }
 
+/* Screen and torch: tools/xnushim_j3/disp.c and battery.c. */
+static void log_screen(void)
+{
+    const volatile unsigned *t = (const volatile unsigned *)0xffff4d60u;
+    unsigned i;
+    if (disp_ok()) {
+        wstr("[J3D] dark,offs,ons,requests,empty");
+        for (i = 1; i < 6; i++) { wstr(" "); whex(DISP_WORDS[i]); }
+        wraw("\n", 1);
+    }
+    if (t[0] == 0x4a33544cu) {
+        wstr("[J3D] torch want,now,err,tries,regs");
+        for (i = 1; i < 6; i++) { wstr(" "); whex(t[i]); }
+        wraw("\n", 1);
+    }
+}
+
 /* Graphics test: words from tools/xnushim_j3/gpu.c, struct gpu_share.  Absent in normal builds. */
 static void log_gpu(void)
 {
@@ -1075,7 +1163,7 @@ static void *sampler_main(void *arg)
         stop_reconnect_loops();
         if (p_task_threads(mach_task_self_, &list, &count)) continue;
         wtime("SAMPLE");
-        if (!in_setup) { log_touch(); if (ticks % 4 == 0) { log_smp(); log_io(); log_battery(); log_gpu(); } }
+        if (!in_setup) { log_touch(); if (ticks % 4 == 0) { log_smp(); log_io(); log_battery(); log_screen(); log_gpu(); } }
         for (i = 0; i < count; i++) {
             int info[10];
             unsigned ic = 10;
@@ -1190,6 +1278,18 @@ __attribute__((constructor)) static void probe_init(void)
     install_inst("SpringBoard", "_handleMenuButtonEvent", (IMP)rep_menu_action, (IMP *)&orig_menu_action);
     install_inst("SpringBoard", "handleMenuDoubleTap", (IMP)rep_menu_double, (IMP *)&orig_menu_double);
     install_inst("SpringBoard", "_menuButtonWasHeld", (IMP)rep_menu_held, (IMP *)&orig_menu_held);
+    {
+        IMP old;
+        install_class("AVFlashlight", "hasFlashlight", (IMP)rep_fl_yes, &old);
+        install_inst("AVFlashlight", "init", (IMP)rep_fl_init, &old);
+        install_inst("AVFlashlight", "dealloc", (IMP)rep_fl_nop, &old);
+        install_inst("AVFlashlight", "isAvailable", (IMP)rep_fl_yes, &old);
+        install_inst("AVFlashlight", "isOverheated", (IMP)rep_fl_no, &old);
+        install_inst("AVFlashlight", "turnPowerOnWithError:", (IMP)rep_fl_on, &old);
+        install_inst("AVFlashlight", "turnPowerOff", (IMP)rep_fl_off, &old);
+        install_inst("AVFlashlight", "setFlashlightLevel:withError:", (IMP)rep_fl_set, &old);
+        install_inst("AVFlashlight", "flashlightLevel", (IMP)rep_fl_level, &old);
+    }
     install_inst("SBSystemGestureManager", "isAnyGestureRunning", (IMP)rep_gesture_running, (IMP *)&orig_gesture_running);
     install_inst("SBToAppsWorkspaceTransaction", "_beginTransition", (IMP)rep_tx_begin, (IMP *)&orig_tx_begin);
     install_inst("SBToAppsWorkspaceTransaction", "_synchronizeWithSceneUpdates", (IMP)rep_tx_sync, (IMP *)&orig_tx_sync);

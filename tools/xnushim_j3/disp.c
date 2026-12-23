@@ -168,6 +168,56 @@ done:
     return rows_done;
 }
 
+/* Screen off.  iOS first shows an empty frame, then asks the display to power down.  The panel is an
+ * OLED, so black pixels give no light; the panel itself stays on for now.  The next real frame lights
+ * the screen again, whatever the power request says, so a missed request cannot leave it dark.
+ * In the commpage below the battery data, for j3touchd and j3probe. */
+#define DISP_SHARE_OFF 0xd40u
+struct disp_share { uint32_t magic, dark, offs, ons, power_req, empty; };
+#define commpage_ptr (*(uint8_t *volatile *)0x80457114)
+static struct disp_share ds;
+
+static void disp_publish(void)
+{
+    static struct disp_share *out;
+    if (!out && commpage_ptr) {
+        struct disp_share *o = (struct disp_share *)(commpage_ptr + DISP_SHARE_OFF);
+        if (o->magic || o->dark || o->offs)
+            return;                     /* in use after all */
+        out = o;
+    }
+    if (out) {
+        ds.magic = 0x4a334453u;         /* J3DS */
+        *out = ds;
+    }
+}
+
+static void go_dark(void)
+{
+    volatile uint32_t *fb = (volatile uint32_t *)(uintptr_t)DISP_FB_PA;
+    uint32_t n = (j3_gpu_line ? j3_gpu_line : DISP_H) * DISP_W, i;
+    if (!ds.dark) {
+        for (i = 0; i < n; i++)
+            fb[i] = 0;
+        __asm__ volatile("dsb sy" ::: "memory");
+        ds.dark = 1;
+        ds.offs++;
+    }
+    disp_publish();
+}
+
+/* IOMobileFramebuffer slot 277, called after a change: +0x9b8 is what IOKit wants, +0x9bc what the
+ * window server wants.  Apple's driver powers down when either is 0. */
+void exy_clcd_power(uint8_t *self)
+{
+    uint32_t on = *(uint32_t *)(self + 0x9b8u) && *(uint32_t *)(self + 0x9bcu);
+    ds.power_req = ds.power_req << 1 | on;
+    if (on)
+        disp_publish();
+    else
+        go_dark();
+}
+
 void exy_clcd_swap_begin(uint8_t *self);
 
 static int vbl_gated_action(void *owner, void *a0, void *a1, void *a2, void *a3)
@@ -255,6 +305,7 @@ int exy_clcd_start_hardware(uint8_t *self, void *provider)
     (void)provider;
     *(uint32_t *)(self + 0x998u) = DISP_W;
     *(uint32_t *)(self + 0x99cu) = DISP_H;
+    *(uint32_t *)(self + 0x9b8u) = 1;          /* IOKit wants it on */
     *(uint32_t *)(self + 0x9bcu) = 1;          /* current power state on */
     *(uint32_t *)(self + 0x9c0u) = 1;          /* target power state on */
     *(uint32_t *)(self + 0x9e4u) = FOURCC_BGRA;
@@ -300,6 +351,14 @@ void exy_clcd_swap_begin(uint8_t *self)
     void *s2 = *(void **)(req + 28);
     void *surf0 = s0 ? s0 : (s1 ? s1 : s2);
     uint32_t nz = surf0 ? blit_surface(surf0) : 0;
+    if (!surf0 && disp_swaps) {
+        ds.empty++;
+        go_dark();
+    } else if (nz && ds.dark) {
+        ds.dark = 0;
+        ds.ons++;
+        disp_publish();
+    }
 
     if (!disp_swaps) {
         /* Keep the FIQ sampler alive: Run 112 needs FIQ/timer state after

@@ -448,19 +448,25 @@ uint32_t j3_mali_publish(void)
     return e ? 0x300u | (uint32_t)-e : 0;
 }
 
-static int allowed(void)
+/* 1 = the test, for everything; 2 = SpringBoard, for the torch only */
+static int is_named(const char *want, uint32_t len)
 {
-    static const char want[] = "j3gltest";
     char n[20];
     uint32_t i;
     for (i = 0; i < sizeof(n); i++)
         n[i] = 0;
     proc_selfname(n, sizeof(n));
-    for (i = 0; i < sizeof(want); i++)
+    for (i = 0; i < len; i++)
         if (n[i] != want[i])
             return 0;
     return 1;
 }
+static int allowed(void)
+{
+    return is_named("j3gltest", 9u) ? 1 : is_named("SpringBoard", 12u) ? 2 : 0;
+}
+extern int j3_torch_set(uint32_t want);
+static void *torch_uc;
 
 int exy_mali_uc_start(void *self, void *provider)
 {
@@ -487,6 +493,10 @@ static int slot_of(void *uc, int make)
 void exy_mali_uc_stop(void *self, void *provider)
 {
     int s;
+    if (self == torch_uc) {             /* SpringBoard is gone: no light without its button */
+        torch_uc = 0;
+        j3_torch_set(0);
+    }
     if (ready) {
         mtx_lock(mtx);
         s = slot_of(self, 0);
@@ -530,6 +540,14 @@ uint32_t exy_mali_external_method(void *self, uint32_t sel, struct ext_args *a, 
     (void)d; (void)t; (void)r;
     if (!a || !ready)
         return a ? KR_IO : KR_BAD_ARG;
+    if (sel == 50u) {                   /* torch: 0 = off, 1 to 10 */
+        if (allowed() != 2 || !a->scalar_in || a->scalar_in_cnt < 1u)
+            return KR_BAD_ARG;
+        torch_uc = self;
+        return j3_torch_set((uint32_t)a->scalar_in[0]) ? KR_IO : KR_OK;
+    }
+    if (allowed() != 1)
+        return KR_UNSUPP;
     mtx_lock(mtx);
     s = slot_of(self, 1);
     if (s < 0) {
@@ -653,7 +671,7 @@ uint32_t exy_mali_client_memory(void *self, uint32_t type, uint32_t *options, vo
 {
     uint32_t pa, len;
     int s;
-    if (!memory || !ready || (type != 0 && type != 2u))
+    if (!memory || !ready || (type != 0 && type != 2u) || allowed() != 1)
         return KR_BAD_ARG;
     mtx_lock(mtx);
     s = slot_of(self, 1);

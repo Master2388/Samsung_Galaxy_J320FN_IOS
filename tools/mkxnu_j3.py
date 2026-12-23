@@ -784,6 +784,7 @@ def build(cmdline, emmc_root=False, emmc_var=False, trust_cache=()):
                 (270, syms["exy_clcd_start_hardware"]),
                 (272, syms["exy_clcd_swap_begin"]),
                 (275, syms["exy_clcd_verify_swap"]),
+                (277, syms["exy_clcd_power"]),
                 (278, syms["exy_clcd_s278"]),
                 (312, syms["exy_clcd_noop"])):
             struct.pack_into("<I", img, clcd_vt + slot * 4, val)

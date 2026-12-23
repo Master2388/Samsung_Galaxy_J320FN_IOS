@@ -79,6 +79,23 @@ int32_t j3_bat_level(struct bat_level *l, int32_t mv, int32_t ma, uint32_t ms, u
     return l->shown;
 }
 
+/* Torch: registers 14 (boost voltage), 12 (current), 09 (mode), 0f (light), as leds-sm5701.c and
+ * sm5701_core.c do.  Values for one register: keep the other bits.  want is the current step + 1, 0 = off;
+ * step n is (n + 1) * 10 mA.  mode0 is the mode before the torch was first used. */
+#define TORCH_MAX 10u                   /* 100 mA; Samsung uses 200 */
+uint32_t j3_torch_reg(uint32_t reg, uint32_t old, uint32_t want, uint32_t usb, uint32_t rev, uint32_t mode0)
+{
+    if (want > TORCH_MAX)
+        want = TORCH_MAX;
+    switch (reg) {
+    case 0x14u: return (old & ~0xfu) | 5u;                      /* 4.5 V */
+    case 0x12u: return (old & ~0x1fu) | (want ? want - 1u : 0u);
+    case 0x09u: return (old & ~7u) | (!want ? mode0 & 7u : usb && rev != 4u ? 5u : 1u);
+    case 0x0fu: return (old & ~0x13u) | (want ? 1u : 0u);       /* no automatic stop */
+    }
+    return old;
+}
+
 /* In the commpage below the touch data; tools/iosbin/j3probe.c logs it.  seq is odd while the
  * kernel is writing.  err: 1 gauge read, 2 gauge switched off, 4 I2C mapping, 8 charger read. */
 #define BAT_SHARE_OFF 0xd00u
@@ -97,6 +114,7 @@ _Static_assert(sizeof(struct bat_share) == 0x40u, "commpage layout");
 void j3_battery_start(void);
 #ifndef J3_BATTERY
 void j3_battery_start(void) { }
+int j3_torch_set(uint32_t want) { (void)want; return -1; }
 #else
 #define FGU             0x500u          /* PMIC */
 #define FGU_VOLT        (FGU + 0x20u)
@@ -276,6 +294,78 @@ static int chg_read(uint32_t reg, uint32_t n, uint32_t *out)
     return 0;
 }
 
+static int chg_write(uint32_t reg, uint32_t v)
+{
+    uint32_t back;
+    if (bus_put(SM5701_ADDR << 1, CMD_START) || bus_put(reg, 0) || bus_put(v & 0xffu, CMD_STOP)) {
+        wr(i2c2 + I2C_CMD, CMD_STOP);
+        return -1;
+    }
+    return chg_read(reg, 1, &back) || back != (v & 0xffu) ? -1 : 0;
+}
+
+/* Torch words for the log, in the commpage below the display's. */
+#define TORCH_SHARE_OFF 0xd60u
+struct torch_share { uint32_t magic, want, now, err, tries, regs; };
+static struct torch_share ts;
+static volatile uint32_t torch_want;
+static uint32_t torch_mode0;
+
+static void torch_apply(uint32_t st)
+{
+    static const uint8_t on_order[4] = { 0x14, 0x12, 0x09, 0x0f }, off_order[2] = { 0x0f, 0x09 };
+    uint32_t want = torch_want, usb = !!(st & ST_VBUS), v, id, i, n = want ? 4u : 2u, key;
+    static uint32_t done_key;
+    key = want ? want << 1 | usb : 0u;
+    if (key == done_key || !i2c2)
+        return;
+    ts.tries++;
+    ts.err = 0;
+    ts.regs = 0;
+    if (chg_read(0x15u, 1, &id))
+        ts.err = 0x15u;
+    if (!ts.err && !torch_mode0) {
+        if (chg_read(0x09u, 1, &v))
+            ts.err = 0x09u;
+        else
+            torch_mode0 = v | 0x100u;
+    }
+    for (i = 0; i < n && !ts.err; i++) {
+        uint32_t reg = want ? on_order[i] : off_order[i];
+        if (chg_read(reg, 1, &v) || chg_write(reg, v = j3_torch_reg(reg, v, want, usb, id, torch_mode0)))
+            ts.err = reg;
+        ts.regs = ts.regs << 8 | (v & 0xffu);
+    }
+    if (ts.err && want) {               /* never leave it half on */
+        torch_want = 0;
+        done_key = ~0u;
+        if (!chg_read(0x0fu, 1, &v))
+            chg_write(0x0fu, v & ~3u);
+        if (torch_mode0 && !chg_read(0x09u, 1, &v))
+            chg_write(0x09u, (v & ~7u) | (torch_mode0 & 7u));
+    } else if (!ts.err) {
+        done_key = key;
+    }
+    ts.want = want;
+    ts.now = ts.err ? 0u : want;
+    ts.magic = 0x4a33544cu;             /* J3TL */
+    if (commpage_ptr)
+        *(struct torch_share *)(commpage_ptr + TORCH_SHARE_OFF) = ts;
+}
+
+/* From mali.c, for SpringBoard: 0 = off, else brightness 1..TORCH_MAX.  The battery thread does the
+ * work, because it owns the chip's bus. */
+int j3_torch_set(uint32_t want)
+{
+    uint64_t dl = 0;
+    if (!bat_tc || !bt)
+        return -1;
+    torch_want = want > TORCH_MAX ? TORCH_MAX : want;
+    bat_deadline(1u, 1000000u, &dl);
+    bat_tc_enter(bat_tc, 0u, 0u, 0u, (uint32_t)dl, (uint32_t)(dl >> 32), 0u, 0u, 1u);
+    return 0;
+}
+
 /* As Samsung's sprdfgu_hw_init: set only the bits that are missing. */
 static void gauge_on(void)
 {
@@ -304,6 +394,7 @@ static void bat_poll(void)
         chg_fails++;
     } else {
         chg_fails = 0;
+        torch_apply(st);
     }
     bt->seq++;
     __asm__ volatile("dmb" ::: "memory");
@@ -340,19 +431,26 @@ static void bat_step(void *p0, void *p1)
 {
     uint64_t dl = 0;
     uint32_t i;
+    static uint32_t busy;
     (void)p0; (void)p1;
+    if (__atomic_exchange_n(&busy, 1u, __ATOMIC_ACQUIRE)) {     /* a torch request while we are working */
+        bat_deadline(50u, 1000000u, &dl);
+        bat_tc_enter(bat_tc, 0u, 0u, 0u, (uint32_t)dl, (uint32_t)(dl >> 32), 0u, 0u, 1u);
+        return;
+    }
     if (!bt && commpage_ptr) {
         struct bat_share *s = (struct bat_share *)(commpage_ptr + BAT_SHARE_OFF);
         for (i = 0; i < sizeof(*s) / 4u; i++)
             if (((volatile uint32_t *)s)[i])
-                return;                 /* iOS uses this space after all: stay off */
+                return;                 /* (busy stays set) iOS uses this space after all: stay off */
         bt = s;
         bt->magic = BAT_MAGIC;
         gauge_on();
     }
     if (bt)
         bat_poll();
-    bat_deadline(5000u, 1000000u, &dl);
+    __atomic_store_n(&busy, 0u, __ATOMIC_RELEASE);
+    bat_deadline(torch_want != ts.want && bt && !(bt->err & 12u) ? 20u : 5000u, 1000000u, &dl);
     bat_tc_enter(bat_tc, 0u, 0u, 0u, (uint32_t)dl, (uint32_t)(dl >> 32), 0u, 0u, 1u);
 }
 
