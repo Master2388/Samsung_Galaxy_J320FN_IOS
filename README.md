@@ -47,12 +47,12 @@ supply your own legal iOS 9.3.5 IPSW and stock firmware/backups.
 
 ## What works and what does not
 
-As of Run 167 (23 December 2026). Every run is described in
+As of Run 168 (23 December 2026). Every run is described in
 [`docs/BRINGUP-LOG.md`](docs/BRINGUP-LOG.md).
 
 | Works | Not yet |
 |---|---|
-| Lock Screen, Home Screen, app switcher, search, keyboard | Most app pictures in the app switcher are black (cause found, fix not tested yet) |
+| Lock Screen, Home Screen, app switcher, search, keyboard | The home screen's card in the app switcher is blank |
 | Control Center (Run 163), opened by a workaround | iOS's own detection of the swipe for it |
 | Settings, Calculator, Clock, Calendar, Health | Notes stays black, Camera does not start, some apps have black bars |
 | Date and time from the phone's own clock | Time changes made in iOS are not saved to that clock |

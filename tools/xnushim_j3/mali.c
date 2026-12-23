@@ -519,7 +519,7 @@ uint32_t j3_mali_publish(void)
 /* Finished pictures of backboardd: first page of the IOSurface -> the memory the chip drew it in.  disp.c shows
  * that memory instead of the IOSurface, whose own memory stays empty. */
 #define SCANOUTS 8u
-static volatile struct { uint32_t surf, pa; } scan[SCANOUTS];
+static volatile struct { uint32_t surf, pa, shown; } scan[SCANOUTS];     /* shown: iOS has put it on the panel */
 static uint32_t scan_next;
 volatile uint32_t j3_scan_binds;
 
@@ -527,8 +527,10 @@ uint32_t j3_scan_lookup(uint32_t surf)
 {
     uint32_t i;
     for (i = 0; surf && i < SCANOUTS; i++)
-        if (scan[i].surf == surf)
+        if (scan[i].surf == surf) {
+            scan[i].shown = 1;
             return scan[i].pa;
+        }
     return 0;
 }
 /* everything queued so far; is it finished? */
@@ -554,6 +556,12 @@ static uint32_t scan_bind(uint32_t va, uint32_t pa, uint64_t *out)
     if (surf < 0x80000000u || surf >= 0x9eb00000u)
         return KR_BAD_ARG;
     for (i = 0; i < SCANOUTS; i++)
+        if (scan[i].surf == surf && scan[i].pa == pa) {     /* known pair: bit 0 says whether it has been shown */
+            if (out)
+                *out = surf | scan[i].shown;
+            return KR_OK;
+        }
+    for (i = 0; i < SCANOUTS; i++)
         if (scan[i].surf == surf || scan[i].pa == pa) {     /* a reused surface or picture: only one pair stays */
             scan[i].surf = 0;
             k = i;
@@ -566,6 +574,7 @@ static uint32_t scan_bind(uint32_t va, uint32_t pa, uint64_t *out)
     scan[k].surf = 0;
     __asm__ volatile("dmb" ::: "memory");
     scan[k].pa = pa;
+    scan[k].shown = 0;
     __asm__ volatile("dmb" ::: "memory");
     scan[k].surf = surf;
     j3_scan_binds++;

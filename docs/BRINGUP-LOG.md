@@ -4043,13 +4043,31 @@ Result (user report and var170):
 - **App switcher still black:** Settings and Clock were saved black again in this run. The copy only covered surfaces handed over as
   a renderbuffer; that these come as a texture is a guess.
 
-## Run 168 (built and tested on the Mac, not flashed): timer check every 2 ms, app pictures again
+## Run 168 (booted 23 Dec 18:57, app pictures work, stutters shorter)
 
 - `emmc.c`: with the UI on, both cores go through their timer lists every 2 ms. Counts how often the chip is set too late, a
   deadline has passed, or the list has an earlier entry. A workaround and a test, not the cure. Cost: about 1000 more
   interrupts a second.
 - `gles_mesa.c`: also copies 720x1280 surfaces handed over as a texture; the first 60 copies are logged (`copyback#`).
 - `j3probe.c`: tests blur and colour matrix of vImage on a plain picture (`[J3V]`).
+
+Result (user report and var171):
+
+- **App pictures in the switcher work;** the home screen's card is still blank. Closing apps is quicker and the stretched icon no
+  longer shows. Stutters are shorter and even, but swiping is not smooth. No stability problems.
+- **Timers:** the looks asked for after 2 ms now come 0.5 to 1.5 ms late (4 to 24 ms before). The counters often found the chip set
+  later than the core's next deadline, and that deadline passed. The first list entry was never earlier. Why the kernel leaves
+  it so is not known; the 2 ms check stays as a workaround.
+- **Own mistake:** the display's three surfaces are handed over as textures too, so every picture was copied. The driver took 62 to
+  103 ms per picture (2 to 32 ms in Run 167). This hid most of what the timers gained.
+- **Dock:** vImage gives right results. The blurred copies on the phone are old files of one plain colour (same file numbers since
+  Run 165), used again at every start. The home card asks the same cache (`SBWallpaperEffectSnapshotCache`) for its wallpaper.
+
+## Run 169 (built and tested on the Mac, not flashed): copy only app pictures, new blurred wallpaper copies
+
+- `mali.c`, `gles_mesa.c`: the kernel remembers which surfaces have been on the panel; the driver copies only the others.
+- `j3probe.c`: removes the 11 old wallpaper copies once (marker file `j3-cleared`), so that iOS makes new ones. That these come out
+  right, and that this also fills the home card, are guesses. Logs the home card's wallpaper picture (`HOMECARD`).
 
 ## Real date and time (works, Run 159)
 

@@ -234,6 +234,7 @@ struct iosurf_binding {
     uint32_t w, h, plane, invert;
     uint32_t fmt, type, seed;
     uint32_t bound_fpa;
+    uint32_t shown;                     /* bound_fpa has been on the panel */
     uint32_t zc_va;
     uint32_t zc_bpr;
     int dirty;
@@ -934,26 +935,15 @@ static struct pipe_resource *ensure_scanout_res(struct pipe_screen *scr, uint32_
 static struct {
     void *surf;
     struct pipe_resource *pt;
-    uint32_t copies;
 } g_bb_swap[8];
 
 /* A 720x1280 surface is not always a picture for the panel: iOS also draws the app switcher's saved app pictures into
- * one.  A page flip leaves the IOSurface itself empty, so those were saved black (Runs 162 to 166).  Only the display's
- * own surfaces are used again and again: also copy the pixels the first few times each new surface is finished. */
-#define BB_COPIES 6u
+ * one.  A page flip leaves the IOSurface itself empty, so those were saved black (Runs 162 to 167).  Copy the pixels until
+ * the kernel says the surface has been on the panel.  Run 168 copied every picture: about 60 ms each. */
 static void bb_copy_back(void *surf, struct lima_resource *lres)
 {
     static uint32_t logged;
-    int copy = 2;                       /* handed over as a texture: never one of the display's own surfaces */
-    pthread_mutex_lock(&gles_mtx);
-    for (int i = 0; i < 8; i++)
-        if (g_bb_swap[i].surf == surf) {
-            copy = g_bb_swap[i].copies < BB_COPIES;
-            if (copy)
-                g_bb_swap[i].copies++;
-        }
-    pthread_mutex_unlock(&gles_mtx);
-    if (!copy || (size_t)lres->levels[0].offset + 1280u * 2880u > lres->bo->size)
+    if ((size_t)lres->levels[0].offset + 1280u * 2880u > lres->bo->size)
         return;
     mali_wait_idle();
     const uint8_t *src = (const uint8_t *)lima_bo_map(lres->bo);
@@ -963,7 +953,7 @@ static void bb_copy_back(void *surf, struct lima_resource *lres)
     size_t bpr = IOSurfaceGetBytesPerRow(surf);
     if (logged < 60u) {
         logged++;
-        kperf_log("[GL] copyback#%u kind=%d surf=%p bpr=%u px=0x%08x 0x%08x\n", logged, copy, surf, (unsigned)bpr,
+        kperf_log("[GL] copyback#%u surf=%p bpr=%u px=0x%08x 0x%08x\n", logged, surf, (unsigned)bpr,
                   *(const uint32_t *)(src + lres->levels[0].offset + 400u * 2880u + 1440u),
                   *(const uint32_t *)(src + lres->levels[0].offset + 900u * 2880u + 1440u));
     }
@@ -981,6 +971,7 @@ struct dirty_snap {
     uint32_t w, h, invert, fmt;
     uint32_t rx, ry, rw, rh;
     uint32_t prev_fpa;
+    uint32_t shown;
     uint32_t zc_va;
     uint32_t zc_bpr;
     int slot_idx;
@@ -1075,6 +1066,7 @@ static int flush_current_fbo_iosurf(char tag)
         snaps[nsnaps].rw = rw;
         snaps[nsnaps].rh = rh;
         snaps[nsnaps].prev_fpa = b->bound_fpa;
+        snaps[nsnaps].shown = b->shown;
         snaps[nsnaps].zc_va = b->zc_va;
         snaps[nsnaps].zc_bpr = b->zc_bpr;
         snaps[nsnaps].slot_idx = i;
@@ -1117,7 +1109,8 @@ static int flush_current_fbo_iosurf(char tag)
                 if (tag != 'F')
                     mali_wait_idle();
                 uint64_t spa = 0;
-                if (s->prev_fpa != direct_pa) {
+                if (s->prev_fpa != direct_pa || !s->shown) {
+                    s->shown = 0;
                     if (IOSurfaceLock(s->surf, 1, NULL) == 0) {
                         uintptr_t base = (uintptr_t)IOSurfaceGetBaseAddress(s->surf);
                         if (base) {
@@ -1126,14 +1119,19 @@ static int flush_current_fbo_iosurf(char tag)
                             if (IOConnectCallScalarMethod(mali_iokit_conn, 7u, in, 2, &spa, &cnt) == 0) {
                                 pthread_mutex_lock(&gles_mtx);
                                 if (g_iosurfs[s->slot_idx].used && g_iosurfs[s->slot_idx].surf == s->surf)
+                                {
                                     g_iosurfs[s->slot_idx].bound_fpa = direct_pa;
+                                    g_iosurfs[s->slot_idx].shown = (uint32_t)spa & 1u;
+                                }
+                                s->shown = (uint32_t)spa & 1u;
                                 pthread_mutex_unlock(&gles_mtx);
                             }
                         }
                         IOSurfaceUnlock(s->surf, 1, NULL);
                     }
                 }
-                bb_copy_back(s->surf, src_lres);
+                if (!s->shown)
+                    bb_copy_back(s->surf, src_lres);
                 if (g_sc_log < 24u) {
                     uint32_t t1 = now_ms();
                     g_sc_log++;
@@ -2185,6 +2183,7 @@ static void bind_iosurf_slot(void *owner, int is_rb, GLuint obj_id, void *surf, 
         slot->type = type;
         slot->seed = seed;
         slot->bound_fpa = 0;
+        slot->shown = 0;
         slot->zc_va = zc_va;
         slot->zc_bpr = zc_bpr;
         slot->dirty = 0;
@@ -2276,7 +2275,6 @@ static uint8_t swiz_texImageIOSurface(void *self, void *cmd,
                 }
                 CFRetain(surf);
                 g_bb_swap[slot].surf = surf;
-                g_bb_swap[slot].copies = 0;
                 pipe_resource_reference(&g_bb_swap[slot].pt, new_pt);
                 pthread_mutex_unlock(&gles_mtx);
             }

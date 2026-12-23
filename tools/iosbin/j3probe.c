@@ -1249,49 +1249,6 @@ static void log_io(void)
     }
 }
 
-/* The dock's and other blurred copies of the wallpaper are black.  They go through Apple's image library (vImage): try it
- * on a small and a large plain picture (0xff804020), and log what it may ask the system for. */
-static void log_vimage(void)
-{
-    typedef struct { void *data; unsigned long height, width, row; } vbuf;
-    long (*blur)(const vbuf *, const vbuf *, void *, unsigned long, unsigned long, unsigned, unsigned, const unsigned char *, unsigned) =
-        (long (*)(const vbuf *, const vbuf *, void *, unsigned long, unsigned long, unsigned, unsigned, const unsigned char *, unsigned))
-        dlsym((void *)-2, "vImageBoxConvolve_ARGB8888");
-    long (*matrix)(const vbuf *, const vbuf *, const short *, int, const short *, const int *, unsigned) =
-        (long (*)(const vbuf *, const vbuf *, const short *, int, const short *, const int *, unsigned))
-        dlsym((void *)-2, "vImageMatrixMultiply_ARGB8888");
-    int (*p_ctl)(const char *, void *, unsigned long *, void *, unsigned long) =
-        (int (*)(const char *, void *, unsigned long *, void *, unsigned long))dlsym((void *)-2, "sysctlbyname");
-    void *(*p_malloc)(unsigned long) = (void *(*)(unsigned long))dlsym((void *)-2, "malloc");
-    void (*p_free)(void *) = (void (*)(void *))dlsym((void *)-2, "free");
-    static const char *const names[] = { "hw.ncpu", "hw.activecpu", "hw.cachelinesize", "hw.l1dcachesize", "hw.l2cachesize", "hw.cpufamily" };
-    static const short same[16] = { 256, 0, 0, 0,  0, 256, 0, 0,  0, 0, 256, 0,  0, 0, 0, 256 };
-    unsigned k, i, n;
-    wstr("[J3V] sysctl");
-    for (k = 0; p_ctl && k < 6; k++) {
-        unsigned v[2] = { 0, 0 };
-        unsigned long len = 8;
-        int r = p_ctl(names[k], v, &len, 0, 0);
-        wstr(" "); wstr(names[k]); wstr("="); if (r) wstr("none"); else wdec(v[0]);
-    }
-    wraw("\n", 1);
-    if (!blur || !matrix || !p_malloc || !p_free) { wstr("[J3V] no vImage\n"); return; }
-    for (n = 64; n <= 512; n += 448) {
-        unsigned *a = p_malloc(n * n * 4u), *b = p_malloc(n * n * 4u);
-        for (k = 0; a && b && k < 4; k++) {
-            vbuf src = { a, n, n, n * 4u }, dst = { b, n, n, n * 4u };
-            unsigned flags = 8u | (k & 1u ? 16u : 0u);      /* edge extend; do not tile */
-            long r;
-            for (i = 0; i < n * n; i++) { a[i] = 0xff804020u; b[i] = 0x11111111u; }
-            r = k < 2 ? blur(&src, &dst, 0, 0, 0, 9, 9, 0, flags) : matrix(&src, &dst, same, 256, 0, 0, k & 1u ? 16u : 0u);
-            wstr("[J3V] "); wstr(k < 2 ? "blur" : "matrix"); wstr(k & 1u ? " one piece" : " tiled"); wstr(" size "); wdec(n);
-            wstr(" ret "); whex((unsigned)r); wstr(" middle "); whex(b[n * n / 2 + n / 2]); wstr(" last "); whex(b[n * n - 1]);
-            wraw("\n", 1);
-        }
-        if (a) p_free(a);
-        if (b) p_free(b);
-    }
-}
 
 /* While a finger is down and shortly after: what is SpringBoard's main thread doing? */
 #define SWIPE_PROFILE 0     /* Run 164: the main thread is idle for about 90 % of a swipe */
@@ -1336,7 +1293,6 @@ static void *sampler_main(void *arg)
         stop_reconnect_loops();
         if (p_task_threads(mach_task_self_, &list, &count)) continue;
         wtime("SAMPLE");
-        if (ticks == 6 && !in_setup) log_vimage();
         if (!in_setup) { log_touch(); if (ticks % 4 == 0) { log_smp(); log_io(); log_battery(); log_screen(); log_perf(); log_gpu(); } }
         for (i = 0; i < count; i++) {
             int info[10];
@@ -1390,6 +1346,69 @@ static void start_sampler(void)
     if (objc_getClass("SBControlCenterController")) { p_pthread_create(&t, 0, cc_watch, 0); if (SWIPE_PROFILE) p_pthread_create(&t, 0, swipe_sampler, 0); }
 }
 
+/* iOS keeps blurred and tinted copies of the wallpaper.  Those on the phone are one plain colour: made before the wallpaper
+ * worked (Run 167), and used again ever since.  Remove these copies once; iOS makes new ones. */
+#define WPDIR "/var/mobile/Library/Caches/com.apple.springboard.sharedimagecache/Wallpaper/"
+static void clear_old_wallpaper(void)
+{
+    extern int unlink(const char *);
+    static const char *const names[] = {
+        "shared-(-2:0:0:0.0:0:0.0:0.0)-untinted.cpbitmap",
+        "shared-(2020:-1:0:1.8:30:0.0:0.0)-tinted.cpbitmap",
+        "shared-(2020:0:0:0.0:0:0.0:0.0)-tinted.cpbitmap",
+        "shared-(2020:0:0:0.0:0:0.0:0.0)-untinted.cpbitmap",
+        "shared-(2020:0:0:1.0:60:0.0:0.0)-untinted.cpbitmap",
+        "shared-(2020:0:0:1.8:30:0.0:0.0)-untinted.cpbitmap",
+        "shared-(2020:1:0:0.0:0:0.0:0.0)-tinted.cpbitmap",
+        "shared-(2030:0:0:0.0:0:0.0:0.0)-untinted.cpbitmap",
+        "shared-(2070:0:0:0.0:0:0.0:0.0)-tinted.cpbitmap",
+        "shared-(2070:0:0:0.0:0:0.0:0.0)-untinted.cpbitmap",
+        "shared-(2071:0:0:0.0:0:0.0:0.0)-untinted.cpbitmap",
+    };
+    char path[256];
+    unsigned i, k, n, done = 0;
+    int fd = open(WPDIR "j3-cleared", 0x0a01 /* WRONLY|CREAT|EXCL */, 0644);
+    if (fd < 0) return;
+    close(fd);
+    for (i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
+        for (n = 0; WPDIR[n]; n++) path[n] = WPDIR[n];
+        for (k = 0; names[i][k] && n < sizeof(path) - 1; k++) path[n++] = names[i][k];
+        path[n] = 0;
+        if (!unlink(path)) done++;
+    }
+    wkv("WALLPAPER", "old copies removed", done);
+}
+
+/* The app switcher's card of the home screen is blank: is the wallpaper picture it asks for blank too? */
+static id (*orig_wp_snap)(id, SEL, float, long);
+static id rep_wp_snap(id self, SEL cmd, float zoom, long orient)
+{
+    static unsigned logged;
+    id img = orig_wp_snap(self, cmd, zoom, orient);
+    if (logged < 6) {
+        void *dflt = (void *)-2;
+        void *(*prov)(void *) = (void *(*)(void *))dlsym(dflt, "CGImageGetDataProvider");
+        void *(*copy)(void *) = (void *(*)(void *))dlsym(dflt, "CGDataProviderCopyData");
+        const unsigned char *(*ptr)(void *) = (const unsigned char *(*)(void *))dlsym(dflt, "CFDataGetBytePtr");
+        long (*len)(void *) = (long (*)(void *))dlsym(dflt, "CFDataGetLength");
+        void (*rel)(void *) = (void (*)(void *))dlsym(dflt, "CFRelease");
+        void *cg = img ? ((void *(*)(id, SEL))objc_msgSend)(img, sel_registerName("CGImage")) : 0;
+        void *d = cg && prov && copy && ptr && len && rel ? copy(prov(cg)) : 0;
+        logged++;
+        wkv("HOMECARD", "image", img ? 1UL : 0UL);
+        if (d) {
+            long n = len(d) & ~3L;
+            wkv("HOMECARD", "bytes", (unsigned long)n);
+            if (n >= 16) {
+                wkv("HOMECARD", "pixel at 1/4", *(const unsigned *)(ptr(d) + (n / 4 & ~3L)));
+                wkv("HOMECARD", "pixel at 1/2", *(const unsigned *)(ptr(d) + (n / 2 & ~3L)));
+            }
+            rel(d);
+        }
+    }
+    return img;
+}
+
 __attribute__((constructor)) static void probe_init(void)
 {
     if (!objc_getClass("SpringBoard")) {
@@ -1416,6 +1435,8 @@ __attribute__((constructor)) static void probe_init(void)
     stop_reconnect_loops();
     start_sampler();
     install_class("SBFDeviceLockController", "_selectDeviceLockModel", (IMP)rep_select_model, (IMP *)&orig_select_model);
+    clear_old_wallpaper();
+    install_class("SBAppSwitcherHomePageCellView", "wallpaperSnapshotForZoomFactor:orientation:", (IMP)rep_wp_snap, (IMP *)&orig_wp_snap);
     install_inst("SBFStaticWallpaperView", "_setupWallpaperImage:treated:forceNoTreatment:", (IMP)rep_wp_setup, (IMP *)&orig_wp_setup);
     install_inst("SBFDeviceLockController", "deviceLockModelRequestsDeviceWipe:", (IMP)rep_wipe_req, (IMP *)&orig_wipe_req);
     install_inst("SBFDeviceLockController", "_keybagLockStateChangedTo:", (IMP)rep_keybag_changed, (IMP *)&orig_keybag_changed);
