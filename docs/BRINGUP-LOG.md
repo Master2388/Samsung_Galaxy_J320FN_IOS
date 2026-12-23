@@ -3729,7 +3729,7 @@ Result (user, photo of the GPU line, var158):
 - **Changed for Run 156 (untested):** the hold is volume up + home; j3touchd only writes the files out, and the
   kernel restarts the phone 10 s after the hold began.
 
-## Run 156 (built, UNTESTED): first triangle, new restart to TWRP
+## Run 156 (KERNEL + SYSTEM): the GPU draws its first triangle
 
 - KERNEL and SYSTEM. `J3_GPU_TEST=3 J3_BATTERY=1 J3_CPUS=2 J3_MEM=big`. boot.img sha256 `90c912a6...7adc`, rootfs
   sha256 `ba56980b...d3d5`. j3touchd `d063ea8c0900c7fbdb923e42c758563f3d0a6f5c`, probe unchanged.
@@ -3741,6 +3741,16 @@ Result (user, photo of the GPU line, var158):
 - Proven on the Mac only: compared with that recording, only addresses and picture size differ; the chip's page
   tables let it write only to its own pictures and lists.
 - **Restart to TWRP:** volume up + home for 10 s.
+
+Result (var159; the user did not see the picture on the screen):
+
+- **Proven, GPU:** step `0x0e`, error 0. The geometry processor ran the vertex shader and sorted the triangle,
+  both pixel processors drew their half of the tiles, and every checked pixel was right (within 4 of 255). The
+  middle pixel read `0xff565355`; an equal mix of the three corners is `0x555555`. iOS kept running.
+- Not covered: textures, blending, depth, interrupts, larger pictures, and iOS using the chip.
+- **Not seen:** the picture and result line on the screen. They stay for only a minute, so they were probably
+  missed; that they appeared is not proven. To do: keep the result up longer.
+- **Restart hold:** j3touchd logged the request. How the phone came up is not recorded here yet.
 
 ## Battery gauge and charger, reading only (both work, Run 154)
 

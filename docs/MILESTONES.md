@@ -124,7 +124,7 @@ IOKit HID driver. Left over: power button, sleep and wake.
 ## M5 — SpringBoard and daily usability (**in progress**)
 
 Working: Home Screen and several apps, starting from eMMC without a host, two CPU cores, battery level (reading
-only), and a first GPU colour fill (Run 155). iOS does not use the GPU yet.
+only), and a first GPU triangle (Run 156). iOS does not use the GPU yet.
 
 * Mali-400 MP2 GPU driver + Mesa Lima GLES bundle (adapt m0xnu's Mali-400
   MP4 work: PP count 2 vs 4, same job/MMU architecture).
