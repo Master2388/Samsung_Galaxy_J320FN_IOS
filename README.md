@@ -52,7 +52,7 @@ As of Run 172 (23 December 2026). Every run is described in
 
 | Works | Not yet |
 |---|---|
-| Lock Screen, Home Screen, search, keyboard, app switcher (Run 172) | Apps take about a second to open; clocks inside iOS only count whole seconds (cause found, not fixed yet) |
+| Lock Screen, Home Screen, search, keyboard, app switcher (Run 172) | Apps take about a second to open; clocks inside iOS only count whole seconds (fix not tested yet) |
 | Control Center (Run 163), opened by a workaround | iOS's own detection of the swipe for it |
 | Settings, Calculator, Clock, Calendar, Health; Weather and Stocks open, without data | Notes stays black, Camera does not start, some apps have black bars |
 | Date and time from the phone's own clock | Time changes made in iOS are not saved to that clock |

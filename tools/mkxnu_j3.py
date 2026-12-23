@@ -731,6 +731,15 @@ def build(cmdline, emmc_root=False, emmc_var=False, trust_cache=()):
     site, old = 0x800bde1a, bytes.fromhex("def81810cef82c10cef82800")
     assert img[site - start:site - start + 12] == old, "cache size setup moved"
     put(site, bytes.fromhex("4ff0ff31cef82c10cef82810"))
+    # Microseconds (exy_div0_usec in taps.S): the exit of __udivsi3 for a division by 0; mov.w r0,#0; bx lr
+    site, old = 0x803931e8, bytes.fromhex("4ff000007047")
+    assert img[site - start:site - start + 6] == old, "divide routine moved"
+    put(site, struct.pack("<HH", *thumb_b_w(site, syms["exy_div0_usec"])))
+    # commpage_set_timestamp: programs work out the time themselves with a factor that cannot be more than 1 microsecond
+    # per tick.  Leave their copy empty, so that gettimeofday asks the kernel.  bne.w -> b.w to the function's end
+    site, old = 0x800cdaaa, bytes.fromhex("40f08380")
+    assert img[site - start:site - start + 4] == old, "commpage_set_timestamp moved"
+    put(site, struct.pack("<HH", *thumb_b_w(site, 0x800cdbb4)))
     put(syms["exy_smp_boot_info"] + 12, struct.pack("<2I", MEMSIZE, top))
     if emmc_root:
         put(syms["exy_emmc_lba"], struct.pack("<I", EMMC_SYSTEM_LBA))

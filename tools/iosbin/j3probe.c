@@ -545,6 +545,7 @@ static void wapp(const char *tag, id app)
     wtime(tag);
 }
 
+static volatile unsigned launch_look;        /* log what the cores do this many times, every 100 ms */
 ORIG(will_launch, void1_fn_t);
 static void rep_will_launch(id self, SEL cmd, id proc)
 {
@@ -552,6 +553,7 @@ static void rep_will_launch(id self, SEL cmd, id proc)
     const unsigned *fp = __builtin_frame_address(0);
     int i;
     wapp("PROC_WILL_LAUNCH", self);
+    launch_look = 25;
     wstr("[J3P] LAUNCH_BT proc="); wstr(tostr(proc));
     for (i = 0; i < 24 && fp; i++) {
         const unsigned *up = (const unsigned *)fp[0];
@@ -1298,6 +1300,33 @@ static void rep_wp_setup(id self, SEL cmd, id img, BOOL treated, BOOL plain)
     orig_wp_setup(self, cmd, img, 0, 1);
 }
 
+/* The cores during a launch: tools/xnushim_j3/emmc.c, cpu_look.  Per line: ms, looks, core 0 in programs, core 0 idle,
+ * core 1 in programs, core 1 idle since the line before, then the addresses the cores were at (core 0, core 1, ...). */
+static void *launch_sampler(void *arg)
+{
+    const volatile unsigned *w = (const volatile unsigned *)0xffff4bc0u;
+    extern unsigned long long mach_absolute_time(void);
+    unsigned last[6] = { 0 }, i, was = 0;
+    (void)arg;
+    for (;;) {
+        usleep(100000);
+        if (!launch_look || w[0] != 0x4a334355u) { was = 0; continue; }
+        launch_look--;
+        if (was) {
+            unsigned end = w[6], from = last[5];
+            if (end - from > 60u) from = end - 60u;
+            wstr("[J3L] "); wdec((unsigned long)((mach_absolute_time() * 1000ULL) >> 15));
+            for (i = 0; i < 5; i++) { wstr(" "); wdec(w[1 + i] - last[i]); }
+            wstr(" |");
+            for (; from != end; from++) { wstr(" "); whex(w[8 + from % 64u]); }
+            wraw("\n", 1);
+        }
+        for (i = 0; i < 6; i++) last[i] = w[1 + i];
+        was = 1;
+    }
+    return 0;
+}
+
 static void *sampler_main(void *arg)
 {
     unsigned self = p_thread_self(), ticks = 0;
@@ -1308,6 +1337,7 @@ static void *sampler_main(void *arg)
         stop_reconnect_loops();
         if (p_task_threads(mach_task_self_, &list, &count)) continue;
         wtime("SAMPLE");
+        { struct timeval tv = { 0, 0 }; gettimeofday(&tv, 0); wkv("CLOCK", "us", (unsigned long)tv.tv_usec); }
         if (launch_watch) { launch_watch--; if (ticks % 4) log_io(); }
         if (!in_setup) { log_touch(); if (ticks % 4 == 0) { log_smp(); log_io(); log_battery(); log_screen(); log_perf(); log_gpu(); } }
         for (i = 0; i < count; i++) {
@@ -1359,7 +1389,7 @@ static void start_sampler(void)
     *(void **)&p_after_f = dlsym(dflt, "dispatch_after_f");
     *(void **)&p_time = dlsym(dflt, "dispatch_time");
     p_main_q = dlsym(dflt, "_dispatch_main_q");
-    if (objc_getClass("SBControlCenterController")) { p_pthread_create(&t, 0, cc_watch, 0); if (SWIPE_PROFILE) p_pthread_create(&t, 0, swipe_sampler, 0); }
+    if (objc_getClass("SBControlCenterController")) { p_pthread_create(&t, 0, cc_watch, 0); p_pthread_create(&t, 0, launch_sampler, 0); if (SWIPE_PROFILE) p_pthread_create(&t, 0, swipe_sampler, 0); }
 }
 
 /* iOS keeps blurred and tinted copies of the wallpaper.  Those on the phone are one plain colour: made before the wallpaper

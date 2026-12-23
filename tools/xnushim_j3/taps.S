@@ -67,3 +67,21 @@ exy_panic_entry_b:                      @ replaces panic variant entry 0x80020f6
         push    {r4-r7, lr}
         b.w     0x80020f70
         .ltorg
+
+/* The kernel's 32-bit divide answers 0 when dividing by 0; that exit (0x803931e8) comes here.  XNU turns the ticks left
+ * over from a whole second into microseconds by dividing by "ticks per microsecond", which is 0 at 32768 Hz.  About 110
+ * places do it, all through this divide.  ticks * 1000000 / 32768 = ticks * 15625 / 512.  A larger number is not such a
+ * remainder and still gives 0.  tests/clock_test.c checks the formula. */
+        .thumb
+        .balign 2
+        .thumb_func
+        .global exy_div0_usec
+exy_div0_usec:
+        cmp     r0, #0x8000
+        bhs     1f
+        movw    r1, #15625
+        muls    r0, r1, r0
+        lsrs    r0, r0, #9
+        bx      lr
+1:      movs    r0, #0
+        bx      lr

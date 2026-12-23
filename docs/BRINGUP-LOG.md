@@ -4155,8 +4155,12 @@ Result (user report and var175). Storage healthy, no failed drawing jobs:
   Programs see whole seconds too (`gettimeofday`, noted earlier). Apple's timers that use dates may fire up to a second off.
   Whether this slows launches or drawing is a guess.
 
-## Next (not built): kernel clock fix
+## Run 173 (built and tested on the Mac, not flashed): kernel clock fix, look at the cores during launches
 
-- Divide routine: when dividing by 0, answer `ticks * 15625 >> 9` (microseconds from 32768 Hz ticks), which corrects all the copies at once.
-- `gettimeofday` in programs: their shortcut cannot express this clock (it only multiplies by less than 1), so send them to the kernel.
-- Measure during a launch how busy the two cores are.
+- `taps.S`, `mkxnu_j3.py`: when the kernel's divide routine divides a number below 32768 by 0, it answers `ticks * 15625 >> 9`. All 110 places
+  found that turn ticks into microseconds with this value go through it. Run in an ARM emulator on the finished kernel: 406 times exact (0 before),
+  3,000 ordinary divisions unchanged. `tests/clock_test.c` checks the formula for every tick.
+- `mkxnu_j3.py`: `commpage_set_timestamp` leaves the programs' copy of the time empty, so `gettimeofday` asks the kernel. A little slower per call.
+- `emmc.c`, `j3probe.c`: every 2 ms, is each core idle, in a program or in the kernel; during a launch also the address it is at (`[J3L]` lines).
+- `j3probe.c`: `CLOCK us=` shows whether programs now see microseconds. The `cpu=` numbers of the graphics driver should work too.
+- Setting the time still drops the fraction of a second (it multiplies by the same 0); at most one second off, as before.

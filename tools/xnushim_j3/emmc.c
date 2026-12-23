@@ -177,6 +177,41 @@ static void timer_check(void)
     }
 }
 
+/* What the two cores do, looked at every 2 ms from core 0's FIQ (core 1: its last FIQ, at most 2 ms ago), for j3probe:
+ * looks, core 0 in programs, core 0 idle, core 1 in programs, core 1 idle, places written; then the places: every 8 ms
+ * the address each core was at, 0 = idle.  iOS leaves this part of the commpage empty. */
+#define CPU_SHARE_OFF 0xbc0u
+#define CPU_PLACES    64u
+static void cpu_look(void)
+{
+    volatile uint32_t *w = (volatile uint32_t *)*(uint8_t *volatile *)0x80457114u;
+    static uint32_t ok;
+    uint32_t i;
+    if (!w || exy_smp_status[0] != 4u)
+        return;
+    w += CPU_SHARE_OFF / 4u;
+    if (!ok) {
+        for (i = 0; i < 8u + CPU_PLACES; i++)
+            if (w[i])
+                return;                 /* in use after all */
+        ok = 1;
+    }
+    w[1]++;
+    for (i = 0; i < 2u; i++) {
+        uint32_t pc = i ? exy_core1_sample[0] : exy_fiq_sample[0], sp = i ? exy_core1_sample[1] : exy_fiq_sample[3];
+        uint32_t idle = pc >= 0x800c8350u && pc < 0x800c8368u;  /* machine_idle, after cpsie if */
+        if ((sp & 0x1fu) == 0x10u)
+            w[2u + 2u * i]++;
+        if (idle)
+            w[3u + 2u * i]++;
+        if (!(w[1] & 3u)) {
+            w[8u + w[6] % CPU_PLACES] = idle ? 0 : pc;
+            w[6]++;
+        }
+    }
+    w[0] = 0x4a334355u;                 /* J3CU */
+}
+
 /* Called from the FIQ handler (fiq.S) with a private stack. */
 void exy_debug_poll(void)
 {
@@ -201,6 +236,7 @@ void exy_debug_poll(void)
         static uint32_t counted[2];
         if (exy_display_active && exy_ncpus > 1u) {
             timer_check();
+            cpu_look();
             if (exy_smp_status[0] == 4u)
                 *(volatile uint32_t *)(gicd + 0xf00u) = (2u << 16) | 15u;
             if (++fine < 12u) {
