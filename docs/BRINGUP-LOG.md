@@ -4533,7 +4533,7 @@ Wi-Fi part 4c. Still no network.
 - 0 of 80,987 drawing jobs failed; storage healthy. One of the waits for the panel took 88 ms (15.5 ms was the longest in Run 186). It came more than
   one log interval after the Wi-Fi test had ended, so not from that; the cause is not known.
 
-## Run 190: first scan for Wi-Fi networks from iOS's kernel (built, not flashed yet)
+## Run 190 (flashed 24 Dec, KERNEL only, started 01:24:50, result pending): first scan for Wi-Fi networks from iOS's kernel
 
 **Untested until it has booted.** Wi-Fi part 4d. Still nothing in Settings.
 
