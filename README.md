@@ -39,12 +39,12 @@ supply your own legal iOS 9.3.5 IPSW and stock firmware/backups.
 
 ## What works and what does not
 
-As of Run 177 (23 December 2026). Every run is described in
+As of Run 178 (23 December 2026). Every run is described in
 [`docs/BRINGUP-LOG.md`](docs/BRINGUP-LOG.md).
 
 | Works | Not yet |
 |---|---|
-| Lock Screen, Home Screen, search, keyboard, app switcher (Run 172) | Apps take about a second to open; timers end without a sound; apps cannot use OpenGL yet |
+| Lock Screen, Home Screen, search, keyboard, app switcher (Run 172) | Apps take about a second to open; timers end without a sound; of the apps only Maps may use OpenGL so far, and without a network it shows no map |
 | Control Center (Run 163), opened by a workaround | iOS's own detection of the swipe for it |
 | Settings, Calculator, Clock, Calendar, Health; Weather and Stocks open, without data | Notes stays black, Camera does not start, some apps have black bars |
 | Date and time from the phone's own clock | Time changes made in iOS are not saved to that clock |

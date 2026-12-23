@@ -4270,9 +4270,9 @@ Result (user report and var180). Storage healthy, no failed drawing jobs:
 - One program first (Maps), with the copying route that `gles_mesa.c` already has for apps; then all apps, with protection against programs that
   crash or misbehave; then drawing straight into the app's surface (selector 10).
 
-## Run 178 (flashed 23 Dec, result pending): Maps may draw with the graphics chip
+## Run 178 (booted 23 Dec 22:38): Maps draws with the graphics chip
 
-Flashed to KERNEL and SYSTEM and read back correctly at 22:38. Nothing below is confirmed on the phone yet.
+Flashed to KERNEL and SYSTEM and read back correctly at 22:38. What was changed:
 
 - **Access:** the kernel lets Maps use the chip, no other app. Finished pictures go to the app's surface by copying (no selector 10 yet).
 - **Protection of the screen:** an app has at most 3 jobs waiting, a job is stopped after 0.5 s (screen: 2 s), after 3 failed jobs the app gets no
@@ -4282,3 +4282,13 @@ Flashed to KERNEL and SYSTEM and read back correctly at 22:38. Nothing below is 
 - **Log:** an app writes `Library/Logs/j3gl.log` in its own folder. The stopwatch recorder is removed.
 - **Open:** whether the app sandbox allows the connection; whether Maps draws anything without a network; memory parts are not cleared between apps
   (needed before more apps get access).
+
+Result (user report and var181). Storage healthy, no failed drawing jobs, everything else still works (user):
+
+- **Proven: the first app that uses the chip.** The app sandbox allows the connection. Maps got its own 56 MiB, made two OpenGL contexts and handed over two
+  finished 720x1280 pictures without an error. The logged pixel is a light beige (fa f5 eb), probably the empty map's background.
+  The user saw "maybe" a different background colour. No map contents: there is no network.
+- **Clean-up seems to work:** Maps was started four times, and the fourth start still got the first memory part for apps. Only the last start's log is kept,
+  so that the earlier ones had it too is an assumption.
+- **Not shown yet:** steady drawing in an app (two pictures only), its speed, and what happens when an app's job fails.
+- Maps takes about 1.3 s to open (2.2 s the first time).
