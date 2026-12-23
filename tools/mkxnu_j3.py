@@ -614,8 +614,8 @@ def build_shim(text_va, data_va):
               "-Os", "-ffreestanding", "-fno-builtin", "-nostdlib",
               "-fno-asynchronous-unwind-tables", "-fno-unwind-tables",
               "-Wall", "-Werror", f"-I{SHIM_DIR}"]
-    if os.environ.get("J3_GPU_TEST") == "1":
-        cflags.append("-DJ3_GPU_TEST")
+    if os.environ.get("J3_GPU_TEST") in ("1", "2"):
+        cflags.append("-DJ3_GPU_TEST=" + os.environ["J3_GPU_TEST"])
     if os.environ.get("J3_BATTERY") == "1":
         cflags.append("-DJ3_BATTERY")
     with tempfile.TemporaryDirectory() as d:

@@ -1,7 +1,9 @@
 /*
- * Mali-400 MP2: power-up and identification only.  Draws nothing.
+ * Mali-400 MP2: power-up, identification, and a first drawing test into private memory.  Nothing
+ * reaches the screen.
  *
- * Off by default: build with J3_GPU_TEST=1.  Touching a graphics block that has no power or clock
+ * Off by default.  J3_GPU_TEST=1 powers and identifies the chip.  J3_GPU_TEST=2 then also lets each
+ * pixel processor fill one small picture (gpu_job.h) and checks every pixel.  Touching a graphics block that has no power or clock
  * can stop the whole bus, so every step is checked before the next one, but this has never run on
  * the phone.
  *
@@ -14,7 +16,7 @@
 #define MALI_PP_COUNT 2u
 
 /* What was read, and whether it is the chip we expect. */
-struct gpu_share { uint32_t magic, step, err, pwr, pmu, gp_ver, pp_ver[MALI_PP_COUNT], l2_size, clk; };
+struct gpu_share { uint32_t magic, step, err, pwr, pmu, gp_ver, pp_ver[MALI_PP_COUNT], l2_size, clk, raw, pixel; };
 #define GPU_SHARE_OFF 0xf80u        /* in the commpage, between touch and buttons */
 #define GPU_MAGIC     0x4a334750u   /* J3GP */
 _Static_assert(sizeof(struct gpu_share) <= 0x30u, "commpage space; storage counters follow at 0xfb0");
@@ -55,6 +57,19 @@ void j3_gpu_start(void) { }
 #define M_PMU_CLEAR   0x2018u
 #define M_PMU_DELAY   0x201cu
 #define M_PP_VERSION(i) (0x9000u + 0x2000u * (i))
+#define M_L2_STATUS   0x1008u
+#define M_L2_COMMAND  0x1010u
+#define M_L2_READS    0x1018u
+#define M_L2_ENABLE   0x101cu
+#define M_PPMMU(i)    (0x4000u + 0x1000u * (i)) /* +0 directory, +4 status, +8 command, +1c mask */
+#define M_PP(i)       (0x8000u + 0x2000u * (i))
+#define PP_STATUS     0x1008u
+#define PP_CTRL       0x100cu
+#define PP_RAW        0x1020u
+#define PP_CLEAR      0x1024u
+#define PP_MASK       0x1028u
+#define PP_LIMIT      0x1088u
+#define PP_ERRORS     0x0f18u       /* hang, bus error, bad tile list and similar */
 
 #define gpu_io_map ((uintptr_t (*)(uintptr_t, uint32_t))0x800c0bf5)
 #define gpu_tc_alloc ((void *(*)(void (*)(void *, void *), void *))0x800456e9)
@@ -139,6 +154,84 @@ static uint32_t gpu_contact(volatile struct gpu_share *g)
     return i ? 0x10u | i << 8 : 0;
 }
 
+#if J3_GPU_TEST >= 2
+#include "gpu_job.h"
+
+/* Results: 0x20 L2, 0x30 page tables, 0x40 reset, 0x50 no finish, 0x60 the chip reported an error,
+ * 0x70 wrong pixel, 0x80 wrote outside its picture; + the pixel processor. */
+static uint32_t gpu_draw(volatile struct gpu_share *g)
+{
+    static const uint32_t colour[MALI_PP_COUNT] = { 0xff332211u, 0xff6655c4u };
+    volatile uint32_t *mem = (volatile uint32_t *)GJ_BASE;  /* mapped uncached at entry */
+    uintptr_t gpu = gpu_io_map(GPU_PA, 0x10000u);
+    uint32_t f[GJ_FRAME], wb[GJ_WB], i, j, t0, raw, bad;
+    if (!gpu)
+        return 1;
+    g->step = 6;
+    gj_build(mem);
+    for (i = 0; i < MALI_PP_COUNT; i++)
+        gj_paint(mem, i);
+    wr(gpu + M_L2_COMMAND, 1u);
+    if (gpu_wait(gpu + M_L2_STATUS, 1u, 0, 328u))
+        return 0x20u;
+    wr(gpu + M_L2_ENABLE, 3u);
+    wr(gpu + M_L2_READS, 0x1cu);
+    for (i = 0; i < MALI_PP_COUNT; i++) {
+        uintptr_t mmu = gpu + M_PPMMU(i), pp = gpu + M_PP(i);
+        g->step = 7u + 2u * i;
+        wr(pp + PP_MASK, 0);                            /* polled, no interrupts */
+        wr(pp + PP_LIMIT, 0xc0ffe000u);
+        wr(pp + PP_CTRL, 1u);                           /* stop its bus, then reset */
+        if (gpu_wait(pp + PP_STATUS, 1u << 4, 1u << 4, 328u))
+            return 0x40u + i;
+        wr(pp + PP_CTRL, 1u << 5);
+        t0 = ~rd(gpt0 + 0x30u);
+        do {                                            /* reads back only after the reset */
+            wr(pp + PP_LIMIT, 0xc01a0000u);
+            if (~rd(gpt0 + 0x30u) - t0 > 328u)
+                return 0x40u + i;
+        } while (rd(pp + PP_LIMIT) != 0xc01a0000u);
+        wr(pp + PP_LIMIT, 0);
+        wr(mmu + 8u, 6u);
+        if (gpu_wait(mmu, ~0u, 0, 328u))
+            return 0x30u + i;
+        wr(mmu + 0x1cu, 0);
+        wr(mmu, GJ_BASE + GJ_DTE);
+        wr(mmu + 8u, 4u);
+        wr(mmu + 8u, 0);
+        if (gpu_wait(mmu + 4u, 1u, 1u, 328u))
+            return 0x30u + i;
+        g->step++;
+        gj_frame(f, wb, i, colour[i]);
+        for (j = 0; j < GJ_FRAME; j++)
+            wr(pp + 4u * j, f[j]);
+        for (j = 0; j < GJ_WB; j++)
+            wr(pp + 0x100u + 4u * j, wb[j]);
+        wr(pp + 0x200u, 0);                             /* the other two outputs stay off */
+        wr(pp + 0x300u, 0);
+        wr(pp + PP_CLEAR, 0x1fffu);
+        wr(pp + PP_CTRL, 1u << 6);
+        t0 = ~rd(gpt0 + 0x30u);
+        do
+            raw = rd(pp + PP_RAW);
+        while (!(raw & (PP_ERRORS | 1u)) && ~rd(gpt0 + 0x30u) - t0 < 3277u);
+        g->raw |= (raw & 0xffffu) << (16u * i);
+        if (raw & PP_ERRORS)
+            return 0x60u + i;
+        if (!(raw & 1u))
+            return 0x50u + i;
+        wr(pp + PP_CLEAR, 0x1fffu);
+        __asm__ volatile("dsb" ::: "memory");
+        g->pixel = mem[GJ_OUT(i) / 4u];
+        bad = gj_check(mem, i, gj_pixel(colour[i]));
+        if (bad)
+            return 0x60u + 0x10u * bad + i;
+    }
+    g->step = 11;
+    return 0;
+}
+#endif
+
 static void gpu_step(void *p0, void *p1)
 {
     uint8_t *cp = commpage_ptr;
@@ -148,6 +241,10 @@ static void gpu_step(void *p0, void *p1)
         return;
     g->magic = GPU_MAGIC;
     g->err = gpu_contact(g);
+#if J3_GPU_TEST >= 2
+    if (!g->err)
+        g->err = gpu_draw(g);
+#endif
 }
 
 /* One attempt, a minute after the display starts. */

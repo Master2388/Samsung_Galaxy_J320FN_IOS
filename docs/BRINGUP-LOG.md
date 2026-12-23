@@ -3290,6 +3290,13 @@ Run 140 plus the touch driver's first hardware test. It does not pass touches to
 - m0xnu's `mali400.c` keeps chip code apart from phone code. Its loops assume 4 pixel processors
   (`mali_init`, `mali_pp_clear`, `mali_run_job`) and need changing to 2.
 - Next: page tables and L2, a solid colour clear, one recorded triangle, then the Mesa driver.
+- **Solid colour test (written, NOT flashed):** `J3_GPU_TEST=2` runs the contact test, then resets each pixel
+  processor, gives it page tables and lets it fill one 128x128 picture; the CPU checks every pixel. Nothing
+  reaches the screen. Work memory is the unused 464 KiB below the framebuffer (`0x9eb00000`).
+  Results: `[J3G]` lines, step 11 and err 0 = passed (error codes in `gpu.c`).
+- Proven on the Mac only (`tests/gpu_job_test.c`): the page tables let the chip write only to those two
+  pictures. The job registers and tile list are identical to those of m0xnu's `mali400.c`. The kernel links.
+- m0xnu also has the iOS side: an OpenGL ES 1.1/2.0 driver bundle (`gpu/ios-gl`) on a patched Mesa.
 - Proven on the Mac only: the ID check, and that the kernel links with the test on and off.
 
 ### Run 141: first observations (logs not pulled yet)

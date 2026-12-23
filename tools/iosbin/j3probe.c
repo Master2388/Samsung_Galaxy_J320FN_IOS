@@ -1013,6 +1013,17 @@ static void log_battery(void)
     wraw("\n", 1);
 }
 
+/* Graphics test: words from tools/xnushim_j3/gpu.c, struct gpu_share.  Absent in normal builds. */
+static void log_gpu(void)
+{
+    const volatile unsigned *w = (const volatile unsigned *)0xffff4f80u;
+    unsigned i;
+    if (w[0] != 0x4a334750u) return;
+    wstr("[J3G] step,err,pwr,pmu,gp,pp0,pp1,l2,clk,raw,pixel");
+    for (i = 1; i < 12; i++) { wstr(" "); whex(w[i]); }
+    wraw("\n", 1);
+}
+
 /* Storage counters (tools/xnushim_j3/emmc.c, exy_emmc_publish) and iOS's own memory counters:
  * free, active, inactive, wired pages, then page-ins and page-outs since boot. */
 static unsigned (*p_host_self)(void);
@@ -1044,7 +1055,7 @@ static void *sampler_main(void *arg)
         stop_reconnect_loops();
         if (p_task_threads(mach_task_self_, &list, &count)) continue;
         wtime("SAMPLE");
-        if (!in_setup) { log_touch(); if (ticks % 4 == 0) { log_smp(); log_io(); log_battery(); } }
+        if (!in_setup) { log_touch(); if (ticks % 4 == 0) { log_smp(); log_io(); log_battery(); log_gpu(); } }
         for (i = 0; i < count; i++) {
             int info[10];
             unsigned ic = 10;
