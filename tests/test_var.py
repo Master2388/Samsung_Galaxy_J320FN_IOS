@@ -71,6 +71,14 @@ class Var(unittest.TestCase):
             with open(t + "/out.img", "rb") as f:
                 self.assertEqual(f.read(), bytes(img))
 
+    def test_wallpaper(self):
+        import plistlib
+        import add_wallpaper
+        old = {"iPhone5,3": {"x": {"default": {"path": "/a.png", "type": "static"}}}}
+        new = plistlib.loads(add_wallpaper.add(plistlib.dumps(old)))
+        self.assertEqual(new.pop("iPhone4,1"), {"default": {"path": add_wallpaper.PATH, "type": "static"}})
+        self.assertEqual(new, old)
+
 
 if __name__ == "__main__":
     unittest.main()

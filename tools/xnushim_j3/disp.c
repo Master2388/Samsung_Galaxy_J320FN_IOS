@@ -204,7 +204,20 @@ extern uint32_t j3_mali_queued(void);
 extern int j3_mali_done(uint32_t seq);
 #define disp_io_map ((uintptr_t (*)(uintptr_t, uint32_t))0x800c0bf5)
 static uintptr_t dispc;
-static uint32_t shown = DISP_FB_PA, next_pa, next_seq, next_wait, latch_wait;
+static uint32_t shown = DISP_FB_PA, next_pa, next_seq, next_wait, latch_wait, latch_t0;
+/* After a flip: look every 2 ms whether the panel has taken it over, not only at the 60 Hz tick (Run 164: 21 to 30 ms
+ * per picture were lost there). */
+static void *latch_tc;
+static void latch_again(void)
+{
+    uint64_t dl = 0;
+    if (!latch_tc)
+        return;
+    clk_int_deadline(2, 1000000, &dl);
+    tc_enter_delayed(latch_tc, dl);
+}
+extern uintptr_t gpt0;
+static uint32_t pace_now(void) { return ~*(volatile uint32_t *)(gpt0 + 0x30u); }
 volatile uint32_t j3_flips[4];          /* flips, not ready in time, not latched in time, copies */
 
 static void show_at(uint32_t pa)
@@ -216,8 +229,10 @@ static void show_at(uint32_t pa)
     __asm__ volatile("dsb sy" ::: "memory");
     *(volatile uint32_t *)(dispc + DPI_CTRL) |= 1u << 5;
     shown = pa;
-    latch_wait = 4u;
+    latch_wait = 1u;
+    latch_t0 = pace_now();
     j3_flips[0]++;
+    latch_again();
 }
 
 /* The worker of mali.c shows a picture the moment it is finished, the 60 Hz tick does the rest: one at a time. */
@@ -234,9 +249,7 @@ static void flip_unlock(void) { __atomic_store_n(&flip_busy, 0u, __ATOMIC_RELEAS
 /* Where the time of a picture goes, only while pictures follow each other within 150 ms.  1/32768 s:
  * [0] pictures, [1] asked for until drawn, [2] drawn until on the panel, [3] waiting for iOS to ask for the next one */
 volatile uint32_t j3_pace[4];
-extern uintptr_t gpt0;
 static uint32_t pace_ask, pace_drawn, pace_done;
-static uint32_t pace_now(void) { return ~*(volatile uint32_t *)(gpt0 + 0x30u); }
 
 void j3_flip_drawn(void)
 {
@@ -265,7 +278,7 @@ static int flip_check(void)
     }
     if (latch_wait) {
         if (*(volatile uint32_t *)(dispc + SHDW_OSD_BASE) != shown) {
-            if (--latch_wait)
+            if (pace_now() - latch_t0 < 32768u * 66u / 1000u)
                 return 0;
             j3_flips[2]++;
         }
@@ -345,6 +358,25 @@ void exy_clcd_power(uint8_t *self)
 
 void exy_clcd_swap_begin(uint8_t *self);
 
+/* between two ticks: is the picture on the panel?  Then tell iOS, and start the next one if it is waiting */
+static int latch_gated_action(void *owner, void *a0, void *a1, void *a2, void *a3)
+{
+    uint8_t *s = (uint8_t *)owner;
+    (void)a0; (void)a1; (void)a2; (void)a3;
+    if (!flip_poll()) {
+        if (latch_wait)
+            latch_again();
+        return 0;
+    }
+    if (*(void **)(s + 0x918)) {
+        pace_complete();
+        iomfb_swap_complete(owner, 1);
+    }
+    if (!*(void **)(s + 0x918) && *(void **)(s + 0x91c))
+        exy_clcd_swap_begin(s);
+    return 0;
+}
+
 static int vbl_gated_action(void *owner, void *a0, void *a1, void *a2, void *a3)
 {
     (void)a0; (void)a1; (void)a2; (void)a3;
@@ -408,6 +440,16 @@ static void perf_publish(void)
     w[0] = 0x4a335046u;                 /* J3PF */
 }
 
+static void exy_latch_tick(void *p0, void *p1)
+{
+    typedef int (*run_action_t)(void *g, int (*fn)(void *, void *, void *, void *, void *), void *, void *, void *, void *);
+    void *gate = p0 ? *(void **)((uint8_t *)p0 + 0x970) : 0;
+    void **gvt = gate ? *(void ***)gate : 0;
+    (void)p1;
+    if (gvt)
+        ((run_action_t)gvt[0x70 / 4])(gate, latch_gated_action, 0, 0, 0, 0);
+}
+
 static void exy_vsync_tick(void *p0, void *p1)
 {
     (void)p1;
@@ -445,6 +487,7 @@ int exy_clcd_start(void *self, void *provider)
         j3_display_service = self;
     if (r && !vsync_tc) {
         dispc = disp_io_map(DISPC_PA, 0x1000u);
+        latch_tc = tc_alloc(exy_latch_tick, self);
         vsync_tc = tc_alloc(exy_vsync_tick, self);
         if (vsync_tc) {
             uint64_t dl = 0;

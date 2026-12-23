@@ -906,7 +906,7 @@ static void rep_cc_show(id self, SEL cmd, id g)
 }
 /* The touches of a swipe from the bottom edge reach iOS, but on the home screen its own recognizer never begins.
  * Watch the kernel's finger positions (commpage + 0xe00, struct tp_share: fingers from byte 64, six bytes each);
- * half a second after such a swipe, log what iOS thinks, and open Control Center if iOS has not. */
+ * shortly after such a swipe, log what iOS thinks, and open Control Center if iOS has not. */
 extern int usleep(unsigned int us);
 static volatile int finger_recent;
 static id cc_gesture;
@@ -958,7 +958,7 @@ static void *cc_watch(void *arg)
             if (!was) { from_edge = y >= 1235; x0 = x; held = 0; }
             held++;
         } else if (was && from_edge && y < 1080 && x - x0 < 250 && x0 - x < 250 && held < 130 && p_after_f && p_time && p_main_q)
-            p_after_f(p_time(0, 500000000LL), p_main_q, 0, cc_swiped);
+            p_after_f(p_time(0, 120000000LL), p_main_q, 0, cc_swiped);
         was = down;
     }
     return 0;
@@ -1282,6 +1282,7 @@ static void log_ram(void)
 }
 
 /* While a finger is down and shortly after: what is SpringBoard's main thread doing? */
+#define SWIPE_PROFILE 0     /* Run 164: the main thread is idle for about 90 % of a swipe */
 static volatile int finger_recent;
 static void *swipe_sampler(void *arg)
 {
@@ -1361,7 +1362,7 @@ static void start_sampler(void)
     *(void **)&p_after_f = dlsym(dflt, "dispatch_after_f");
     *(void **)&p_time = dlsym(dflt, "dispatch_time");
     p_main_q = dlsym(dflt, "_dispatch_main_q");
-    if (objc_getClass("SBControlCenterController")) { p_pthread_create(&t, 0, cc_watch, 0); p_pthread_create(&t, 0, swipe_sampler, 0); }
+    if (objc_getClass("SBControlCenterController")) { p_pthread_create(&t, 0, cc_watch, 0); if (SWIPE_PROFILE) p_pthread_create(&t, 0, swipe_sampler, 0); }
 }
 
 __attribute__((constructor)) static void probe_init(void)

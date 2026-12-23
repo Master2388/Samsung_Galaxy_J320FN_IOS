@@ -46,7 +46,9 @@ static uint32_t now_ms(void)
 }
 
 static int is_backboardd_proc(void);
+#ifdef J3_PROFILE
 #include "bb_sampler.h"
+#endif
 __attribute__((format(printf, 1, 2)))
 void kperf_log(const char *fmt, ...);
 void kperf_log(const char *fmt, ...)
@@ -1121,8 +1123,10 @@ static int flush_current_fbo_iosurf(char tag)
                         c->first_draw_ms = 0u;
                         win_d += draws;
                         (void)t0;
+#ifdef J3_PROFILE
                         bb_frames++;
                         bb_sampler_start();
+#endif
                         if (++win_n == 30u) {
                             uint32_t dt = t1 - win_t0;
                             uint32_t fps10 = dt ? (300000u / dt) : 0u;

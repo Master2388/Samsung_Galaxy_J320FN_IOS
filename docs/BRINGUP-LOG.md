@@ -3947,7 +3947,24 @@ Result (var160, photo IMG_1267):
   The probe now logs half a second after a swipe from the bottom edge what iOS thinks (`CC swipe`), and opens
   Control Center with iOS's own `presentAnimated:` if iOS has not and allows it. A workaround, not the cause.
 
-## Run 164 (built, UNTESTED): show pictures sooner, measure the rest
+## Run 164 (flashed, booted 23 Dec 14:43): show pictures sooner, measure the rest
+
+### Result (var167)
+
+- User: swiping is smoother, apps open and close quicker, no tearing or flicker, screen off and on works. No failed job.
+- **Where a picture's time goes while swiping** (about 37 ms each, 810 pictures): 3 to 7 ms until the drawing is finished,
+  **21 to 30 ms until our driver had confirmed it on the panel**, 5 to 10 ms until iOS asks for the next one. The confirmation was
+  only tried at the 60 Hz tick, which has no fixed relation to the panel's own frame.
+- **SpringBoard is not the limit:** its main thread was waiting in 358 of 400 samples taken during and shortly after swipes.
+- **RAM is not slow:** write about 1.9 GB/s, copy 1.2 GB/s, read 1.5 GB/s. RAM clock register 0x7: the PLL made for it. This does not
+  explain the 15 to 21 ms of a full-screen job.
+- **The icon that stretches when an app closes** is iOS's own animation: SpringBoard has `SBIconImageCrossfadeView` with
+  `setMorphFraction:totalScale:` and `stretchAnchorPoint`.
+- **Wallpaper is black** (since the first home screen): the images iOS prepared in its cache are solid black. The default
+  picture's name gets a suffix on screens taller than 480 points, and the iPhone4,1 files only have `default@2x.png`. Read
+  from the code; the fix in Run 165 will show whether this is all.
+
+### What changed
 
 - **Found by reading the code:** a finished picture was only noticed at the next 60 Hz tick, and iOS was only told a full tick
   after that. A drawing of 25 ms could so take about 50 ms before the next picture was begun. Now the graphics worker
@@ -3961,6 +3978,14 @@ Result (var160, photo IMG_1267):
   stop by themselves (400 and 500 samples).
 - `gettimeofday` in `backboardd` appears to count whole seconds only (every `[FPS]` time is a multiple of 1000 ms); the driver's
   statistics now use `mach_absolute_time`.
+
+## Run 165 (built, UNTESTED): quicker confirmation of pictures, wallpaper
+
+- `disp.c`: after a flip the panel's shadow register is read every 2 ms. As soon as it shows the new picture, iOS is told and the
+  next waiting picture starts, instead of at the next 60 Hz tick.
+- `tools/add_wallpaper.py`: entry for iPhone4,1 in `DefaultWallpapers.plist` with the path of Apple's own default picture.
+- Control Center workaround answers 0.12 s after the swipe instead of 0.5 s. Both profiles are switched off.
+- Expected cost: the wallpaper is one more full-screen layer for the graphics chip.
 
 ## Real date and time (works, Run 159)
 
