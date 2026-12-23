@@ -4440,9 +4440,9 @@ black blocks flicker at the very bottom of Maps, only while the map moves; not n
   chip's drawing order. So the screen shows a picture while the chip still draws it; Maps' own picture is not the cause.
 - **Wi-Fi, from TWRP on 24 December:** the radio settings are sent without an error (`docs/WIFI.md`, step 3b).
 
-## Run 186 (flashed 24 Dec, KERNEL only, started 00:25:22, result pending): the chip does not draw into a picture that the panel still reads
+## Run 186 (booted 24 Dec 00:25:22, KERNEL only): Maps' bar is solid; the chip does not draw into a picture that the panel still reads
 
-**Untested until it has booted.** Only the kernel changed. For the flicker at the bottom of Maps.
+Only the kernel changed. For the flicker at the bottom of Maps.
 
 - **Likely cause:** since Run 171 (see `flip.h`) iOS may go on as soon as a picture is handed to the panel, while the panel still reads the one before. That is safe with
   three buffers in turn; the first 24 pictures in Run 185's log use only two. The panel reads from top to bottom, so the fault shows at the bottom.
@@ -4451,3 +4451,24 @@ black blocks flicker at the very bottom of Maps, only while the map moves; not n
 - **New in j3probe's words:** jobs that waited, the longest wait, and jobs into the picture that is shown (`runlog.py`: `front`).
 - **To watch for:** Maps' bar; whether swiping stays as smooth.
 - boot.img sha256 `d553d8bc780c4d7e4c5c316aa99313a546d0748a798ed4ed29678d94a25475ac`; SYSTEM as in Run 185. All host tests pass.
+
+**Result: no flicker in Maps, everything else as before.**
+
+- **Proven (logs):** 368 of the screen's jobs had to wait, up to 15.5 ms; the screen changed 2,563 times in all. None drew into the picture that was shown.
+  0 of 28,635 jobs failed. So iOS does start on a picture that the panel still reads; without the wait the chip drew into it.
+- The cube still runs at 56 to 58 pictures a second.
+
+## Run 187: the Wi-Fi chip is switched on by iOS's kernel for the first time (built, not flashed yet)
+
+**Untested until it has booted.** Wi-Fi part 4a: power and the first small program. No network yet.
+
+- **`tools/xnushim_j3/wifi.c`:** once, three minutes after the display starts, in its own thread: supply `vddcon` on, 32 kHz clock, reset, then the
+  first program over serial port 0 as in TWRP; then everything off and the clocks as they were. It gives up if the chip does not answer.
+- **Careful with the power chip:** only the switch bit of `vddcon` changes, after a look that it is off; the voltage only if it is not between 1.6 V
+  and the value that Samsung's kernel had set while the chip worked. Off is tried three times.
+- **Checked in TWRP (reading only, chip off):** the pins of the serial line, the clocks and the reset line are as in Samsung's sources.
+- **Firmware:** built in only with `J3_WIFI=1`, from `fw/wifi/` (not in this repository).
+- **`tests/wcn_test.c`:** the frame code against the chip's own answers from TWRP.
+- **New in j3probe's log:** `[J3W]`; expected `000b0008 53505244` (8 = all done, 11 answers, "SPRD").
+- **Build options:** `J3_WIFI=1 J3_VAR=big J3_GL=2 J3_GPU_TEST=3 J3_BATTERY=1 J3_CPUS=2 J3_MEM=big`.
+- boot.img sha256 `03ed9d5b7e2edf4868aa260bcb9d5065ec26cd237e5a23f3906471418e6ccc01`, j3probe hash `dc21c9b0439ab5e9f09f096c0ce4bfb7f5b73bea`. All host tests pass.

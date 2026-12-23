@@ -1244,6 +1244,17 @@ static void log_perf(void)
     wraw("\n", 1);
 }
 
+/* Wi-Fi chip: words from tools/xnushim_j3/wifi.c. */
+static void log_wifi(void)
+{
+    const volatile unsigned *w = (const volatile unsigned *)0xffff4ce0u;
+    unsigned i;
+    if (w[0] != 0x4a335746u) return;
+    wstr("[J3W] answers:err:step,version,supplies before:on,after:voltage,pins,clocks:reset,bytes:ms");
+    for (i = 1; i < 8; i++) { wstr(" "); whex(w[i]); }
+    wraw("\n", 1);
+}
+
 /* Graphics test: words from tools/xnushim_j3/gpu.c, struct gpu_share.  Absent in normal builds. */
 static void log_gpu(void)
 {
@@ -1349,7 +1360,7 @@ static void *sampler_main(void *arg)
         wtime("SAMPLE");
         { struct timeval tv = { 0, 0 }; gettimeofday(&tv, 0); wkv("CLOCK", "us", (unsigned long)tv.tv_usec); }
         if (launch_watch) { launch_watch--; if (ticks % 4) log_io(); }
-        if (!in_setup) { log_touch(); if (ticks % 4 == 0) { log_smp(); log_io(); log_battery(); log_screen(); log_perf(); log_gpu(); } }
+        if (!in_setup) { log_touch(); if (ticks % 4 == 0) { log_smp(); log_io(); log_battery(); log_screen(); log_perf(); log_gpu(); log_wifi(); } }
         for (i = 0; i < count; i++) {
             int info[10];
             unsigned ic = 10;

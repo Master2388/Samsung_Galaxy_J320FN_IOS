@@ -632,12 +632,18 @@ def build_shim(text_va, data_va):
         assert os.environ.get("J3_GPU_TEST") in ("1", "2", "3"), "J3_GL needs J3_GPU_TEST: it powers the chip"
         cflags.append("-DJ3_GL=" + os.environ["J3_GL"])
     with tempfile.TemporaryDirectory() as d:
+        if os.environ.get("J3_WIFI") == "1":    # Samsung's file, never in this repository
+            fdl = open(os.path.join(os.path.dirname(SHIM_DIR), "..", "fw", "wifi", "sc2331_fdl.bin"), "rb").read()
+            assert len(fdl) == 7288 and hashlib.sha256(fdl).hexdigest().startswith("065474b8"), "not the known sc2331_fdl.bin"
+            with open(os.path.join(d, "wcn_fdl.h"), "w") as h:
+                h.write("static const uint8_t wcn_fdl[0x2000] = {%s};\n" % ",".join(map(str, fdl)))
+            cflags += ["-DJ3_WIFI", f"-I{d}"]
         elf = os.path.join(d, "shim.elf")
         objs = []
-        for src in ("shim.c", "fb.c", "font8x8.c", "shim_hw.c", "emmc.c", "aks.c", "disp.c", "touch.c", "buttons.c", "battery.c", "gpu.c", "mali.c", "rtc.c", "smp.c", "diag.c"):
+        for src in ("shim.c", "fb.c", "font8x8.c", "shim_hw.c", "emmc.c", "aks.c", "disp.c", "touch.c", "buttons.c", "battery.c", "gpu.c", "mali.c", "rtc.c", "smp.c", "diag.c", "wifi.c"):
             obj = os.path.join(d, src[:-2] + ".o")
             subprocess.run([CC, *cflags, "-c", "-o", obj, f"{SHIM_DIR}/{src}"], check=True)
-            if src in ("emmc.c", "aks.c", "disp.c", "touch.c", "buttons.c", "battery.c", "gpu.c", "mali.c", "rtc.c", "smp.c", "diag.c"):
+            if src in ("emmc.c", "aks.c", "disp.c", "touch.c", "buttons.c", "battery.c", "gpu.c", "mali.c", "rtc.c", "smp.c", "diag.c", "wifi.c"):
                 subprocess.run([CROSS + "objcopy", "--prefix-alloc-sections=.drv", obj], check=True)
             objs.append(obj)
         # Everything executable must live in the kernel __TEXT padding:

@@ -452,6 +452,7 @@ static void exy_vsync_tick(void *p0, void *p1)
 
 extern void j3_touch_start(void);
 extern void j3_gpu_start(void);
+extern void j3_wifi_start(void);
 
 void *volatile j3_display_service;    /* for battery.c */
 int exy_clcd_start(void *self, void *provider)
@@ -470,6 +471,7 @@ int exy_clcd_start(void *self, void *provider)
         }
         j3_touch_start();
         j3_gpu_start();
+        j3_wifi_start();
     }
     return r;
 }
