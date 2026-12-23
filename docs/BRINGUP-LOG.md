@@ -4458,7 +4458,7 @@ Only the kernel changed. For the flicker at the bottom of Maps.
   0 of 28,635 jobs failed. So iOS does start on a picture that the panel still reads; without the wait the chip drew into it.
 - The cube still runs at 56 to 58 pictures a second.
 
-## Run 187: the Wi-Fi chip is switched on by iOS's kernel for the first time (built, not flashed yet)
+## Run 187 (flashed 24 Dec, started 00:33:44, result pending): the Wi-Fi chip is switched on by iOS's kernel for the first time
 
 **Untested until it has booted.** Wi-Fi part 4a: power and the first small program. No network yet.
 
