@@ -13,6 +13,8 @@
 #include <string.h>
 #include <stdio.h>
 #include <unistd.h>
+#include <fcntl.h>
+#include <sys/stat.h>
 #include <pthread.h>
 #include <dlfcn.h>
 #include <sys/time.h>
@@ -61,6 +63,28 @@ static int is_backboardd_proc(void);
 #ifdef J3_PROFILE
 #include "bb_sampler.h"
 #endif
+/* An app's standard error goes nowhere: its lines go to Library/Logs/j3gl.log in its own folder, at most 64 KB a start. */
+static void app_log(const char *b, size_t n)
+{
+    static int fd = -2;
+    static size_t total;
+    if (fd == -2) {
+        char p[512];
+        const char *h = getenv("HOME");
+        int k = h ? snprintf(p, sizeof(p), "%s/Library/Logs", h) : -1;
+        fd = -1;
+        if (k > 0 && (size_t)k < sizeof(p) - 16u) {
+            (void)mkdir(p, 0755);
+            strcpy(p + k, "/j3gl.log");
+            fd = open(p, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+        }
+    }
+    if (fd >= 0 && total + n <= 65536u) {
+        total += n;
+        (void)write(fd, b, n);
+    }
+}
+
 __attribute__((format(printf, 1, 2)))
 void kperf_log(const char *fmt, ...);
 void kperf_log(const char *fmt, ...)
@@ -78,6 +102,8 @@ void kperf_log(const char *fmt, ...)
             (void)write(2, buf, (size_t)n);
             return;
         }
+        app_log(buf, (size_t)n);
+        return;
         IOConnectCallStructMethod(mali_iokit_conn, 6u, buf, (size_t)n + 1u, NULL, &out_sz);
     }
 }
@@ -93,7 +119,10 @@ void mali_log(const char *fmt, ...)
     va_end(ap);
     if (n > 0) {
         if ((size_t)n >= sizeof(buf)) n = (int)sizeof(buf) - 1;
-        (void)write(2, buf, (size_t)n);
+        if (is_backboardd_proc())
+            (void)write(2, buf, (size_t)n);
+        else
+            app_log(buf, (size_t)n);
     }
 }
 
@@ -771,8 +800,6 @@ static void shrink_fbo_hi_locked(void)
         g_fbo_hi--;
 }
 
-#include "bb_record.h"
-
 static struct iosurf_binding *find_iosurf_locked(void *owner, int is_rb, GLuint obj_id)
 {
     if (!obj_id || !owner) return NULL;
@@ -905,8 +932,8 @@ static int is_backboardd_proc(void)
 static int is_bench_enabled(void)
 {
     static int cached = -1;
-    if (is_backboardd_proc())
-        return 1;               /* one line per 30 pictures in backboardd.log */
+    if (mali_iokit_conn)
+        return 1;               /* one line per 30 pictures: backboardd.log, or an app's j3gl.log */
     if (cached < 0) {
         char ba[256];
         size_t bl = sizeof(ba) - 1;
@@ -1154,7 +1181,6 @@ static int flush_current_fbo_iosurf(char tag)
                 if (!s->shown)
                     bb_copy_back(s->surf, src_lres);
                 g_pictures++;
-                rec_picture(draws, (const uint8_t *)lima_bo_map(src_lres->bo) + src_lres->levels[0].offset, direct_pa);
                 if (g_sc_log < 24u) {
                     uint32_t t1 = now_ms();
                     g_sc_log++;
@@ -1796,8 +1822,6 @@ static void refresh_textures(void);
 void wrap_DrawArrays(GLenum mode, GLint first, GLsizei count)
 {
     refresh_textures();
-    if (rec_on)
-        rec_draw(tls_cur_ctx && tls_cur_ctx->st ? tls_cur_ctx->st->ctx : NULL);
     _mesa_DrawArrays(mode, first, count);
     mark_current_fbo_dirty();
 }
@@ -1805,8 +1829,6 @@ void wrap_DrawArrays(GLenum mode, GLint first, GLsizei count)
 void wrap_DrawElements(GLenum mode, GLsizei count, GLenum type, const void *indices)
 {
     refresh_textures();
-    if (rec_on)
-        rec_draw(tls_cur_ctx && tls_cur_ctx->st ? tls_cur_ctx->st->ctx : NULL);
     _mesa_DrawElements(mode, count, type, indices);
     mark_current_fbo_dirty();
 }
@@ -1858,7 +1880,6 @@ static void fix_ios_tex_fmt(GLint *ifmt, GLenum *fmt, GLenum *type)
     }
 }
 
-static size_t format_bpp(uint32_t fmt, uint32_t type);
 static GLuint current_tex2d_id(void)
 {
     if (!tls_cur_ctx)
@@ -1891,8 +1912,6 @@ void wrap_TexImage2D(GLenum target, GLint level, GLint ifmt, GLsizei w, GLsizei 
     if (target == GL_TEXTURE_2D)
         invalidate_bound_tex_seed();
     fix_ios_tex_fmt(&ifmt, &fmt, &type);
-    if (target == GL_TEXTURE_2D)
-        rec_upload('T', current_tex2d_id(), (uint32_t)w, (uint32_t)h, pixels, (size_t)w * h * format_bpp(fmt, type));
     if (is_backboardd_proc()) _mesa_TexImage2D_no_error(target, level, ifmt, w, h, border, fmt, type, pixels);
     else _mesa_TexImage2D(target, level, ifmt, w, h, border, fmt, type, pixels);
 }
@@ -1954,8 +1973,6 @@ void wrap_TexSubImage2D(GLenum target, GLint level, GLint x, GLint y, GLsizei w,
     if (target == GL_TEXTURE_2D)
         invalidate_bound_tex_seed();
     fix_ios_tex_fmt(NULL, &fmt, &type);
-    if (target == GL_TEXTURE_2D)
-        rec_upload('S', current_tex2d_id(), (uint32_t)w, (uint32_t)h, pixels, (size_t)w * h * format_bpp(fmt, type));
     _mesa_TexSubImage2D(target, level, x, y, w, h, fmt, type, pixels);
 }
 
@@ -2465,7 +2482,6 @@ static uint8_t surface_to_gl(void *surf, uint32_t target, uint32_t ifmt, uint32_
             size_t row_bytes = (size_t)w * bpp;
             if (base && bpr >= row_bytes) {
                 int uploaded_direct = 0;
-                rec_upload('I', tex_id, w, h, base, (size_t)h * bpr);
                 /* Zero-copy lookup ONLY for large surfaces created as GPU ZC (>=65536 px, <=5 MiB). */
                 uint64_t zc_tex_va = 0;
                 if (is_backboardd_proc() && !invert && nplanes == 0 && m_fmt == 0x80e1u &&
@@ -2664,8 +2680,9 @@ static int  nw_cb3(void *d, uint32_t a, uint32_t b, uint32_t c) { (void)d; (void
 
 static uint32_t map_iosurf_zc_va(void *surf, uint32_t w, uint32_t h, uint32_t *out_bpr)
 {
+    static int unsupported;             /* selector 10 is not there yet: do not touch every page for nothing */
     uint32_t zc_va = 0u, zc_bpr = 0u;
-    if (!surf || !mali_iokit_conn || (uint64_t)w * (uint64_t)h < 65536ull || IOSurfaceGetPlaneCount(surf) != 0) {
+    if (unsupported || !surf || !mali_iokit_conn || (uint64_t)w * (uint64_t)h < 65536ull || IOSurfaceGetPlaneCount(surf) != 0) {
         if (out_bpr) *out_bpr = 0u;
         return 0u;
     }
@@ -2683,7 +2700,8 @@ static uint32_t map_iosurf_zc_va(void *surf, uint32_t w, uint32_t h, uint32_t *o
             if (IOConnectCallScalarMethod(mali_iokit_conn, 10u, in, 3, &gva, &cnt) == 0 && gva) {
                 zc_va = (uint32_t)gva;
                 zc_bpr = (uint32_t)bpr;
-            }
+            } else
+                unsupported = 1;
         }
         IOSurfaceUnlock(surf, 0, NULL);
     }

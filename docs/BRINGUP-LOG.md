@@ -4269,3 +4269,16 @@ Result (user report and var180). Storage healthy, no failed drawing jobs:
 
 - One program first (Maps), with the copying route that `gles_mesa.c` already has for apps; then all apps, with protection against programs that
   crash or misbehave; then drawing straight into the app's surface (selector 10).
+
+## Run 178 (built 23 Dec, not flashed yet): Maps may draw with the graphics chip
+
+Built and tested on the Mac only; nothing below has run on the phone.
+
+- **Access:** the kernel lets Maps use the chip, no other app. Finished pictures go to the app's surface by copying (no selector 10 yet).
+- **Protection of the screen:** an app has at most 3 jobs waiting, a job is stopped after 0.5 s (screen: 2 s), after 3 failed jobs the app gets no
+  more, its failures no longer count for the chip's clock or the screen's error value, and its geometry jobs must stay in its own memory.
+- **Clean-up:** Apple's `clientClose` only ends a connection if the field at +0x90 is set, which our start function never did. So a closed connection
+  probably never gave its memory part back. Now set; read from the code, not yet seen working.
+- **Log:** an app writes `Library/Logs/j3gl.log` in its own folder. The stopwatch recorder is removed.
+- **Open:** whether the app sandbox allows the connection; whether Maps draws anything without a network; memory parts are not cleared between apps
+  (needed before more apps get access).

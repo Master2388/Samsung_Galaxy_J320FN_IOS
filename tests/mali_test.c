@@ -17,6 +17,19 @@ int main(void)
     uint32_t used = 0, s, n = 0, b = POOL_PA + APP_POOL;
     struct pp_submit p = {0};
     uint64_t va;
+    {   /* an app's geometry job stays in its own memory */
+        uint32_t B = POOL_VA + 2u * APP_POOL, ok[6] = { B, B + 64u, B + 64u, B + 128u, B + 4096u, B + APP_POOL };
+        uint32_t i, bad[6];
+        assert(j3_mali_gp_ok(ok, B, APP_POOL));
+        for (i = 0; i < 6u; i++) {
+            __builtin_memcpy(bad, ok, sizeof(bad)); bad[i] = i & 1u ? B + APP_POOL + 4u : B - 4u;
+            assert(!j3_mali_gp_ok(bad, B, APP_POOL));
+            __builtin_memcpy(bad, ok, sizeof(bad)); bad[i] = i & 1u ? POOL_VA : 0xfffffff0u;
+            assert(!j3_mali_gp_ok(bad, B, APP_POOL));
+        }
+        __builtin_memcpy(bad, ok, sizeof(bad)); bad[0] = bad[1] = 0;     /* no vertex commands */
+        assert(j3_mali_gp_ok(bad, B, APP_POOL));
+    }
     t = calloc(1, WORK_LEN);
     for (s = 0; s < CLIENTS; s++)
         assert(!j3_mali_map(t, WORK_PA, &used, POOL_VA + s * APP_POOL, POOL_PA + s * APP_POOL, APP_POOL));

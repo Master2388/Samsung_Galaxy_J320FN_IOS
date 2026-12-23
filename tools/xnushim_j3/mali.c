@@ -77,6 +77,17 @@ int j3_mali_job_ok(const struct pp_submit *p, uint32_t base_va, uint32_t size)
     return 1;
 }
 
+/* Geometry job of an app: vertex commands, tile commands, tile memory, each from-to, inside its own memory. */
+int j3_mali_gp_ok(const uint32_t *gp, uint32_t base_va, uint32_t size)
+{
+    uint32_t i;
+    for (i = 0; i < 6u; i += 2u)
+        if (gp[i] != gp[i + 1u] &&
+            (gp[i] < base_va || gp[i + 1u] < gp[i] || gp[i + 1u] - base_va > size))
+            return 0;
+    return 1;
+}
+
 #ifndef J3_HOST_TEST
 uint32_t j3_mali_publish(void);
 #ifndef J3_GL
@@ -152,13 +163,17 @@ static volatile uint32_t *tab, *status;
 static uint32_t pt_used;
 static void *mtx, *service;
 static volatile uint32_t ready, hidden = 1;
-static struct { void *uc; uint32_t mapped; } client[CLIENTS];
+/* recent: an app's last jobs (at most APP_JOBS wait at a time, so that the screen gets its turn) */
+#define APP_JOBS   3u
+#define APP_FAILS  3u                   /* after so many failed jobs an app gets no more */
+static struct { void *uc; uint32_t recent[APP_JOBS], n, fails; } client[CLIENTS];
 
 /* jobs waiting for the worker */
 #define QLEN 16u
-struct job { uint32_t kind, seq; struct gpp_submit r; };    /* kind: 1 geometry, 2 pixels, 3 both */
+struct job { uint32_t kind, seq, app; struct gpp_submit r; };    /* kind: 1 geometry, 2 pixels, 3 both; app: its part, 0 = the screen */
 static struct job queue[QLEN];
 static volatile uint32_t q_head, q_tail, busy, done_seq, enq_seq, worker_on, last_err;
+static uint32_t job_limit;              /* ticks a job may take: 2 s, for an app 0.5 s (the screen stands still meanwhile) */
 /* counters for the log: jobs, failed, last error, last status, geometry ticks, pixel ticks, fault address */
 volatile uint32_t j3_mali_stat[8];
 
@@ -274,7 +289,7 @@ static uint32_t run_gp(const uint32_t *r)
             return fail(0x93u, 0, raw);
         if ((raw & cmd) == cmd)
             break;
-        if (t > MS(2000))
+        if (t > job_limit)
             return fail(0x92u, 0, raw);
         if (t > SPIN)
             iosleep(1);
@@ -360,7 +375,7 @@ static uint32_t run_pp(const struct pp_submit *p)
             raw = rd(gpu + M_PP(i) + PP_RAW);
             if (raw & PP_ERRORS)
                 err = fail(0xb0u + i, 1u + i, raw);
-            else if (!(raw & 1u) && t > MS(2000))
+            else if (!(raw & 1u) && t > job_limit)
                 err = fail(0xa0u + i, 1u + i, raw);
             else if (!(raw & 1u))
                 continue;
@@ -426,9 +441,16 @@ static void worker(void *arg, int r)
         copy_words(&j, &queue[q_tail % QLEN], sizeof(j));
         q_tail++;
         mtx_unlock(mtx);
-        last_err = run_job(&j);
-        clock_step(last_err);
+        int err;
+        job_limit = j.app ? MS(500) : MS(2000);
+        err = run_job(&j);
+        if (!j.app || !err)             /* an app's mistake does not slow down the screen */
+            clock_step(err);
         mtx_lock(mtx);
+        if (!j.app)
+            last_err = err;
+        else if (err)
+            client[j.app].fails++;
         done_seq = j.seq;
         if (J3_GL >= 2)
             j3_flip_drawn();
@@ -439,9 +461,12 @@ static void worker(void *arg, int r)
 }
 
 /* with the lock held */
-static uint32_t put_job(uint32_t kind, const uint32_t *gp, const struct pp_submit *pp)
+static void wait_seq(uint32_t seq);
+static uint32_t put_job(uint32_t kind, const uint32_t *gp, const struct pp_submit *pp, uint32_t app)
 {
     struct job *j;
+    if (app)
+        wait_seq(client[app].recent[client[app].n % APP_JOBS]);
     while (q_head - q_tail >= QLEN)
         mtx_sleep(mtx, 0, (void *)&done_seq, 0);
     j = &queue[q_head % QLEN];
@@ -449,6 +474,9 @@ static uint32_t put_job(uint32_t kind, const uint32_t *gp, const struct pp_submi
         enq_seq = 1;
     j->kind = kind;
     j->seq = enq_seq;
+    j->app = app;
+    if (app)
+        client[app].recent[client[app].n++ % APP_JOBS] = enq_seq;
     if (gp)
         copy_words(j->r.gp, gp, sizeof(j->r.gp));
     if (pp)
@@ -623,6 +651,8 @@ static int allowed(void)
 #if J3_GL >= 2
     if (is_named("backboardd", 11u))
         return 1;
+    if (is_named("Maps", 5u))           /* Run 178: the first app that may draw with the chip */
+        return 3;
 #else
     if (is_named("j3gltest", 9u))
         return 1;
@@ -636,9 +666,11 @@ static uint32_t part_len(int s) { return J3_GL >= 2 && !s ? BB_SLOTS * APP_POOL 
 
 int exy_mali_uc_start(void *self, void *provider)
 {
-    if (!ready || !allowed())
+    if (!ready || !allowed() || !ioservice_start(self, provider))
         return 0;
-    return ioservice_start(self, provider);
+    /* Apple's clientClose ends the connection only if this is set (0x80de0ba4); without it exy_mali_uc_stop never ran. */
+    *(void **)((uint8_t *)self + 0x90) = provider;
+    return 1;
 }
 
 /* which part of the pool; with the lock held */
@@ -649,7 +681,7 @@ static int slot_of(void *uc, int make)
         if (client[i].uc == uc)
             return (int)i;
 #if J3_GL >= 2
-    if (make && !client[0].uc) {        /* only backboardd gets this far; a restarted one takes over its place */
+    if (make && allowed() == 1) {       /* the screen's part is for backboardd only; a restarted one takes over */
         client[0].uc = uc;
         return 0;
     }
@@ -657,6 +689,9 @@ static int slot_of(void *uc, int make)
     for (i = J3_GL >= 2 ? BB_SLOTS : 0u; make && i < CLIENTS; i++)
         if (!client[i].uc) {
             client[i].uc = uc;
+            client[i].fails = client[i].n = 0;
+            for (uint32_t k = 0; k < APP_JOBS; k++)
+                client[i].recent[k] = done_seq;
             return (int)i;
         }
     return -1;
@@ -665,6 +700,7 @@ static int slot_of(void *uc, int make)
 void exy_mali_uc_stop(void *self, void *provider)
 {
     int s;
+    *(void **)((uint8_t *)self + 0x90) = 0;
     if (self == torch_uc) {             /* SpringBoard is gone: no light without its button */
         torch_uc = 0;
         j3_torch_set(0);
@@ -712,7 +748,7 @@ static uint32_t show(uint32_t pa, uint32_t w, uint32_t h, uint32_t base)
 
 uint32_t exy_mali_external_method(void *self, uint32_t sel, struct ext_args *a, void *d, void *t, void *r)
 {
-    uint32_t base, va, size, ret = KR_OK, seq = 0;
+    uint32_t base, va, size, ret = KR_OK, seq = 0, app, fails;
     int s;
     (void)d; (void)t; (void)r;
     if (!a || !ready)
@@ -723,7 +759,7 @@ uint32_t exy_mali_external_method(void *self, uint32_t sel, struct ext_args *a, 
         torch_uc = self;
         return j3_torch_set((uint32_t)a->scalar_in[0]) ? KR_IO : KR_OK;
     }
-    if (allowed() != 1)
+    if (!(allowed() & 1))
         return KR_UNSUPP;
     mtx_lock(mtx);
     s = slot_of(self, 1);
@@ -734,6 +770,12 @@ uint32_t exy_mali_external_method(void *self, uint32_t sel, struct ext_args *a, 
     base = POOL_PA + (uint32_t)s * APP_POOL;
     va = POOL_VA + (uint32_t)s * APP_POOL;
     size = part_len(s);
+    app = J3_GL >= 2 ? (uint32_t)s : 0;
+    fails = client[s].fails;
+    if (J3_GL >= 2 && s && client[s].fails >= APP_FAILS && (sel == 3u || sel == 4u || sel == 8u)) {
+        mtx_unlock(mtx);
+        return KR_IO;
+    }
     switch (sel) {
     case 0:                             /* what is there */
         if (!a->scalar_out || a->scalar_out_cnt < 4u) {
@@ -766,13 +808,14 @@ uint32_t exy_mali_external_method(void *self, uint32_t sel, struct ext_args *a, 
         break;
     }
     case 3:                             /* geometry only, wait for it */
-        if (!a->struct_in || a->struct_in_cnt != 24u) {
+        if (!a->struct_in || a->struct_in_cnt != 24u ||
+            (J3_GL >= 2 && s && !j3_mali_gp_ok(a->struct_in, va, size))) {
             ret = KR_BAD_ARG;
             break;
         }
-        seq = put_job(1u, a->struct_in, 0);
+        seq = put_job(1u, a->struct_in, 0, app);
         wait_seq(seq);
-        ret = last_err ? KR_IO : KR_OK;
+        ret = (app ? client[s].fails != fails : last_err) ? KR_IO : KR_OK;
         break;
     case 4:                             /* pixels only */
         if (!a->struct_in || a->struct_in_cnt != sizeof(struct pp_submit) ||
@@ -780,15 +823,16 @@ uint32_t exy_mali_external_method(void *self, uint32_t sel, struct ext_args *a, 
             ret = KR_BAD_ARG;
             break;
         }
-        seq = put_job(2u, 0, a->struct_in);
+        seq = put_job(2u, 0, a->struct_in, app);
         break;
     case 8: {                           /* geometry, then pixels */
         const struct gpp_submit *q = a->struct_in;
-        if (!q || a->struct_in_cnt != sizeof(*q) || !j3_mali_job_ok(&q->pp, va, size)) {
+        if (!q || a->struct_in_cnt != sizeof(*q) || !j3_mali_job_ok(&q->pp, va, size) ||
+            (J3_GL >= 2 && s && !j3_mali_gp_ok(q->gp, va, size))) {
             ret = KR_BAD_ARG;
             break;
         }
-        seq = put_job(3u, q->gp, &q->pp);
+        seq = put_job(3u, q->gp, &q->pp, app);
         break;
     }
     case 7:                             /* (address of an IOSurface, memory of the finished picture) */
@@ -812,7 +856,7 @@ uint32_t exy_mali_external_method(void *self, uint32_t sel, struct ext_args *a, 
         break;
     case 9:                             /* wait until everything is finished */
         wait_seq(enq_seq);
-        ret = last_err ? KR_IO : KR_OK;
+        ret = (app ? client[s].fails != fails : last_err) ? KR_IO : KR_OK;
         break;
     case 20:                            /* wait for one job */
         if (!a->scalar_in || !a->scalar_in_cnt)
@@ -836,6 +880,10 @@ uint32_t exy_mali_external_method(void *self, uint32_t sel, struct ext_args *a, 
         }
         for (i = 0; i < 8u; i++)
             ((uint32_t *)a->struct_out)[i] = j3_mali_stat[i];
+        if (J3_GL >= 2 && s) {          /* an app sees its own */
+            ((uint32_t *)a->struct_out)[0] = client[s].n;
+            ((uint32_t *)a->struct_out)[1] = client[s].fails;
+        }
         a->struct_out_cnt = sizeof(j3_mali_stat);
         break;
     }
@@ -856,7 +904,7 @@ uint32_t exy_mali_client_memory(void *self, uint32_t type, uint32_t *options, vo
 {
     uint32_t pa, len;
     int s;
-    if (!memory || !ready || (type != 0 && type != 2u) || allowed() != 1)
+    if (!memory || !ready || (type != 0 && type != 2u) || !(allowed() & 1))
         return KR_BAD_ARG;
     mtx_lock(mtx);
     s = slot_of(self, 1);

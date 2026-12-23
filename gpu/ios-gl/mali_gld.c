@@ -124,7 +124,10 @@ int gldCreateDevice(void **out_dev, uint32_t display_mask, void *info)
     uint32_t svc = IOServiceGetMatchingService(kIOMasterPortDefault,
                                                IOServiceMatching("SGXDriver543"));
     if (svc) {
-        if (IOServiceOpen(svc, mach_task_self_, 0, &dev->conn) == 0) {
+        int kr = IOServiceOpen(svc, mach_task_self_, 0, &dev->conn);
+        if (kr)
+            mali_log("[MALI] open failed 0x%x\n", kr);
+        if (kr == 0) {
             uint64_t out[4] = {0};
             uint32_t cnt = 4;
             if (IOConnectCallScalarMethod(dev->conn, MALI_CMD_INFO, 0, 0, out, &cnt) == 0) {
@@ -153,7 +156,8 @@ int gldCreateDevice(void **out_dev, uint32_t display_mask, void *info)
             }
         }
         IOObjectRelease(svc);
-    }
+    } else
+        mali_log("[MALI] no graphics service\n");
     if (!ok) {
         free(dev);
         mali_gld_unlock();
