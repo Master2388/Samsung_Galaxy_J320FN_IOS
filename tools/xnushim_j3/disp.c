@@ -50,7 +50,7 @@ extern volatile uint32_t exy_display_active;
 
 static void *vsync_tc;
 static uint64_t vsync_next_dl;
-static volatile uint32_t disp_swaps;
+volatile uint32_t disp_swaps;         /* also read by emmc.c, exy_debug_poll */
 
 extern void (*volatile exy_fb_putc)(char);
 static void fb_quiet(char c)

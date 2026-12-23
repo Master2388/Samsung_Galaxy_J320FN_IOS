@@ -98,6 +98,7 @@ typedef uintptr_t (*tp_io_map_t)(uintptr_t, uint32_t);
 
 extern uintptr_t gpt0, syscnt;
 extern void j3_buttons_start(void);
+extern void j3_battery_start(void);
 static uintptr_t i2c, adi;
 static void *tp_tc;
 static struct tp_share *sh;
@@ -352,8 +353,10 @@ static void tp_step(void *p0, void *p1)
     if (tp_state == 1u) {
         if (!adi)
             adi = tp_io_map(ADI_PA, 0x9000u);
-        if (adi)
+        if (adi) {
             j3_buttons_start();
+            j3_battery_start();
+        }
         err = !adi ? 1u : tp_power() ? 2u : 0u;
         next = 300u;                /* the chip loads its firmware after power-on */
     } else if (tp_state == 2u) {

@@ -3575,7 +3575,7 @@ Guesses: nothing else uses the added memory; the modem's processor stays out of 
 - **Black bars:** Calculator and Health list only Apple's screen sizes in `UILaunchImages`; Clock has a launch
   storyboard. This screen is 360x640 points, which no iPhone had. Likely the cause, not tested.
 
-## Run 151 (built, UNTESTED): second core again, with the idle fix
+## Run 151: second core with the idle fix: froze on the Apple logo
 
 - Same rootfs as Run 150; only the kernel changes (`J3_CPUS=2 J3_MEM=big`). boot.img sha256
   `5ed25df7...fc92`. ACTLR.SMP patch checked in the image; all 17 hashes once.

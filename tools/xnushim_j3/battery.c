@@ -1,0 +1,249 @@
+/*
+ * Battery gauge (SC2723 power chip) and charger (SM5701, I2C2 address 0x49): reading only.
+ *
+ * Writes no register in either chip, so charging stays exactly as the bootloader set it.  Not done
+ * yet, and needed before anything here may control charging: battery temperature.
+ *
+ * Register use and battery data follow the GPL Samsung kernel for this phone:
+ * drivers/battery/sprd_2713_fgu.c, sm5701_charger.c and sprd-scx35l_batterydata_j3xlte_r00.dtsi.
+ * Off by default: build with J3_BATTERY=1.  Never run on the phone yet.
+ */
+#include <stdint.h>
+
+/* Gauge reading at 4.2 V.  Each phone has its own value in fuses; Samsung's kernel prints it at boot
+ * ("fgu_nv_4200mv").  This is the test phone's.  Samsung's fallback for others is 2752. */
+#ifndef J3_FGU_4200MV
+#define J3_FGU_4200MV 2926
+#endif
+#define FGU_ZERO_CUR 8192               /* current reading at 0 mA */
+#define BAT_RINT_MOHM 230               /* battery resistance at 25 C */
+
+int32_t j3_bat_mv(uint32_t raw)
+{
+    return (int32_t)(raw * 4200u / J3_FGU_4200MV);
+}
+
+/* Positive while charging. */
+int32_t j3_bat_ma(uint32_t raw)
+{
+    int32_t per_volt = (J3_FGU_4200MV * 10 + 21) / 42;
+    int32_t per_amp = (per_volt * 4 * 199 + 100) / 200;     /* sense resistor 19.9 of 20 mOhm */
+    return ((int32_t)raw - FGU_ZERO_CUR) * 1000 / per_amp;
+}
+
+/* Resting voltage to percent, 5 % a step from 100 down to 0. */
+int32_t j3_bat_percent(int32_t mv, int32_t ma)
+{
+    static const uint16_t ocv[21] = {
+        4285, 4247, 4192, 4139, 4088, 4044, 3994, 3959, 3923, 3873, 3838,
+        3816, 3799, 3785, 3775, 3768, 3750, 3713, 3689, 3673, 3400 };
+    int32_t v = mv - ma * BAT_RINT_MOHM / 1000, i;
+    if (v >= ocv[0])
+        return 100;
+    for (i = 1; i < 21; i++)
+        if (v > ocv[i])
+            return 100 - 5 * i + (5 * (v - ocv[i]) + (ocv[i - 1] - ocv[i]) / 2) / (ocv[i - 1] - ocv[i]);
+    return 0;
+}
+
+/* In the commpage below the touch data; tools/iosbin/j3probe.c logs it.  seq is odd while the
+ * kernel is writing.  err: 1 gauge read, 2 gauge switched off, 4 I2C mapping, 8 charger read. */
+#define BAT_SHARE_OFF 0xd00u
+#define BAT_MAGIC     0x4a334254u /* J3BT */
+struct bat_share {
+    uint32_t magic, seq, err, polls;
+    int32_t mv, ma, percent;
+    uint32_t raw_v, raw_i, raw_ocv, raw_soc;    /* raw_soc: levels Android saved, UI | raw << 16 */
+    uint32_t chg_status;                        /* SM5701 registers 06-08 */
+    uint32_t chg_ctl0, chg_ctl1, chg_id;        /* 09-0c, 0d-0e, 15; first register lowest */
+    uint32_t pad;
+};
+_Static_assert(sizeof(struct bat_share) == 0x40u, "commpage layout");
+
+#ifndef J3_HOST_TEST
+void j3_battery_start(void);
+#ifndef J3_BATTERY
+void j3_battery_start(void) { }
+#else
+#define FGU             0x500u          /* PMIC */
+#define FGU_VOLT        (FGU + 0x20u)
+#define FGU_OCV         (FGU + 0x24u)
+#define FGU_CURT        (FGU + 0x2cu)
+#define FGU_USER0       (FGU + 0xa8u)
+#define FGU_USER1       (FGU + 0xc8u)
+#define PMIC_MOD_EN     0x800u          /* bit 8: gauge */
+
+#define I2C2_PA      0x70700000u
+#define AP_APB_PA    0x71300000u
+#define AP_APB_SET   0x1000u
+#define I2C2_EB      (1u << 10)
+#define SM5701_ADDR  0x49u
+/* Bus registers as in touch.c. */
+#define I2C_CTL      0x00u
+#define I2C_CMD      0x04u
+#define I2C_CLKD0    0x08u
+#define I2C_CLKD1    0x0cu
+#define I2C_DVD      0x1cu
+#define CTL_INT      (1u << 0)
+#define CTL_IE       (1u << 3)
+#define CTL_EN       (1u << 4)
+#define CMD_INT_ACK  (1u << 0)
+#define CMD_TX_ACK   (1u << 1)
+#define CMD_WRITE    (1u << 2)
+#define CMD_READ     (1u << 3)
+#define CMD_STOP     (1u << 4)
+#define CMD_START    (1u << 5)
+#define CMD_ACK      (1u << 6)
+#define CMD_BUSY     (1u << 7)
+
+extern int j3_pmic_read(uint32_t off, uint32_t *out);
+extern uintptr_t gpt0;
+
+#define bat_io_map  ((uintptr_t (*)(uintptr_t, uint32_t))0x800c0bf5)
+#define bat_tc_alloc ((void *(*)(void (*)(void *, void *), void *))0x800456e9)
+#define bat_tc_enter ((int (*)(void *, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, \
+                               uint32_t, uint32_t, uint32_t))0x800465e9)
+#define bat_deadline ((void (*)(uint32_t, uint32_t, uint64_t *))0x8001edbd)
+#define commpage_ptr (*(uint8_t *volatile *)0x80457114)
+
+static uintptr_t i2c2;
+static void *bat_tc;
+static struct bat_share *bt;
+static uint32_t chg_fails;
+
+static inline uint32_t rd(uintptr_t a) { return *(volatile uint32_t *)a; }
+static inline void wr(uintptr_t a, uint32_t v) { *(volatile uint32_t *)a = v; }
+static inline uint32_t ticks(void) { return ~rd(gpt0 + 0x30u); }
+
+static int wait_bit(uint32_t reg, uint32_t mask, int set)
+{
+    uint32_t t0 = ticks(), late;
+    do {
+        late = ticks() - t0 >= 165u;    /* 5 ms */
+        if (!!(rd(i2c2 + reg) & mask) == set)
+            return 0;
+    } while (!late);
+    return -1;
+}
+
+static int bus_cmd(uint32_t cmd)
+{
+    wr(i2c2 + I2C_CMD, cmd);
+    if (wait_bit(I2C_CTL, CTL_INT, 1) || wait_bit(I2C_CMD, CMD_BUSY, 0))
+        return -1;
+    wr(i2c2 + I2C_CMD, (rd(i2c2 + I2C_CMD) & 0xff00u) | CMD_INT_ACK);
+    return 0;
+}
+
+static int bus_put(uint32_t byte, uint32_t flags)
+{
+    return bus_cmd(byte << 8 | CMD_WRITE | flags) || wait_bit(I2C_CMD, CMD_ACK, 0) ? -1 : 0;
+}
+
+static int bus_init(void)
+{
+    uintptr_t apb = bat_io_map(AP_APB_PA, 0x2000u);
+    i2c2 = bat_io_map(I2C2_PA, 0x1000u);
+    if (!apb || !i2c2)
+        return -1;
+    wr(apb + AP_APB_SET, I2C2_EB);
+    __asm__ volatile("dsb" ::: "memory");
+    wr(i2c2 + I2C_CTL, rd(i2c2 + I2C_CTL) & ~(CTL_EN | CTL_IE));
+    wr(i2c2 + I2C_CLKD0, 64u);          /* 100 kHz */
+    if (rd(i2c2 + I2C_CTL) >> 24 >= 7u)
+        wr(i2c2 + I2C_DVD, 0x75u);
+    wr(i2c2 + I2C_CLKD1, 0);
+    wr(i2c2 + I2C_CTL, rd(i2c2 + I2C_CTL) | CTL_EN | CTL_IE);
+    wr(i2c2 + I2C_CMD, CMD_INT_ACK);
+    return 0;
+}
+
+/* One register per transfer, as Samsung does.  Registers 00-02 clear when read: leave them. */
+static int chg_read(uint32_t reg, uint32_t n, uint32_t *out)
+{
+    uint32_t i, v = 0;
+    for (i = 0; i < n; i++) {
+        if (bus_put(SM5701_ADDR << 1, CMD_START) || bus_put(reg + i, 0) ||
+            bus_put(SM5701_ADDR << 1 | 1u, CMD_START) ||
+            bus_cmd(CMD_READ | CMD_STOP | CMD_TX_ACK)) {
+            wr(i2c2 + I2C_CMD, CMD_STOP);
+            return -1;
+        }
+        v |= ((rd(i2c2 + I2C_CMD) >> 8) & 0xffu) << (8u * i);
+    }
+    *out = v;
+    return 0;
+}
+
+static void bat_poll(void)
+{
+    uint32_t en = 0, v = 0, c = 0, ocv = 0, s0 = 0, s1 = 0, st = 0, c0 = 0, c1 = 0, id = 0, err = 0;
+    if (j3_pmic_read(PMIC_MOD_EN, &en) || j3_pmic_read(FGU_VOLT, &v) || j3_pmic_read(FGU_CURT, &c) ||
+        j3_pmic_read(FGU_OCV, &ocv) || j3_pmic_read(FGU_USER0, &s0) || j3_pmic_read(FGU_USER1, &s1))
+        err |= 1u;
+    else if (!(en & (1u << 8)))
+        err |= 2u;
+    if (!i2c2 && bus_init())
+        err |= 4u;
+    else if (chg_fails >= 3u)
+        err |= 8u;                      /* stop asking a chip that does not answer */
+    else if (chg_read(0x06u, 3, &st) || chg_read(0x09u, 4, &c0) || chg_read(0x0du, 2, &c1) ||
+             chg_read(0x15u, 1, &id)) {
+        err |= 8u;
+        chg_fails++;
+    } else {
+        chg_fails = 0;
+    }
+    bt->seq++;
+    __asm__ volatile("dmb" ::: "memory");
+    if (!(err & 3u)) {
+        bt->raw_v = v;
+        bt->raw_i = c;
+        bt->raw_ocv = ocv;
+        bt->raw_soc = s0 | s1 << 16;
+        bt->mv = j3_bat_mv(v);
+        bt->ma = j3_bat_ma(c);
+        bt->percent = j3_bat_percent(bt->mv, bt->ma);
+    }
+    if (!(err & 12u)) {
+        bt->chg_status = st;
+        bt->chg_ctl0 = c0;
+        bt->chg_ctl1 = c1;
+        bt->chg_id = id;
+    }
+    bt->err = err;
+    bt->polls++;
+    __asm__ volatile("dmb" ::: "memory");
+    bt->seq++;
+}
+
+static void bat_step(void *p0, void *p1)
+{
+    uint64_t dl = 0;
+    uint32_t i;
+    (void)p0; (void)p1;
+    if (!bt && commpage_ptr) {
+        struct bat_share *s = (struct bat_share *)(commpage_ptr + BAT_SHARE_OFF);
+        for (i = 0; i < sizeof(*s) / 4u; i++)
+            if (((volatile uint32_t *)s)[i])
+                return;                 /* iOS uses this space after all: stay off */
+        bt = s;
+        bt->magic = BAT_MAGIC;
+    }
+    if (bt)
+        bat_poll();
+    bat_deadline(5000u, 1000000u, &dl);
+    bat_tc_enter(bat_tc, 0u, 0u, 0u, (uint32_t)dl, (uint32_t)(dl >> 32), 0u, 0u, 1u);
+}
+
+/* Called from the touch driver's first step, after it has mapped the PMIC bus. */
+void j3_battery_start(void)
+{
+    if (bat_tc)
+        return;
+    bat_tc = bat_tc_alloc(bat_step, 0);
+    if (bat_tc)
+        bat_step(0, 0);
+}
+#endif
+#endif

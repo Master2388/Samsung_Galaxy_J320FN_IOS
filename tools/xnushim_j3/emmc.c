@@ -85,7 +85,8 @@ static inline uint32_t ticks_now(void);
  * No console scrolling / shared cursor state, so no recursion. */
 extern uint32_t exy_ncpus;
 extern uintptr_t gicd;
-extern volatile uint32_t exy_smp_status[4], exy_core1_sample[2];
+extern volatile uint32_t exy_smp_status[4], exy_core1_sample[2], exy_apt_ticks;
+extern volatile uint32_t disp_swaps;    /* disp.c */
 static void fb_status(const char *s)
 {
     volatile uint32_t *fb = (volatile uint32_t *)0x9eb74000u;
@@ -150,7 +151,7 @@ void exy_debug_poll(void)
     volatile uint32_t *sc = (volatile uint32_t *)syscnt;
     uint32_t now_t = ticks_now();
     uint32_t entry_sc = sc[3];
-    uint32_t step = (now_t >= FIQ_HIGH_START && now_t < FIQ_HIGH_END) ? 1u : 250u;
+    uint32_t step = (exy_ncpus == 1u && now_t >= FIQ_HIGH_START && now_t < FIQ_HIGH_END) ? 1u : 250u;
 
     /* Run 112: record PC/CPSR/thread/interrupt state and periodically
      * persist it to raw eMMC from the debug FIQ itself. */
@@ -177,24 +178,34 @@ void exy_debug_poll(void)
         }
     }
 
-    /* Two cores: "lr0 lr1 spsr1 step count1".  Ask core 1 for a fresh sample by FIQ, so its place
-     * shows even if its own timer has stopped.  Step 4: core 1 reached our entry code (smp.c). */
-    if (!exy_display_active && exy_ncpus > 1u) {
+    /* Keep doing this once the UI owns the screen: the FIQ also makes core 1 check its timers, so a
+     * lost timer interrupt costs at most 250 ms.  Run 151 stopped where this used to stop. */
+    if (exy_ncpus > 1u && exy_smp_status[0] == 4u)
+        *(volatile uint32_t *)(gicd + 0xf00u) = (2u << 16) | 15u;       /* GICD_SGIR, group 0 */
+
+    /* Two cores: "lr0 lr1 spsr1 step count1 timer1".  spsr1 is its low byte; count1 is every FIQ on
+     * core 1, timer1 only those from its own timer.  Step 4: core 1 reached our entry code (smp.c).
+     * Over the UI only when the picture has not changed for 20 s. */
+    static uint32_t swaps_seen, still;
+    still = disp_swaps == swaps_seen ? still + 1u : 0u;
+    swaps_seen = disp_swaps;
+    if (exy_ncpus > 1u) {
         char b[40];
         uint32_t p = 0;
         status_hex(b, &p, exy_fiq_sample[0], 8);
         b[p++] = ' ';
         status_hex(b, &p, exy_core1_sample[0], 8);
         b[p++] = ' ';
-        status_hex(b, &p, exy_core1_sample[1], 8);
+        status_hex(b, &p, exy_core1_sample[1], 2);
         b[p++] = ' ';
         status_dec(b, &p, exy_smp_status[0]);
         b[p++] = ' ';
         status_dec(b, &p, exy_fiq_sample[5]);
+        b[p++] = ' ';
+        status_dec(b, &p, exy_apt_ticks);
         b[p] = 0;
-        fb_status(b);
-        if (exy_smp_status[0] == 4u)
-            *(volatile uint32_t *)(gicd + 0xf00u) = (2u << 16) | 15u;   /* GICD_SGIR, group 0 */
+        if (!exy_display_active || still >= 80u)
+            fb_status(b);
     } else if (!exy_display_active) {
         char b[40];
         uint32_t p = 0;

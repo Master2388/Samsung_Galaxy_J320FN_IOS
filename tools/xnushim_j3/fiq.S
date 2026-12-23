@@ -110,6 +110,10 @@ Ldbg_done:
         ldr     sp, [r9, #0x0c]
         orr     sp, sp, #8
         str     sp, [r9, #0x0c]
+        ldr     r9, =exy_apt_ticks      @ proves that core 1's own timer works
+        ldr     sp, [r9]
+        add     sp, sp, #1
+        str     sp, [r9]
         mrc     p15, 0, r9, c0, c0, 5
         and     r9, r9, #3
         b       4f
@@ -319,6 +323,9 @@ exy_fiq_sample:
         .global exy_core1_sample
 exy_core1_sample:                       @ core 1's last FIQ: lr, spsr
         .word   0, 0
+        .global exy_apt_ticks
+exy_apt_ticks:                          @ interrupts from core 1's own timer
+        .word   0
         .global exy_fiq_id
 exy_fiq_id:
         .word   0

@@ -27,7 +27,8 @@ typedef uintptr_t (*ml_io_map_t)(uintptr_t pa, uint32_t size);
 extern uintptr_t syscnt;
 extern volatile uint32_t putc_smp;            /* shim.c: lock the console from now on */
 extern volatile uint32_t exy_fiq_sample[8];    /* fiq.S: [4 + n] counts core n's timer interrupts */
-extern uint32_t exy_ncpus;
+extern uint32_t exy_ncpus, exy_rtc_eb_before;
+extern volatile uint32_t exy_apt_ticks;       /* fiq.S */
 extern void exy_emmc_publish(volatile uint32_t *w);
 extern void exy_smp_timer_init(void);
 extern void exy_smp_entry(void);
@@ -71,8 +72,10 @@ void j3_smp_publish(void)
         return;
     exy_emmc_publish(w + 0xfb0u / 4u);
     w += SMP_SHARE_OFF / 4u;
-    for (int i = 0; i < 4; i++)
-        w[2 + i] = exy_smp_status[i];
+    w[2] = exy_smp_status[0];
+    w[3] = exy_apt_ticks;       /* logged as "rst": interrupts from core 1's own timer */
+    w[4] = exy_rtc_eb_before;   /* logged as "pd": bit 5 clear = that timer had no clock */
+    w[5] = exy_smp_status[3];
     w[1] = exy_ncpus;
     w[6] = exy_fiq_sample[4];
     w[7] = exy_fiq_sample[5];

@@ -73,7 +73,9 @@ void j3_ramlog_putc(char c)
 #define SYSCNT_PA     0x40230000u
 #define TIMER1_IRQ_ID 61u   /* APTIMER0 timer0, SPI 29: core 1's decrementer */
 #define APTIMER0_PA   0x40220000u
-#define AON_EB0_SET   0x402e1000u   /* clock gates, set alias; bit 12 = APTIMER0 */
+#define AON_APB_PA    0x402e0000u
+#define AON_EB0_SET   0x1000u       /* clock gates, set alias; bit 12 = APTIMER0 */
+#define AON_RTC_EB    0x0010u       /* 32 kHz clock gates; bit 5 = APTIMER0 */
 #define DEBUG_IRQ_ID  63u   /* AP system timer SPI 31 (DTS <0 31 0>) */
 
 /* Run 112 kernel/FIQ diagnostics in the unused part of the mapped 0x9ff00000
@@ -158,6 +160,7 @@ extern void fbcon_putc(char c);
 
 uint32_t exy_ncpus = 1;     /* from cpus=N, set by mkxnu_j3.py */
 uintptr_t apt0;             /* core 1's timer; 0 until core 1 is started */
+uint32_t exy_rtc_eb_before; /* 32 kHz clock gates as the bootloader left them */
 uintptr_t gicd, gicc, gpt0, syscnt, wdt_ap, wdt_ca7, adi_ctl, adi_slave, fb_va;
 volatile uint32_t exy_dbg_watch;
 volatile uint32_t exy_display_active;
@@ -577,6 +580,11 @@ void exy_set_decrementer(uint32_t v, uint32_t b, uint32_t c, uint8_t *cpu)
     uint32_t cpsr;
     __asm__ volatile("mrs %0, cpsr\ncpsid if" : "=r"(cpsr) :: "memory");
     uintptr_t t = id == 1u && apt0 ? apt0 : gpt0;
+    /* Samsung waits for the last load to reach the 32 kHz side (bit 4 = busy).  Core 0 has worked
+     * without it, but its debug timer also re-arms it four times a second. */
+    if (t == apt0)
+        for (uint32_t i = 0; i < 2000u && (rd(t + TMR_INT(0)) & 0x10u); i++)
+            ;
     wr(t + TMR_CTL(0), 0);
     uint32_t im = rd(t + TMR_INT(0));
     wr(t + TMR_INT(0), im | 0x8u);
@@ -613,11 +621,14 @@ void exy_cpu_quiesce(void *self)
 /* Core 1's own one-shot timer: a group 0 interrupt (FIQ), like core 0's, sent to core 1 only. */
 LATE void exy_smp_timer_init(void)
 {
-    uintptr_t eb = ml_io_map(AON_EB0_SET, 0x1000), t = ml_io_map(APTIMER0_PA, 0x1000);
+    uintptr_t aon = ml_io_map(AON_APB_PA, 0x2000), t = ml_io_map(APTIMER0_PA, 0x1000);
     uint32_t w = 4u * (TIMER1_IRQ_ID / 32u), b = 1u << (TIMER1_IRQ_ID % 32u);
-    if (!eb || !t)
+    if (!aon || !t)
         return;
-    wr(eb, 1u << 12);
+    exy_rtc_eb_before = rd(aon + AON_RTC_EB);
+    wr(aon + AON_EB0_SET, 1u << 12);
+    wr(aon + AON_EB0_SET + AON_RTC_EB, 1u << 5);
+    __asm__ volatile("dsb" ::: "memory");
     wr(t + TMR_CTL(0), 0);
     wr(t + TMR_INT(0), 0x8u);
     wr(gicd + GICD_ICENABLER + w, b);

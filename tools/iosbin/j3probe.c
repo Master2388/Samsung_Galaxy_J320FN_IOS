@@ -1014,6 +1014,17 @@ static void log_smp(void)
     wraw("\n", 1);
 }
 
+/* Battery and charger: words from tools/xnushim_j3/battery.c, struct bat_share. */
+static void log_battery(void)
+{
+    const volatile unsigned *w = (const volatile unsigned *)0xffff4d00u;
+    unsigned i;
+    if (w[0] != 0x4a334254u || (w[1] & 1)) return;
+    wstr("[J3B] err,polls,mv,ma,pct,rawv,rawi,ocv,soc,chgst,ctl0,ctl1,id");
+    for (i = 2; i < 15; i++) { wstr(" "); whex(w[i]); }
+    wraw("\n", 1);
+}
+
 /* Storage counters (tools/xnushim_j3/emmc.c, exy_emmc_publish) and iOS's own memory counters:
  * free, active, inactive, wired pages, then page-ins and page-outs since boot. */
 static unsigned (*p_host_self)(void);
@@ -1045,7 +1056,7 @@ static void *sampler_main(void *arg)
         stop_reconnect_loops();
         if (p_task_threads(mach_task_self_, &list, &count)) continue;
         wtime("SAMPLE");
-        if (!in_setup) { log_touch(); if (ticks % 4 == 0) { log_smp(); log_io(); } }
+        if (!in_setup) { log_touch(); if (ticks % 4 == 0) { log_smp(); log_io(); log_battery(); } }
         for (i = 0; i < count; i++) {
             int info[10];
             unsigned ic = 10;
