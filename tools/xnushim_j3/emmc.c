@@ -432,6 +432,15 @@ static void copy_in(void *dst, const void *src, uint32_t n)
     if ((((uintptr_t)d | (uintptr_t)s | n) & 3u) == 0u) {
         uint32_t *dw = (uint32_t *)d;
         const uint32_t *sw = (const uint32_t *)s;
+#ifdef __arm__
+        /* 32 bytes at a time: single words from the uncached window took about half of each read (Run 170: 11 MB/s) */
+        while (n >= 32u) {
+            __asm__ volatile("ldmia %1!, {r3, r4, r5, r6, r8, r9, r10, r12}\n\t"
+                             "stmia %0!, {r3, r4, r5, r6, r8, r9, r10, r12}"
+                             : "+r"(dw), "+r"(sw) :: "r3", "r4", "r5", "r6", "r8", "r9", "r10", "r12", "memory");
+            n -= 32u;
+        }
+#endif
         for (uint32_t i = 0; i < n / 4u; i++)
             dw[i] = sw[i];
     } else {

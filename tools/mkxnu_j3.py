@@ -724,6 +724,13 @@ def build(cmdline, emmc_root=False, emmc_var=False, trust_cache=()):
         site, old = 0x800bd404, bytes.fromhex("25f04005")
         assert img[site - start:site - start + 4] == old, "cpu_idle moved"
         put(site, bytes.fromhex("25f00005"))
+    # Cache flushes of 512 KiB (c_bulksize_op) and more empty the first-level cache only and leave the second level to
+    # Apple's own controller.  The Cortex-A7's second level is built in: old lines stayed there and were written over
+    # new pictures later (black dashes in the app switcher).  No limit: always line by line, which reaches both levels.
+    # mov.w r1,#-1 (was ldr.w r1,[lr,#0x18]); str.w r1,[lr,#0x2c] stays; str.w r1,[lr,#0x28] (was r0)
+    site, old = 0x800bde1a, bytes.fromhex("def81810cef82c10cef82800")
+    assert img[site - start:site - start + 12] == old, "cache size setup moved"
+    put(site, bytes.fromhex("4ff0ff31cef82c10cef82810"))
     put(syms["exy_smp_boot_info"] + 12, struct.pack("<2I", MEMSIZE, top))
     if emmc_root:
         put(syms["exy_emmc_lba"], struct.pack("<I", EMMC_SYSTEM_LBA))

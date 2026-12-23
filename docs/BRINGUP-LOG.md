@@ -4082,10 +4082,34 @@ Result (user report, video and var172):
 - **Black dashes** in the lower part of app cards: one cache line long, only where the copy ended, and not in iOS's saved files of
   the same pictures. So the copy was still in the CPU's cache when the picture was read from memory (fits all of it, not proven).
 
-## Run 170 (built and tested on the Mac, not flashed): keep the display's surfaces, write app pictures out to memory
+## Run 170 (booted 23 Dec 19:19, Apple logo fixed; black dashes in app cards remain)
 
 - `mali.c`: 16 entries, and surfaces that have been on the panel are kept.
 - `gles_mesa.c`: writes the CPU's cache out (`sys_dcache_flush`) around the copy and before a full-screen picture is loaded.
+
+Result (user report, photos, var173):
+
+- **Apple logo fixed:** shown from surface memory 0 times in the whole run, with the switcher in use.
+- **Dashes remain.** They are in iOS's smaller 540x960 copy of the picture, which the switcher shows; the 720x1280 file is
+  clean. SpringBoard makes the small one itself (`sbf_scaleImage:`, VideoToolbox on the CPU, into an IOSurface).
+- **Kernel fault found:** cache flushes from `c_bulksize_op` (here 512 KiB, set at `0x800bde22`) on empty the first-level cache by
+  set and way and leave the second level to Apple's separate controller. The Cortex-A7's second level is built in and was never
+  written out. `sys_dcache_flush` has the same limit, so the Run 170 change had no effect. That this makes the dashes is
+  very likely (one cache line long, picture of 2 MB), not proven.
+- **Home card** shows the wallpaper without icons. iOS replaces its live view by a rendered picture; that the icons are missing
+  in that picture is likely, not proven.
+- **Apps open slowly.** Storage gives 9 to 12 MB/s. About half of each read is probably the copy out of the uncached window, one word
+  at a time (an estimate). Apps also draw with the CPU; how much that costs is not measured. The stretched icon is probably the same wait.
+
+## Run 171 (built and tested on the Mac, not flashed): full cache flushes, overlapping pictures, faster storage copy
+
+- `mkxnu_j3.py`: no limit for flushes line by line (`0x800bde1a`), which reach both cache levels. The flushes in `gles_mesa.c` are out again.
+- `flip.h`, `disp.c`: a picture counts as done once it is drawn and handed to the panel; the next one is handed over only when the
+  panel has taken it. So iOS works while the panel switches. `tests/flip_test.c`: 60 pictures a second in the simulation, and never a
+  buffer in iOS's hands that the panel still reads.
+- `emmc.c`: copies 32 bytes at a time. 1,002 cases compared in an ARM emulator, with the kernel's compiler settings. Clock and commands of the
+  storage chip are unchanged.
+- `j3probe.c`: the home card keeps its live view (`shouldProvideHomeSnapshotIfPossible` = NO); launches logged in milliseconds.
 
 ## Real date and time (works, Run 159)
 

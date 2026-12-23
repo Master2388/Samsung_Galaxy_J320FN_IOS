@@ -221,31 +221,20 @@ static void late_note(void)
     late_look[c] += d > 66u ? d - 66u : 0u;     /* 2 ms = 65.5 ticks */
     late_look[c + 1u]++;
 }
-static void latch_again(void)
+static void latch_look(uint32_t ms)
 {
     uint64_t dl = 0;
     if (!latch_tc)
         return;
-    latch_armed = pace_now();
-    clk_int_deadline(2, 1000000, &dl);
+    latch_armed = pace_now() - (2u - ms) * 33u;
+    clk_int_deadline(ms, 1000000, &dl);
     tc_enter_delayed(latch_tc, dl);
 }
+static void latch_again(void) { latch_look(2); }
 volatile uint32_t j3_flips[4];          /* flips, not ready in time, not latched in time, copies */
 
-static void show_at(uint32_t pa)
-{
-    if (pa == shown || !dispc)
-        return;
-    __asm__ volatile("dsb sy" ::: "memory");
-    *(volatile uint32_t *)(dispc + OSD_BASE) = pa;
-    __asm__ volatile("dsb sy" ::: "memory");
-    *(volatile uint32_t *)(dispc + DPI_CTRL) |= 1u << 5;
-    shown = pa;
-    latch_wait = 1u;
-    latch_t0 = pace_now();
-    j3_flips[0]++;
-    latch_again();
-}
+static uint32_t pace_ask, pace_drawn, pace_done;
+#include "flip.h"
 
 /* The worker of mali.c shows a picture the moment it is finished, the 60 Hz tick does the rest: one at a time. */
 static uint32_t flip_busy;
@@ -261,42 +250,16 @@ static void flip_unlock(void) { __atomic_store_n(&flip_busy, 0u, __ATOMIC_RELEAS
 /* Where the time of a picture goes, only while pictures follow each other within 150 ms.  1/32768 s:
  * [0] pictures, [1] asked for until drawn, [2] drawn until on the panel, [3] waiting for iOS to ask for the next one */
 volatile uint32_t j3_pace[4];
-static uint32_t pace_ask, pace_drawn, pace_done;
 
 void j3_flip_drawn(void)
 {
+    int shown_now;
     if (!next_pa || !j3_mali_done(next_seq) || !flip_lock(1u))
         return;                         /* if the lock is taken, the tick is looking at it right now */
-    if (next_pa && j3_mali_done(next_seq) && !ds.dark) {
-        pace_drawn = pace_now();
-        show_at(next_pa);
-        next_pa = 0;
-    }
+    shown_now = !ds.dark && flip_drawn();
     flip_unlock();
-}
-
-/* 1 = the picture asked for is on the panel, so the swap is complete */
-static int flip_check(void)
-{
-    if (next_pa) {
-        if (!j3_mali_done(next_seq) && ++next_wait < 30u)
-            return 0;                   /* still being drawn */
-        if (next_wait >= 30u)
-            j3_flips[1]++;
-        pace_drawn = pace_now();
-        show_at(next_pa);
-        next_pa = 0;
-        return !latch_wait;
-    }
-    if (latch_wait) {
-        if (*(volatile uint32_t *)(dispc + SHDW_OSD_BASE) != shown) {
-            if (pace_now() - latch_t0 < 32768u * 66u / 1000u)
-                return 0;
-            j3_flips[2]++;
-        }
-        latch_wait = 0;
-    }
-    return 1;
+    if (shown_now)
+        latch_look(0);                  /* tell iOS at once: it can start on the next picture */
 }
 
 static int flip_poll(void)
@@ -577,6 +540,8 @@ void exy_clcd_swap_begin(uint8_t *self)
         __asm__ volatile("dmb" ::: "memory");
         next_pa = pa;                   /* last: the worker may show it from here on */
         flip_poll();                    /* normally finished already: on the panel at the next frame */
+        if (latch_wait)
+            latch_again();              /* the picture before is not on the panel yet: this one waits for it */
         nz = DISP_H;
     } else if (surf0) {
         nz = blit_surface(surf0);

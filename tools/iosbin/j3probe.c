@@ -75,6 +75,10 @@ static void wtime(const char *tag)
     struct timeval tv = { 0, 0 };
     gettimeofday(&tv, 0);
     wkv(tag, "t", (unsigned long)tv.tv_sec);
+    {
+        extern unsigned long long mach_absolute_time(void);
+        wkv(tag, "ms", (unsigned long)((mach_absolute_time() * 1000ULL) >> 15));     /* 32768 Hz clock */
+    }
 }
 static void wcls(const char *tag, id obj)
 {
@@ -559,10 +563,12 @@ static void rep_will_launch(id self, SEL cmd, id proc)
     orig_will_launch(self, cmd, proc);
 }
 
+static volatile unsigned launch_watch;       /* log storage use at this many samples after a launch */
 ORIG(did_launch, void1_fn_t);
 static void rep_did_launch(id self, SEL cmd, id proc)
 {
     wapp("PROC_DID_LAUNCH", self);
+    launch_watch = 12;
     orig_did_launch(self, cmd, proc);
 }
 
@@ -1293,6 +1299,7 @@ static void *sampler_main(void *arg)
         stop_reconnect_loops();
         if (p_task_threads(mach_task_self_, &list, &count)) continue;
         wtime("SAMPLE");
+        if (launch_watch) { launch_watch--; if (ticks % 4) log_io(); }
         if (!in_setup) { log_touch(); if (ticks % 4 == 0) { log_smp(); log_io(); log_battery(); log_screen(); log_perf(); log_gpu(); } }
         for (i = 0; i < count; i++) {
             int info[10];
@@ -1379,35 +1386,10 @@ static void clear_old_wallpaper(void)
     wkv("WALLPAPER", "old copies removed", done);
 }
 
-/* The app switcher's card of the home screen is blank: is the wallpaper picture it asks for blank too? */
-static id (*orig_wp_snap)(id, SEL, float, long);
-static id rep_wp_snap(id self, SEL cmd, float zoom, long orient)
-{
-    static unsigned logged;
-    id img = orig_wp_snap(self, cmd, zoom, orient);
-    if (logged < 6) {
-        void *dflt = (void *)-2;
-        void *(*prov)(void *) = (void *(*)(void *))dlsym(dflt, "CGImageGetDataProvider");
-        void *(*copy)(void *) = (void *(*)(void *))dlsym(dflt, "CGDataProviderCopyData");
-        const unsigned char *(*ptr)(void *) = (const unsigned char *(*)(void *))dlsym(dflt, "CFDataGetBytePtr");
-        long (*len)(void *) = (long (*)(void *))dlsym(dflt, "CFDataGetLength");
-        void (*rel)(void *) = (void (*)(void *))dlsym(dflt, "CFRelease");
-        void *cg = img ? ((void *(*)(id, SEL))objc_msgSend)(img, sel_registerName("CGImage")) : 0;
-        void *d = cg && prov && copy && ptr && len && rel ? copy(prov(cg)) : 0;
-        logged++;
-        wkv("HOMECARD", "image", img ? 1UL : 0UL);
-        if (d) {
-            long n = len(d) & ~3L;
-            wkv("HOMECARD", "bytes", (unsigned long)n);
-            if (n >= 16) {
-                wkv("HOMECARD", "pixel at 1/4", *(const unsigned *)(ptr(d) + (n / 4 & ~3L)));
-                wkv("HOMECARD", "pixel at 1/2", *(const unsigned *)(ptr(d) + (n / 2 & ~3L)));
-            }
-            rel(d);
-        }
-    }
-    return img;
-}
+/* The switcher's card of the home screen: iOS replaces the live view by a picture of it, which has no icons here (Run 170).
+ * On devices without motion effects it keeps the live view: do the same. */
+static signed char (*orig_home_snap)(id, SEL);
+static signed char rep_home_snap(id self, SEL cmd) { (void)self; (void)cmd; return 0; }
 
 __attribute__((constructor)) static void probe_init(void)
 {
@@ -1436,7 +1418,7 @@ __attribute__((constructor)) static void probe_init(void)
     start_sampler();
     install_class("SBFDeviceLockController", "_selectDeviceLockModel", (IMP)rep_select_model, (IMP *)&orig_select_model);
     clear_old_wallpaper();
-    install_class("SBAppSwitcherHomePageCellView", "wallpaperSnapshotForZoomFactor:orientation:", (IMP)rep_wp_snap, (IMP *)&orig_wp_snap);
+    install_class("SBAppSwitcherController", "shouldProvideHomeSnapshotIfPossible", (IMP)rep_home_snap, (IMP *)&orig_home_snap);
     install_inst("SBFStaticWallpaperView", "_setupWallpaperImage:treated:forceNoTreatment:", (IMP)rep_wp_setup, (IMP *)&orig_wp_setup);
     install_inst("SBFDeviceLockController", "deviceLockModelRequestsDeviceWipe:", (IMP)rep_wipe_req, (IMP *)&orig_wipe_req);
     install_inst("SBFDeviceLockController", "_keybagLockStateChangedTo:", (IMP)rep_keybag_changed, (IMP *)&orig_keybag_changed);
