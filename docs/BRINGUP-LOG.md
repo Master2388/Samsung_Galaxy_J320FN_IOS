@@ -4184,7 +4184,7 @@ Result (user report and var176). Storage healthy, no failed drawing jobs:
   Cause not known. Before this run the clock only had whole seconds, so it may be older. Suspects: a picture buffer with old content in a
   part that was not redrawn, or an old version of the app's own picture of the digits.
 
-## Run 174 (built and tested on the Mac, not flashed): sleep while the graphics chip draws
+## Run 174 (booted 23 Dec 21:44, driver sleeps as planned; about the same to use, stopwatch still flickers)
 
 - `nap.h`, `mali.c`: the worker sleeps first, for the shortest time the last four pictures of that kind (full screen or smaller) took, less 3 ms;
   then it watches closely as before. Pictures under 4 ms are only watched. `tests/nap_test.c`: never past the expected end, even if a sleep
@@ -4193,3 +4193,12 @@ Result (user report and var176). Storage healthy, no failed drawing jobs:
 - Not changed: **touch** (waits of about 0.02 ms per byte, sleeping would delay every touch) and **storage** (at most 32 KB at a time, about
   1.4 ms, too short to sleep; larger reads would be needed).
 - Only the kernel changes; the system image is the one of Run 173.
+
+Result (user report and var177). Storage healthy, no failed drawing jobs:
+
+- **It sleeps:** 1,231 sleeps up to the last log line; in 38 of them (3 %) the chip was finished first, so those pictures were noticed late.
+- **Graphics driver during launches:** about 12 % of both cores' time, 17 to 18 % in Run 173. Programs got 48 % instead of 34 %. Only 2 launches
+  were caught this time (421 looks; 7 launches and 1,900 looks before) and not the same apps, so this is a rough comparison.
+- **Launch times did not clearly change:** Settings 1,007 ms (1,053), Clock 900 ms (949 and 901). "About the same, maybe slightly better" (user).
+  So the driver was not what holds launches up; most of the time is now programs' own work.
+- **Stopwatch still flickers.** The driver's lines show it at 29 pictures a second, one drawing job each. Cause still not known.
