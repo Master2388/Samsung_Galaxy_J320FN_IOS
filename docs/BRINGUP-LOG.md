@@ -4580,7 +4580,7 @@ As Run 190, with two changes in `wifi.c` and `wcn_msg.h`:
 - **Guess:** the chip slept. Samsung's driver reads only while GPIO 132 (data ready) is high and wakes the chip again and again; ours did neither.
 - The signal word was cut to 8 bits, so the strength is not known for sure. 0 of 104,180 drawing jobs failed; storage healthy.
 
-## Run 192: three scans, with waking and the data line as in Samsung's driver (built, not flashed yet)
+## Run 192 (flashed 24 Dec, KERNEL only, started 01:49:19, result pending): three scans, with waking and the data line as in Samsung's driver
 
 **Untested until it has booted.**
 
