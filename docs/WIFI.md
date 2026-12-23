@@ -1,6 +1,6 @@
 # Wi-Fi: what we know and the plan
 
-Started 23 December 2026. **The chip runs its main firmware and signals that it is ready** (from TWRP, see below). It has been sent the radio settings, too. iOS has no driver for it yet. Nothing has run in iOS yet.
+Started 23 December 2026. **The chip runs its main firmware and signals that it is ready** (from TWRP, see below). It has been sent the radio settings, too. iOS's kernel can switch the chip on and load its first program (Run 187); there is no network yet.
 
 ## Hardware
 

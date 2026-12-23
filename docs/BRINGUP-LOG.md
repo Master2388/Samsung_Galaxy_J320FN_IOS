@@ -4458,9 +4458,9 @@ Only the kernel changed. For the flicker at the bottom of Maps.
   0 of 28,635 jobs failed. So iOS does start on a picture that the panel still reads; without the wait the chip drew into it.
 - The cube still runs at 56 to 58 pictures a second.
 
-## Run 187 (flashed 24 Dec, started 00:33:44, result pending): the Wi-Fi chip is switched on by iOS's kernel for the first time
+## Run 187 (booted 24 Dec 00:33:44): iOS's kernel starts the Wi-Fi chip
 
-**Untested until it has booted.** Wi-Fi part 4a: power and the first small program. No network yet.
+Wi-Fi part 4a: power and the first small program. No network yet.
 
 - **`tools/xnushim_j3/wifi.c`:** once, three minutes after the display starts, in its own thread: supply `vddcon` on, 32 kHz clock, reset, then the
   first program over serial port 0 as in TWRP; then everything off and the clocks as they were. It gives up if the chip does not answer.
@@ -4472,3 +4472,10 @@ Only the kernel changed. For the flicker at the bottom of Maps.
 - **New in j3probe's log:** `[J3W]`; expected `000c0008 53505244` (8 = all done, 12 answers, "SPRD").
 - **Build options:** `J3_WIFI=1 J3_VAR=big J3_GL=2 J3_GPU_TEST=3 J3_BATTERY=1 J3_CPUS=2 J3_MEM=big`.
 - boot.img sha256 `03ed9d5b7e2edf4868aa260bcb9d5065ec26cd237e5a23f3906471418e6ccc01`, j3probe hash `dc21c9b0439ab5e9f09f096c0ce4bfb7f5b73bea`. All host tests pass.
+
+**Result: works. `[J3W] 000c0008 53505244 ecf7ccf7 ecf70140 2001208a 00000014 007303e5`; the user noticed nothing.**
+
+- **Proven:** version "SPRD", all 12 answers, no error, in 1.0 s (115 bytes received). iOS's kernel can switch the chip on and load its first program.
+- **Supply:** only bit 13 of the switch register changed (`ecf7` to `ccf7`), and it was `ecf7` again afterwards. The voltage was at 1.6 V already (`140`), so it was
+  not written. The pins were as in TWRP; the serial port's clock was at its 26 MHz source and was put back to it.
+- 0 of 266,497 drawing jobs failed; storage healthy.
