@@ -3878,7 +3878,28 @@ Result (var160, photo IMG_1267):
   to an older kernel also needs the older `/var`.
 - Still a guess: that iOS mounts and checks the bigger volume without trouble.
 
-## Run 162 (built, UNTESTED): timer fix, and iOS on the graphics chip
+## Run 162 (flashed, booted 23 Dec 14:13): timer fix, and iOS on the graphics chip
+
+### Result (var165)
+
+- **Works: iOS draws with the Mali-400.** `backboardd` opened the driver. 11224 jobs, 0 failed, no MMU fault; 904 picture
+  flips, none late, 0 copies. Everything looks right (user, slow-motion video). Normal boot time.
+- User: apps open faster, swiping is better but not smooth. The power button still works.
+- **Still slow:** the pixel processors take 18 to 55 ms per screen update (60 Hz needs under 17), with up to 15 jobs per
+  update. The time includes the driver's 1 ms sleeps.
+- **Likely main cause:** the chip runs at 153.6 MHz, its lowest setting. Samsung's device tree lists 153.6, 256, 384, 512 and
+  614.4 MHz. Whether the present voltage allows more has not been checked.
+- **Timer:** in the whole run 37 (core 0) and 20 (core 1) wake-ups were found late, by at most 6 ticks (0.2 ms). No long
+  delays are left. That the old code really lost wake-ups was not measured, so it stays a guess.
+- "The icon stretches when an app opens or closes": the whole icon is scaled to the shape of the app and faded, drawn
+  cleanly. Probably iOS 9's own animation, visible because single frames stay on the screen for long.
+- **Control Center on the home screen:** still not. The touches are right (they start at y = 1258 to 1270 of 1280 and go up).
+  Correction to Run 161: a gesture that iOS has switched off never asks whether it may begin, so a rule can be the
+  cause after all. `SBMainDisplaySystemGestureManager` switches them off while the icon list "is scrolling"; that this
+  state is stuck is a guess. To log next: that state and the gesture's `enabled`.
+- Not tried: holding volume down at the start.
+
+### What changed
 
 - **Timer:** core 0 now waits for the busy bit as core 1 and Samsung's code do. The check for late wake-ups runs every 25 ms
   instead of 250, also for core 1, and counts what it finds (`[J3F] lost0,lost1,late0,late1`).
