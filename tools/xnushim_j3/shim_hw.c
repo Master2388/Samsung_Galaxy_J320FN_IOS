@@ -582,11 +582,11 @@ void exy_set_decrementer(uint32_t v, uint32_t b, uint32_t c, uint8_t *cpu)
     uint32_t cpsr;
     __asm__ volatile("mrs %0, cpsr\ncpsid if" : "=r"(cpsr) :: "memory");
     uintptr_t t = id == 1u && apt0 ? apt0 : gpt0;
-    /* Samsung waits for the last load to reach the 32 kHz side (bit 4 = busy).  Core 0 has worked
-     * without it, but its debug timer also re-arms it four times a second. */
-    if (t == apt0)
-        for (uint32_t i = 0; i < 2000u && (rd(t + TMR_INT(0)) & 0x10u); i++)
-            ;
+    /* As Samsung does: wait until the last load has reached the 32 kHz side (bit 4 = busy).  A load during
+     * that time may be lost, and with it the wake-up.  Until Run 161 core 0 did not wait, and the 250 ms
+     * check in emmc.c hid it: a 1 ms sleep of the graphics driver took about 150 ms. */
+    for (uint32_t i = 0; i < 2000u && (rd(t + TMR_INT(0)) & 0x10u); i++)
+        ;
     wr(t + TMR_CTL(0), 0);
     uint32_t im = rd(t + TMR_INT(0));
     wr(t + TMR_INT(0), im | 0x8u);

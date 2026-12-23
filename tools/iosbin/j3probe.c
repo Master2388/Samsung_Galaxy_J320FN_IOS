@@ -1146,6 +1146,17 @@ static void log_screen(void)
     }
 }
 
+/* Timers and pictures: tools/xnushim_j3/disp.c, perf_publish. */
+static void log_perf(void)
+{
+    const volatile unsigned *t = (const volatile unsigned *)0xffff4d80u;
+    unsigned i;
+    if (t[0] != 0x4a335046u) return;
+    wstr("[J3F] lost0,lost1,late0,late1 | flips,slow,unlatched,copies | binds,swaps | jobs,failed,err,raw,gp,pp,fault,init");
+    for (i = 1; i < 19; i++) { wstr(" "); whex(t[i]); }
+    wraw("\n", 1);
+}
+
 /* Graphics test: words from tools/xnushim_j3/gpu.c, struct gpu_share.  Absent in normal builds. */
 static void log_gpu(void)
 {
@@ -1188,7 +1199,7 @@ static void *sampler_main(void *arg)
         stop_reconnect_loops();
         if (p_task_threads(mach_task_self_, &list, &count)) continue;
         wtime("SAMPLE");
-        if (!in_setup) { log_touch(); if (ticks % 4 == 0) { log_smp(); log_io(); log_battery(); log_screen(); log_gpu(); } }
+        if (!in_setup) { log_touch(); if (ticks % 4 == 0) { log_smp(); log_io(); log_battery(); log_screen(); log_perf(); log_gpu(); } }
         for (i = 0; i < count; i++) {
             int info[10];
             unsigned ic = 10;

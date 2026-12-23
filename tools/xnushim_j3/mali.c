@@ -80,6 +80,7 @@ int j3_mali_job_ok(const struct pp_submit *p, uint32_t base_va, uint32_t size)
 uint32_t j3_mali_publish(void);
 #ifndef J3_GL
 uint32_t j3_mali_publish(void) { return 0; }
+volatile uint32_t j3_scan_binds, j3_mali_stat[8];
 uint32_t j3_scan_lookup(uint32_t surf) { (void)surf; return 0; }
 uint32_t j3_mali_queued(void) { return 0; }
 int j3_mali_done(uint32_t seq) { (void)seq; return 1; }
@@ -271,7 +272,7 @@ static uint32_t run_gp(const uint32_t *r)
             break;
         if (t > MS(2000))
             return fail(0x92u, 0, raw);
-        if (t > MS(8))
+        if (t > MS(3))
             iosleep(1);
     }
     wr(gpu + GP_CLEAR, 0x7fffffu);
@@ -311,7 +312,7 @@ static uint32_t run_pp(const struct pp_submit *p)
             wr(gpu + M_PP(i) + PP_CLEAR, 0x1fffu);
             left &= ~(1u << i);
         }
-        if (left && t > MS(8))
+        if (left && t > MS(3))
             iosleep(1);
     }
     j3_mali_stat[5] += ticks() - t0;

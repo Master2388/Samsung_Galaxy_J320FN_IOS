@@ -143,6 +143,10 @@ static void status_dec(char *b, uint32_t *p, uint32_t v)
         b[(*p)++] = t[--n];
 }
 
+extern volatile uint64_t exy_deadline[4];
+extern uintptr_t gpt0;
+volatile uint32_t j3_timer_lost[4];     /* wake-ups found late: core 0, core 1; longest delay of each, 1/32768 s */
+
 /* Called from the FIQ handler (fiq.S) with a private stack. */
 void exy_debug_poll(void)
 {
@@ -159,6 +163,35 @@ void exy_debug_poll(void)
     uint32_t now_t = ticks_now();
     uint32_t entry_sc = sc[3];
     uint32_t step = (exy_ncpus == 1u && now_t >= FIQ_HIGH_START && now_t < FIQ_HIGH_END) ? 1u : 250u;
+
+    /* Every 25 ms: has a core's wake-up time passed without its timer interrupt?  This interrupt then
+     * serves core 0, and SGI 15 makes core 1 look.  The rest below runs every 250 ms as before. */
+    if (step == 250u) {
+        static uint32_t part;
+        static uint32_t counted[2];
+        uint32_t t = ~*(volatile uint32_t *)(gpt0 + 0x30u);
+        for (uint32_t i = 0; i < 2u && i < exy_ncpus; i++) {
+            uint32_t d = (uint32_t)exy_deadline[i];
+            int32_t late = (int32_t)(t - d);
+            if (!d || late <= 3 || (i && exy_smp_status[0] != 4u))
+                continue;
+            if (counted[i] != d) {
+                counted[i] = d;
+                j3_timer_lost[i]++;
+            }
+            if ((uint32_t)late > j3_timer_lost[2u + i])
+                j3_timer_lost[2u + i] = (uint32_t)late;
+            if (i)
+                *(volatile uint32_t *)(gicd + 0xf00u) = (2u << 16) | 15u;
+        }
+        step = 25u;
+        if (++part < 10u) {
+            sc[0] = sc[3] + step;
+            sc[2] = 1u;
+            return;
+        }
+        part = 0;
+    }
 
     /* Run 112: record PC/CPSR/thread/interrupt state and periodically
      * persist it to raw eMMC from the debug FIQ itself. */

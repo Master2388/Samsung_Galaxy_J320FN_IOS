@@ -307,6 +307,35 @@ static int vbl_gated_action(void *owner, void *a0, void *a1, void *a2, void *a3)
 
 extern void j3_smp_publish(void);
 
+/* For j3probe's log: lost timer wake-ups (emmc.c), picture flips, pictures tied by the graphics service, chip counters. */
+#define PERF_SHARE_OFF 0xd80u
+extern volatile uint32_t j3_timer_lost[4];
+extern volatile uint32_t j3_scan_binds, j3_mali_stat[8];
+static void perf_publish(void)
+{
+    volatile uint32_t *w = (volatile uint32_t *)commpage_ptr;
+    static uint32_t ok;
+    uint32_t i;
+    if (!w)
+        return;
+    w += PERF_SHARE_OFF / 4u;
+    if (!ok) {
+        for (i = 0; i < 20u; i++)
+            if (w[i])
+                return;                 /* in use after all */
+        ok = 1;
+    }
+    for (i = 0; i < 4u; i++) {
+        w[1u + i] = j3_timer_lost[i];
+        w[5u + i] = j3_flips[i];
+    }
+    w[9] = j3_scan_binds;
+    w[10] = disp_swaps;
+    for (i = 0; i < 8u; i++)
+        w[11u + i] = j3_mali_stat[i];
+    w[0] = 0x4a335046u;                 /* J3PF */
+}
+
 static void exy_vsync_tick(void *p0, void *p1)
 {
     (void)p1;
@@ -317,6 +346,7 @@ static void exy_vsync_tick(void *p0, void *p1)
     if (vsync_tc)
         tc_enter_delayed(vsync_tc, vsync_next_dl);
     j3_smp_publish();
+    perf_publish();
     if (!self)
         return;
     void *gate = *(void **)(self + 0x970);
@@ -424,6 +454,7 @@ void exy_clcd_swap_begin(uint8_t *self)
         next_pa = pa;
         next_seq = j3_mali_queued();
         next_wait = 0;
+        flip_poll();                    /* normally finished already: on the panel at the next frame */
         nz = DISP_H;
     } else if (surf0) {
         nz = blit_surface(surf0);

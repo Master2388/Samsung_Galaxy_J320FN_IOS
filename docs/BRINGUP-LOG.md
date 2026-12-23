@@ -3839,7 +3839,7 @@ Result (var160, photo IMG_1267):
   before iOS itself can use the chip.
 - The phone was on USB power, so the log cannot say what a black screen costs.
 
-## Run 161 (flashed, booted 23 Dec 13:54, result pending): bigger storage, whole screen dark, time zone, Control Center log
+## Run 161 (flashed, booted 23 Dec 13:54): bigger storage, whole screen dark, time zone, Control Center log
 
 - Kernel with `J3_VAR=big` and the enlarged `/var` (below), made from var163: 9 changed blocks, everything else identical.
 - Screen off covers the whole screen, also during the graphics test.
@@ -3853,6 +3853,19 @@ Result (var160, photo IMG_1267):
   does positions past 4 GiB; the stray block was cleared, and the first GiB and the last block verified.
 - boot.img sha256 `d9ec6ee6...f4d5`, rootfs `1b9ba892...1f4a`.
 
+### Run 161 result (var164)
+
+- **Storage works:** iOS shows the new size; the volume has no errors after use (4866 MiB free). The clock is right.
+- **Graphics chip is not slow, waiting for it is.** Clearing the full screen takes 5.8 ms. With one layer 172 ms, four
+  layers 222 ms, four layers on a quarter of the area 195 ms: about 150 ms are added whatever is drawn. The driver
+  polls for 8 ms and then calls `IOSleep(1)`; jobs under 8 ms (the cube, clearing) are fast.
+- **Likely cause:** core 0's timer was loaded again without waiting for its busy bit. A lost load means a lost wake-up,
+  which only the 250 ms check in `emmc.c` repairs. If so it slows down all of iOS. Not proven yet; Run 162 counts it.
+- **Battery, unplugged:** about 345 mA with the screen on (after the test), about 268 mA with it black. The panel's black
+  saves roughly 80 mA; most of the rest is not the screen.
+- **Control Center on the home screen:** iOS never got as far as asking whether the swipe may begin; no `CC` line at all.
+  So no rule refuses it: the edge swipe is not recognised there. Cause unknown; late timers could play a part.
+
 ### Bigger storage: 1 GiB to 4.9 GiB
 
 - iOS shows 1 GB because md1 is only the first 1 GiB of `userdata` (4.91 GiB). `J3_VAR=big` uses all but the last
@@ -3865,7 +3878,11 @@ Result (var160, photo IMG_1267):
   to an older kernel also needs the older `/var`.
 - Still a guess: that iOS mounts and checks the bigger volume without trouble.
 
-## iOS on the graphics chip (code written, NOT on the phone, untested)
+## Run 162 (built, UNTESTED): timer fix, and iOS on the graphics chip
+
+- **Timer:** core 0 now waits for the busy bit as core 1 and Samsung's code do. The check for late wake-ups runs every 25 ms
+  instead of 250, also for core 1, and counts what it finds (`[J3F] lost0,lost1,late0,late1`).
+
 
 - Plan for the first step: only `backboardd`, which puts every picture on the screen together, uses the chip. All other
   programs keep drawing their own part with the CPU. Build with `J3_GL=2`; `J3_GL=1` stays the test program.
@@ -3876,8 +3893,7 @@ Result (var160, photo IMG_1267):
   gets the previous picture back when the shadow register has changed. Counters in `j3_flips`.
 - m0xnu's hooks in `gles_mesa.c` are switched off: one kept the screen from ever switching off, others stop the automatic lock
   and change the wallpaper.
-- Open: full-screen drawing is about ten times too slow (Run 160); Run 161 measures why. Until that is understood
-  this could be slower than the CPU.
+- `[J3F]` also logs picture flips, pictures not ready or not taken over in time, copies, and the chip's job counters.
 
 ## Real date and time (works, Run 159)
 
