@@ -4370,10 +4370,20 @@ Why: in Run 181 backboardd spent about 45 to 50 ms of processor time on each pic
   only afterwards says that it will draw into them, so the new code had shared them too. The check of the write address worked.
 - Nothing is known yet about speed or about reading app pictures directly. Storage is healthy.
 
-## Run 183 (flashed 23 Dec, started 23:41:27, result pending): the screen's own pictures are never shared
+## Run 183 (booted 23 Dec 23:41:27): the chip reads app pictures directly, the cube is half as fast again
 
-**Untested until it has booted.** Only the OpenGL library changes, plus its hash in the kernel.
+Only the OpenGL library changes, plus its hash in the kernel.
 
 - A surface that backboardd draws into is remembered and never shared. If it was shared already, its picture moves to the chip's own memory before
   the first drawing (`own_target` in `gles_mesa.c`; the log then says `target ... was shared`).
 - boot.img sha256 `a91c4e49a33da8ac0a32cf6c2f0ab1f06e31529817ec7e2ecf6dfb8f3d7b68db`, library hash `7b03f128db4a41ab60168c9d528a109cd48fa27a`. All host tests pass.
+
+**Result: normal start, everything works again.** Cube 17 pictures a second (Run 181: 11); apps feel quicker; home screen card, stopwatch, screen
+off and on are fine.
+
+- **Proven (logs):** 0 of 28,254 jobs failed. The chip read about 500 app pictures directly, at roughly 0.5 ms of preparation each; copying one full-screen
+  picture took about 45 to 50 ms. No picture was refused. While the cube runs, backboardd needs about 2 ms of processor time per picture. Nine surfaces of the
+  screen had been shared first and were moved to the chip's own memory in time (`target ... was shared`). Storage is healthy.
+- **What limits the cube now:** the app itself, about 58 ms per picture for drawing and copying the finished picture out of the chip's memory.
+- **Still a guess:** that most of these 58 ms are the copy (they are not measured separately); that memory is always given back (no refusals and
+  no crash, but not measured directly).
