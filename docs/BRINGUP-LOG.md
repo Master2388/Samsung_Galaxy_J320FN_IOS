@@ -4333,7 +4333,7 @@ Result (user report and var183). Storage healthy, 0 of about 10,400 drawing jobs
   chip's uncached memory; drawing and copying are not measured separately. Drawing straight into the app's surface (selector 10) would avoid the copy.
 - The cube's log showed garbled numbers (a name clash in its log macro); fixed.
 
-## Run 181 (built 23 Dec, not flashed yet): no separate display layers
+## Run 181 (flashed 23 Dec, result pending): no separate display layers
 
 - `com.apple.backboardd.plist` in the system image now has `EnvironmentVariables: CA_DISABLE_DETACHED=1`, so that iOS puts everything into one picture.
-- The cube's log macro is fixed. Graphics driver and kernel code are unchanged. Not run yet.
+- The cube's log macro is fixed. Graphics driver and kernel code are unchanged. Flashed and read back correctly at 23:09.
