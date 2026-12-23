@@ -4203,7 +4203,7 @@ Result (user report and var177). Storage healthy, no failed drawing jobs:
   So the driver was not what holds launches up; most of the time is now programs' own work.
 - **Stopwatch still flickers.** The driver's lines show it at 29 pictures a second, one drawing job each. Cause still not known.
 
-## Run 175 (built and tested on the Mac, not flashed): changed app pictures are copied again
+## Run 175 (booted 23 Dec 22:08): changed app pictures are copied again, but that was not the stopwatch fault; a timer that ends restarts SpringBoard
 
 - User: the digits flicker all the time, only the digits, also with Control Center open.
 - **Not the cause:** the Clock app picks its last digits partly at random; run in an emulator that steps back at most 0.02 s, about once a second or
@@ -4215,3 +4215,19 @@ Result (user report and var177). Storage healthy, no failed drawing jobs:
 - **Change:** `gles_mesa.c` compares the seed before every draw and copies again if it differs, not for pictures the chip draws into itself.
   `tex_fresh.h`, `tests/tex_fresh_test.c` (three pictures in turn: 297 of 300 old before, 0 after). `[FPS]` lines count the copies: `up=`.
 - Cost: one more copy per changed picture. Other things that change often (labels, progress bars) may have had the same fault.
+
+Result (user report and var178). Storage healthy, no failed drawing jobs:
+
+- **Stopwatch still flickers, and `up=` stayed 0 in the whole log.** So no linked picture ever had a newer seed, and the "very likely" above was wrong:
+  the digits do not come this way. The gap in the driver is real by QuartzCore's code but had no effect here; the change stays in, it costs little.
+- Also looked at and not the cause: `lima_transfer_map` with DISCARD_WHOLE_RESOURCE does not report new memory for textures, but texture
+  updates only use DISCARD_RANGE.
+- **Timer: the screen freezes, goes black and iOS comes back** (user). Proven from the log: SpringBoard stops itself at 22:12:08,
+  `-[SBSoundController _playAVItem:forSound:]`, "Failed to create AVController", because `mediaserverd` (sound) is switched off.
+  Only SpringBoard restarted (pid 15, then 50); kernel and backboardd ran on. Alarms probably do the same (not tested).
+
+## Next (not built)
+
+- Timer: skip the sound in `_playAVItem:forSound:` while there is no sound service, so that the alert can appear.
+- Stopwatch: no more guessing. Record for some seconds of small, steady redraws which upload brings the digits, and a check number of their
+  content per picture. That shows whether the app sends old digits, the upload is missing, or the chip draws an old copy.
