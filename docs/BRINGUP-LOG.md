@@ -3916,7 +3916,24 @@ Result (var160, photo IMG_1267):
   and change the wallpaper.
 - `[J3F]` also logs picture flips, pictures not ready or not taken over in time, copies, and the chip's job counters.
 
-## Run 163 (built, UNTESTED): faster graphics chip, Control Center
+## Run 163 (flashed, booted 23 Dec 14:29): faster graphics chip, Control Center
+
+### Result (var166)
+
+- **Control Center opens** on the home screen and in apps, closes properly, and its torch button works (user). Both logged swipes
+  were answered by the workaround, not by iOS.
+- **Why iOS does not answer:** no rule is in the way. Gesture allowed, type 3 allowed, no folder scrolling, recognizer enabled.
+  Its state was 0 (possible) once and 5 (failed) once, so the edge recognizer itself turns the swipe down. Why is open.
+- **384 MHz works:** the clock switched, no failed job. The user reported no glitches or heat, but no gain either.
+- **The clock is not the limit.** One full-screen job takes 20 to 43 ms at 256 MHz and 17 to 37 ms at 384 MHz; the ranges
+  overlap. Other jobs take 0.2 to 0.8 ms in busy periods. Waiting for memory is the likely reason, not proven. The page flags
+  (0x18f) and the two L2 settings are the same as in the m0xnu driver.
+- **Pictures per second:** at best about 15 in the `[FPS]` lines looked at (their clock only counts whole seconds), so about 66 ms
+  per picture, with 50 to 100 draws and up to 20 jobs. The full-screen job is roughly a third of that.
+- CPU time so far: SpringBoard 44 s, `backboardd` 40 s, including the start. For about 2000 screen updates that is some 20 ms
+  each, so the CPU work probably matters as much as the chip.
+
+### What changed
 
 - **Clock:** starts at 256 MHz instead of 153.6, 384 MHz after four minutes, back to 256 for good after any failed job. The
   selector order is from `scx35l-sp9830ied-clocks.dtsi`, which this phone's device tree includes: 0 = 153.6, 1 = 614.4,
