@@ -247,6 +247,7 @@ struct iosurf_binding {
     struct pipe_resource *pt;
     uint32_t w, h, plane, invert;
     uint32_t fmt, type, seed;
+    uint32_t picture;                   /* copied again in this picture already: once is enough */
     uint32_t seen, ifmt;                /* textures: IOSurfaceGetSeed before the copy, format to copy with */
     uint32_t bound_fpa;
     uint32_t shown;                     /* bound_fpa has been on the panel */
@@ -264,6 +265,7 @@ struct fbo_attach {
     GLuint obj_id;
 };
 
+static uint32_t g_pictures = 1;        /* pictures of the screen */
 static uint32_t g_tex_refreshed;       /* app pictures copied again because they changed */
 static pthread_mutex_t gld_mtx = PTHREAD_MUTEX_INITIALIZER;
 static pthread_mutex_t gles_mtx = PTHREAD_MUTEX_INITIALIZER;
@@ -1151,6 +1153,7 @@ static int flush_current_fbo_iosurf(char tag)
                 }
                 if (!s->shown)
                     bb_copy_back(s->surf, src_lres);
+                g_pictures++;
                 rec_picture(draws, (const uint8_t *)lima_bo_map(src_lres->bo) + src_lres->levels[0].offset, direct_pa);
                 if (g_sc_log < 24u) {
                     uint32_t t1 = now_ms();
@@ -2270,9 +2273,10 @@ static void refresh_textures(void)
             continue;
         pthread_mutex_lock(&gles_mtx);
         struct iosurf_binding *b = find_iosurf_locked(owner, 0, t->Name);
-        if (b && b->surf && b->ifmt && b->seen != IOSurfaceGetSeed(b->surf) &&
+        if (b && b->surf && b->ifmt && b->picture != g_pictures && b->seen != IOSurfaceGetSeed(b->surf) &&
             tex_stale(b->seed, b->seen, IOSurfaceGetSeed(b->surf),
                       b->dirty || find_fbo_for_iosurf_locked(c, 0, t->Name))) {
+            b->picture = g_pictures;
             old = *b;
             CFRetain(old.surf);
             stale = 1;
@@ -2429,9 +2433,9 @@ static uint8_t surface_to_gl(void *surf, uint32_t target, uint32_t ifmt, uint32_
             : NULL;
 
         GLuint tex_id = (texObj && texObj->Name) ? texObj->Name : tls_cur_ctx->bound_tex;
-        uint32_t cur_seed = 0, seen = IOSurfaceGetSeed(surf);   /* before the copy: a change meanwhile is seen next time */
+        uint32_t seen = IOSurfaceGetSeed(surf), cur_seed = tex_seed(seen);  /* before the copy: a change meanwhile is seen next time */
         struct pipe_resource *tex_pt = NULL;
-        if (IOSurfaceLock(surf, 1 /* kIOSurfaceLockReadOnly */, &cur_seed) == 0) {
+        if (IOSurfaceLock(surf, 1 /* kIOSurfaceLockReadOnly */, NULL) == 0) {
             int skip_unchanged = 0;
             if (cur_seed != 0u && texObj && texObj->pt && tex_id) {
                 pthread_mutex_lock(&gles_mtx);

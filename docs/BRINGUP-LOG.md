@@ -4248,6 +4248,11 @@ Result (user report and var179). Storage healthy, no failed drawing jobs:
 - The older check that skips unchanged surfaces used the same number and can skip a changed one.
 - Still a guess until it has run: that the stuck picture is such a surface.
 
-## Next (not built)
+## Run 177 (built and tested on the Mac, not flashed): changed app pictures are really copied again
 
-- Use `IOSurfaceGetSeed` in both places; let the recorder start when at least every fourth picture brings an upload.
+- `gles_mesa.c`, `tex_fresh.h`: the seed now comes from `IOSurfaceGetSeed`, for the new copy and for the older check that skips unchanged
+  surfaces. At most one new copy of a texture per picture of the screen.
+- `tests/tex_fresh_test.c` now behaves like iOS (the lock gives only our own last seed): 297 of 300 old pictures with Run 175's code, 0 now.
+- `bb_record.h`: starts when at least every fourth of 60 small pictures brings an upload (3 times), and once after 240 without any. Records the
+  memory of all larger textures drawn, not only of uploaded ones.
+- To check: digits steady, `up=` above 0, swiping not slower.
