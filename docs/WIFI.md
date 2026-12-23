@@ -66,6 +66,13 @@ Proven: the tablet's main firmware starts on this phone's chip.
 Not tested: the radio settings, and whether the firmware works with this phone's antenna parts. Samsung's `start_calibration` waits for "ready"
 without a limit, so it must only be sent after that signal.
 
+## Radio settings: layout (24 December 2026, on the Mac)
+
+`tools/wifi/rfpack.py` turns the two `.ini` files into the 4096 bytes for the chip, with the table inside Samsung's `download` program:
+80 general settings (616 bytes), then 53 calibration values (3008 bytes). Every value of this phone's file has its place and fits.
+The table's name `rf_init_num` is spelled `RF_init_num` in the general file, so it stays 0, as with Samsung's program if it compares names exactly.
+Not tested: sending it (`wcnload.c`, step 3b). The general file is the tablet's; whether this model had other values is not known.
+
 ## iOS side
 
 m0xnu has a Wi-Fi driver for another chip (BCM4334) but the same iOS kernel: `tools/xnushim/wifi.c`, `wifi_wpa.h` (GPL-3.0). It adds `en0` through

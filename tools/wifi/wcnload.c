@@ -1,6 +1,8 @@
 /* Wi-Fi chip (SC2331), step 2, from TWRP: load the first small program (/tmp/fdl.bin, not in this repo) over the serial
  * line, then ask for the chip number over SDIO (/dev/download of TWRP's kernel).  Always powers off again.
- * Step 3a: with /tmp/fw.bin present, the main firmware follows over SDIO.  Its radio settings are not sent.
+ * Step 3a: with /tmp/fw.bin present, the main firmware follows over SDIO.  
+ * Step 3b: with /tmp/rf.bin present (rfpack.py), the radio settings follow, but only after the kernel has logged the chip's
+ * ready signal: Samsung's start_calibration waits for it without a limit.
  * Built like wcnhello.c.  Frames: 7e, command, length, data, CRC-16/0x1021, 7e; numbers high byte first. */
 #define ON  0x7a01u
 #define OFF 0x7a02u
@@ -123,6 +125,31 @@ static void sdio(int f, const char *name, unsigned cmd, int n)
     if (k != 6 || in[0] || in[1] != 0x80) { CLOSE(f); finish("not acknowledged", 8); }
 }
 
+static int ready(void)
+{
+    static char log[0x20000];
+    static const char want[] = "marlinwake_irq_handler:end";
+    int n = (int)sc(103, 3, (long)log, sizeof(log)), i, k;      /* the kernel's log, without clearing it */
+    for (i = 0; i + (int)sizeof(want) < n; i++) {
+        for (k = 0; want[k] && log[i + k] == want[k]; k++) ;
+        if (!want[k]) return 1;
+    }
+    return 0;
+}
+
+static void settings(int f)
+{
+    int rf = (int)OPEN("/tmp/rf.bin", 0), i;
+    if (rf < 0) return;
+    if (READ(rf, pkt, 0x2000) != 4096) { say("rf.bin: wrong length\n"); return; }
+    for (i = 0; i < 30 && !ready(); i++) ms(100);
+    if (i == 30) { say("no ready signal, settings not sent\n"); return; }
+    say("ready\n");
+    say("start "); hex((unsigned)WRITE(f, "start_calibration", 17), 8);
+    say(" settings "); hex((unsigned)WRITE(f, pkt, 4096), 8);
+    say(" end "); hex((unsigned)WRITE(f, "end_calibration", 15), 8); say("\n");
+}
+
 static void firmware(int f, int fw)
 {
     static const u8 at[8] = { 0, 0x10, 0, 0, 0, 0x0c, 0, 0 };     /* address 0x100000, length 0xc0000 */
@@ -139,6 +166,7 @@ static void firmware(int f, int fw)
     sdio(f, "fw end", 3, 0);
     for (i = 0; i < 4; i++) pkt[8 + i] = at[i];
     sdio(f, "fw run", 4, 4);
+    settings(f);
     say("running, 5 s\n");
     for (i = 0; i < 500; i++) {
         k = (int)READ(f, in, sizeof(in));
