@@ -4315,3 +4315,7 @@ Result (user report and var182). Storage healthy, no failed drawing jobs:
   shaders were fine (GL error 0), but the timer for the pictures never fired. `CFRunLoopAddTimer` compares the mode with `kCFRunLoopCommonModes` by
   address, and the app passed a string of its own with the same text. It now uses iOS's own constant.
 - **Still open:** steady drawing in an app and its speed.
+
+## Run 180 (built 23 Dec, not flashed yet): the cube's timer
+
+- Only the cube app is new (its timer uses iOS's own run loop mode, and it logs its first picture), and the kernel has its signature. Not run yet.
