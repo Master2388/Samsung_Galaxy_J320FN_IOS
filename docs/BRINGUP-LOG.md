@@ -4440,7 +4440,7 @@ black blocks flicker at the very bottom of Maps, only while the map moves; not n
   chip's drawing order. So the screen shows a picture while the chip still draws it; Maps' own picture is not the cause.
 - **Wi-Fi, from TWRP on 24 December:** the radio settings are sent without an error (`docs/WIFI.md`, step 3b).
 
-## Run 186: the chip does not draw into a picture that the panel still reads (built, not flashed yet)
+## Run 186 (flashed 24 Dec, KERNEL only, started 00:25:22, result pending): the chip does not draw into a picture that the panel still reads
 
 **Untested until it has booted.** Only the kernel changed. For the flicker at the bottom of Maps.
 
