@@ -3795,7 +3795,7 @@ Result (var160, photo IMG_1267):
 - Not known: where. The first C++ code in the bundle runs in this step (a guess at the cause, nothing more).
 - TWRP shows the power chip's clock at 2015-01-01 10:34: it was reset, so it does not hold the real time.
 
-## Run 159 (built, UNTESTED): the test reports crashes, real clock
+## Run 159 (flashed 23 Dec 13:09, result pending): the test reports crashes, real clock
 
 - `j3gltest` catches crashes and steps over a minute: `GL n CRASH signal s` or `GL n SLOW` on the bottom line, and
   registers and call stack in `J3GL.log`. Look addresses up in `out/ios-gl/bundle.unstripped`.
@@ -3813,6 +3813,12 @@ Result (var160, photo IMG_1267):
 
 - Flashlight: SM5701, the charger chip already read on I2C2 address `0x49`; enable GPIO 54, torch GPIO 156
   (`sprd-scx35l_sharkls_j3xnlte_rev05.dts`, `leds-sm5701.c`). Torch current steps of 10 mA from 10 to 320 mA.
+  The torch needs registers only, no GPIO: boost voltage `0x14` = 5 (4.5 V), current `0x12`, mode `0x09` bits 2:0 =
+  1 on battery or 5 while charging, then on with `0x0f` bits 1:0 = 1. Off: `0x0f` = 0, mode back to 4 (charger on).
+  Mode 5 is not used on chip revision 4, which takes 1 and so stops charging meanwhile. Samsung's default is 200 mA.
+- iOS side: Control Center uses `AVFlashlight` (`SBCCFlashlightSetting` in SpringBoard), which goes through
+  `mediaserverd` to Apple's camera driver. That driver is missing here, so the plan is to answer in SpringBoard from
+  `libj3probe` and pass the level to the kernel. No code yet.
 - NFC: PN547 on I2C3 (`0x70800000`) address `0x2b`, interrupt GPIO 51, enable GPIO 85, firmware GPIO 89, clock
   request GPIO 96, supply GPIO 87.
 
