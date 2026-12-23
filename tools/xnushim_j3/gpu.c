@@ -375,12 +375,30 @@ static void gpu_step(void *p0, void *p1)
     uint8_t *cp = commpage_ptr;
     volatile struct gpu_share *g = (volatile struct gpu_share *)(cp + GPU_SHARE_OFF);
     static uint8_t ran;
+#if J3_GL >= 2
+    static uint32_t tries;
+#endif
     char b[40], *p = b;
     (void)p0; (void)p1;
     if (ran) {                                      /* second call: give the line back */
         j3_gpu_line = 0;
         return;
     }
+#if J3_GL >= 2
+    /* Volume down held while starting: leave the chip alone, iOS then draws with the CPU as before.
+     * The buttons are in the commpage (buttons.c). */
+    if (!cp) {
+        if (tries++ < 60u)
+            gpu_after(1u);
+        return;
+    }
+    ran = 1;
+    g->magic = GPU_MAGIC;
+    if (*(volatile uint32_t *)(cp + 0xfc0u) == 0x4a33424eu && (*(volatile uint32_t *)(cp + 0xfc4u) & 8u)) {
+        g->err = 0xfffu;
+        return;
+    }
+#endif
     ran = 1;
     if (!cp)
         return;
@@ -408,7 +426,9 @@ static void gpu_step(void *p0, void *p1)
     p = put_hex(p, g->pixel, 8);
     *p = 0;
     j3_status_line(b);
-#ifdef J3_GL
+#if J3_GL >= 2
+    j3_gpu_line = 0;                    /* the whole screen belongs to iOS */
+#elif defined(J3_GL)
     gpu_after(g->err ? 60u : 600u);     /* the test program normally gives the line back itself */
 #else
     gpu_after(60u);
@@ -420,7 +440,11 @@ void j3_gpu_start(void)
 {
     if (gpu_tc || !(gpu_tc = gpu_tc_alloc(gpu_step, 0)))
         return;
+#if J3_GL >= 2
+    gpu_after(4u);                      /* backboardd asks for the chip much later */
+#else
     gpu_after(180u);
+#endif
 }
 #endif
 #endif

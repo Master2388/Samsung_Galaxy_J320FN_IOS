@@ -41,6 +41,7 @@ static uint32_t now_ms(void)
     return (uint32_t)(tv.tv_sec * 1000u + (uint32_t)(tv.tv_usec / 1000u));
 }
 
+static int is_backboardd_proc(void);
 __attribute__((format(printf, 1, 2)))
 void kperf_log(const char *fmt, ...);
 void kperf_log(const char *fmt, ...)
@@ -54,6 +55,10 @@ void kperf_log(const char *fmt, ...)
     if (n > 0) {
         if ((size_t)n >= sizeof(buf)) n = (int)sizeof(buf) - 1;
         size_t out_sz = 0;
+        if (is_backboardd_proc()) {     /* its log file; the kernel would show it on the screen */
+            (void)write(2, buf, (size_t)n);
+            return;
+        }
         IOConnectCallStructMethod(mali_iokit_conn, 6u, buf, (size_t)n + 1u, NULL, &out_sz);
     }
 }
@@ -577,15 +582,15 @@ void mali_gles_init_screen(void *pipe_screen)
 
     static int touchd_spawned = 0;
     if (!touchd_spawned && is_backboardd_proc()) {
-        touchd_spawned = 1;
-        install_bk_touch_hooks();
+        touchd_spawned = 1;     /* m0xnu's hooks are not used here: they keep the screen from switching off */
+        (void)install_bk_touch_hooks;
     }
     static int sb_hooked = 0;
     if (!sb_hooked) {
         const char *pn = getprogname();
         if (pn && strcmp(pn, "SpringBoard") == 0) {
-            sb_hooked = 1;
-            install_sb_touch_hooks();
+            sb_hooked = 1;      /* same: they stop the automatic lock and change the wallpaper */
+            (void)install_sb_touch_hooks;
         }
     }
 }

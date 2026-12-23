@@ -6,8 +6,9 @@
  * changed for two pixel processors, this phone's memory, power and 32.768 kHz timer.  Same command
  * numbers and structures, so the user-space side stays the same.
  *
- * The service appears only after the contact test (gpu.c), three minutes after the display starts, and
- * only to /usr/libexec/j3gltest: iOS itself keeps drawing with the CPU.
+ * The service appears only after the contact test (gpu.c).  J3_GL=1: three minutes after the display starts,
+ * for /usr/libexec/j3gltest; iOS itself draws with the CPU.  J3_GL=2: before iOS starts drawing, for backboardd,
+ * the program that puts every picture on the screen together.  All others draw their own part with the CPU.
  */
 #include <stdint.h>
 
@@ -24,6 +25,7 @@
 #define WORK_LEN     ((1u + PT_NUM) * 0x1000u)
 #define APP_POOL     0x03800000u         /* 56 MiB for each program */
 #define CLIENTS      (POOL_LEN / APP_POOL)
+#define BB_SLOTS     2u                  /* backboardd: 112 MiB, parts 0 and 1 */
 #define PAGE_FLAGS   0x18fu              /* present, readable, writable, cached for reading */
 _Static_assert(STATUS_PA + 0x1000u <= RAM_END && WORK_PA + WORK_LEN <= STATUS_PA, "work area");
 _Static_assert(POOL_PA + POOL_LEN <= WORK_PA && CLIENTS == 8u, "pool");
@@ -78,6 +80,9 @@ int j3_mali_job_ok(const struct pp_submit *p, uint32_t base_va, uint32_t size)
 uint32_t j3_mali_publish(void);
 #ifndef J3_GL
 uint32_t j3_mali_publish(void) { return 0; }
+uint32_t j3_scan_lookup(uint32_t surf) { (void)surf; return 0; }
+uint32_t j3_mali_queued(void) { return 0; }
+int j3_mali_done(uint32_t seq) { (void)seq; return 1; }
 #else
 #define GPU_PA      0x60000000u
 #define M_L2        0x1000u
@@ -448,6 +453,64 @@ uint32_t j3_mali_publish(void)
     return e ? 0x300u | (uint32_t)-e : 0;
 }
 
+/* Finished pictures of backboardd: first page of the IOSurface -> the memory the chip drew it in.  disp.c shows
+ * that memory instead of the IOSurface, whose own memory stays empty. */
+#define SCANOUTS 8u
+static volatile struct { uint32_t surf, pa; } scan[SCANOUTS];
+static uint32_t scan_next;
+volatile uint32_t j3_scan_binds;
+
+uint32_t j3_scan_lookup(uint32_t surf)
+{
+    uint32_t i;
+    for (i = 0; surf && i < SCANOUTS; i++)
+        if (scan[i].surf == surf)
+            return scan[i].pa;
+    return 0;
+}
+/* everything queued so far; is it finished? */
+uint32_t j3_mali_queued(void) { return enq_seq; }
+int j3_mali_done(uint32_t seq) { return !ready || (int32_t)(done_seq - seq) >= 0; }
+
+#define cur_task       ((void *(*)(void))0x8003f97d)
+#define task_pmap      ((void *(*)(void *))0x800517dd)
+#define pmap_find_phys ((uint32_t (*)(void *, uint32_t, uint32_t))0x800b7cd5)
+#define PICTURE_LEN    0x384000u        /* 720 x 1280 x 4 */
+
+int j3_scan_ok(uint32_t pa)
+{
+    return !(pa & 0xfffu) && pa >= POOL_PA && pa <= POOL_PA + BB_SLOTS * APP_POOL - PICTURE_LEN;
+}
+static uint32_t scan_bind(uint32_t va, uint32_t pa, uint64_t *out)
+{
+    void *task = cur_task(), *pm = task ? task_pmap(task) : 0;
+    uint32_t surf, i, k = SCANOUTS;
+    if (!va || va >= 0x80000000u || !j3_scan_ok(pa) || !pm)
+        return KR_BAD_ARG;
+    surf = pmap_find_phys(pm, va, 0u) << 12;
+    if (surf < 0x80000000u || surf >= 0x9eb00000u)
+        return KR_BAD_ARG;
+    for (i = 0; i < SCANOUTS; i++)
+        if (scan[i].surf == surf || scan[i].pa == pa) {     /* a reused surface or picture: only one pair stays */
+            scan[i].surf = 0;
+            k = i;
+        }
+    for (i = 0; k == SCANOUTS && i < SCANOUTS; i++)
+        if (!scan[i].surf)
+            k = i;
+    if (k == SCANOUTS)
+        k = scan_next++ % SCANOUTS;
+    scan[k].surf = 0;
+    __asm__ volatile("dmb" ::: "memory");
+    scan[k].pa = pa;
+    __asm__ volatile("dmb" ::: "memory");
+    scan[k].surf = surf;
+    j3_scan_binds++;
+    if (out)
+        *out = surf;
+    return KR_OK;
+}
+
 /* 1 = the test, for everything; 2 = SpringBoard, for the torch only */
 static int is_named(const char *want, uint32_t len)
 {
@@ -463,10 +526,19 @@ static int is_named(const char *want, uint32_t len)
 }
 static int allowed(void)
 {
-    return is_named("j3gltest", 9u) ? 1 : is_named("SpringBoard", 12u) ? 2 : 0;
+#if J3_GL >= 2
+    if (is_named("backboardd", 11u))
+        return 1;
+#else
+    if (is_named("j3gltest", 9u))
+        return 1;
+#endif
+    return is_named("SpringBoard", 12u) ? 2 : 0;
 }
 extern int j3_torch_set(uint32_t want);
 static void *torch_uc;
+
+static uint32_t part_len(int s) { return J3_GL >= 2 && !s ? BB_SLOTS * APP_POOL : APP_POOL; }
 
 int exy_mali_uc_start(void *self, void *provider)
 {
@@ -482,7 +554,13 @@ static int slot_of(void *uc, int make)
     for (i = 0; i < CLIENTS; i++)
         if (client[i].uc == uc)
             return (int)i;
-    for (i = 0; make && i < CLIENTS; i++)
+#if J3_GL >= 2
+    if (make && !client[0].uc) {        /* only backboardd gets this far; a restarted one takes over its place */
+        client[0].uc = uc;
+        return 0;
+    }
+#endif
+    for (i = J3_GL >= 2 ? BB_SLOTS : 0u; make && i < CLIENTS; i++)
         if (!client[i].uc) {
             client[i].uc = uc;
             return (int)i;
@@ -503,6 +581,11 @@ void exy_mali_uc_stop(void *self, void *provider)
         if (s >= 0) {
             wait_seq(enq_seq);
             client[s].uc = 0;           /* its page tables stay for the next owner */
+            if (J3_GL >= 2 && !s) {
+                uint32_t i;
+                for (i = 0; i < SCANOUTS; i++)
+                    scan[i].surf = 0;
+            }
         }
         mtx_unlock(mtx);
     }
@@ -535,7 +618,7 @@ static uint32_t show(uint32_t pa, uint32_t w, uint32_t h, uint32_t base)
 
 uint32_t exy_mali_external_method(void *self, uint32_t sel, struct ext_args *a, void *d, void *t, void *r)
 {
-    uint32_t base, va, ret = KR_OK, seq = 0;
+    uint32_t base, va, size, ret = KR_OK, seq = 0;
     int s;
     (void)d; (void)t; (void)r;
     if (!a || !ready)
@@ -556,6 +639,7 @@ uint32_t exy_mali_external_method(void *self, uint32_t sel, struct ext_args *a, 
     }
     base = POOL_PA + (uint32_t)s * APP_POOL;
     va = POOL_VA + (uint32_t)s * APP_POOL;
+    size = part_len(s);
     switch (sel) {
     case 0:                             /* what is there */
         if (!a->scalar_out || a->scalar_out_cnt < 4u) {
@@ -565,13 +649,13 @@ uint32_t exy_mali_external_method(void *self, uint32_t sel, struct ext_args *a, 
         a->scalar_out[0] = 0x400u;
         a->scalar_out[1] = PPS;
         a->scalar_out[2] = base;
-        a->scalar_out[3] = APP_POOL;
+        a->scalar_out[3] = size;
         a->scalar_out_cnt = 4;
         break;
     case 2: {                           /* map (va, pa, size): only its own memory, at its fixed place */
         uint32_t i;
         if (!a->scalar_in || a->scalar_in_cnt < 3u ||
-            !j3_mali_range_ok((uint32_t)a->scalar_in[1], (uint32_t)a->scalar_in[2], base, APP_POOL) ||
+            !j3_mali_range_ok((uint32_t)a->scalar_in[1], (uint32_t)a->scalar_in[2], base, size) ||
             (uint32_t)a->scalar_in[0] != va + ((uint32_t)a->scalar_in[1] - base)) {
             ret = KR_BAD_ARG;
             break;
@@ -598,7 +682,7 @@ uint32_t exy_mali_external_method(void *self, uint32_t sel, struct ext_args *a, 
         break;
     case 4:                             /* pixels only */
         if (!a->struct_in || a->struct_in_cnt != sizeof(struct pp_submit) ||
-            !j3_mali_job_ok(a->struct_in, va, APP_POOL)) {
+            !j3_mali_job_ok(a->struct_in, va, size)) {
             ret = KR_BAD_ARG;
             break;
         }
@@ -606,15 +690,22 @@ uint32_t exy_mali_external_method(void *self, uint32_t sel, struct ext_args *a, 
         break;
     case 8: {                           /* geometry, then pixels */
         const struct gpp_submit *q = a->struct_in;
-        if (!q || a->struct_in_cnt != sizeof(*q) || !j3_mali_job_ok(&q->pp, va, APP_POOL)) {
+        if (!q || a->struct_in_cnt != sizeof(*q) || !j3_mali_job_ok(&q->pp, va, size)) {
             ret = KR_BAD_ARG;
             break;
         }
         seq = put_job(3u, q->gp, &q->pp);
         break;
     }
+    case 7:                             /* (address of an IOSurface, memory of the finished picture) */
+        if (J3_GL < 2 || s || !a->scalar_in || a->scalar_in_cnt < 2u)
+            ret = KR_UNSUPP;
+        else
+            ret = scan_bind((uint32_t)a->scalar_in[0], (uint32_t)a->scalar_in[1],
+                            a->scalar_out && a->scalar_out_cnt ? a->scalar_out : 0);
+        break;
     case 6:                             /* text for the bottom line of the screen */
-        if (a->struct_in && a->struct_in_cnt > 1u && a->struct_in_cnt <= 160u) {
+        if (J3_GL < 2 && a->struct_in && a->struct_in_cnt > 1u && a->struct_in_cnt <= 160u) {
             char b[44];
             uint32_t i;
             for (i = 0; i < sizeof(b) - 1u && i < a->struct_in_cnt && ((const char *)a->struct_in)[i] >= ' '; i++)
@@ -679,7 +770,7 @@ uint32_t exy_mali_client_memory(void *self, uint32_t type, uint32_t *options, vo
     if (s < 0)
         return KR_NO_MEMORY;
     pa = type ? STATUS_PA : POOL_PA + (uint32_t)s * APP_POOL;
-    len = type ? 0x1000u : APP_POOL;
+    len = type ? 0x1000u : part_len(s);
     *memory = iomem_with_phys(pa, len, KIO_INOUT);
     if (!*memory)
         return KR_IO;

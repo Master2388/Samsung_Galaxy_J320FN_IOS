@@ -3865,6 +3865,20 @@ Result (var160, photo IMG_1267):
   to an older kernel also needs the older `/var`.
 - Still a guess: that iOS mounts and checks the bigger volume without trouble.
 
+## iOS on the graphics chip (code written, NOT on the phone, untested)
+
+- Plan for the first step: only `backboardd`, which puts every picture on the screen together, uses the chip. All other
+  programs keep drawing their own part with the CPU. Build with `J3_GL=2`; `J3_GL=1` stays the test program.
+- The chip starts 4 s after the display instead of 180 s, before `backboardd` asks for it. With volume down held while
+  starting, or after any error, the service stays away; iOS should then draw with the CPU as it does now (not tried).
+- `mali.c`: `backboardd` gets 112 MiB; selector 7 ties an IOSurface to the memory its finished picture is in.
+- `disp.c`: such pictures are not copied. DISPC0 is pointed at them (`OSD_BASE_ADDR`, update bit 5 of `DPI_CTRL`), and iOS
+  gets the previous picture back when the shadow register has changed. Counters in `j3_flips`.
+- m0xnu's hooks in `gles_mesa.c` are switched off: one kept the screen from ever switching off, others stop the automatic lock
+  and change the wallpaper.
+- Open: full-screen drawing is about ten times too slow (Run 160); Run 161 measures why. Until that is understood
+  this could be slower than the CPU.
+
 ## Real date and time (works, Run 159)
 
 - `tools/xnushim_j3/rtc.c` reads the power chip's clock (PMIC + `0x80`: seconds, minutes, hours, days since

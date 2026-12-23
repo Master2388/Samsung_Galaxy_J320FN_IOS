@@ -6,8 +6,8 @@
  * the small set of hooks below.  The bootloader already configured
  * DISPC0 OSD layer 0 to scan out 720x1280x32 from 0x9eb74000; we simply
  * copy each IOSurface swap into that same buffer, so the panel updates as
- * soon as DISPC0 scans the new pixels.  No Exynos CLCD/DSIM registers are
- * touched.
+ * soon as DISPC0 scans the new pixels.  Pictures drawn by the graphics chip (J3_GL=2) are not copied:
+ * DISPC0 is pointed at them.
  *
  * VSYNC completion / VBL delivery uses an XNU thread_call timer scheduled
  * at 60 Hz (timebase on this port is 32.768 kHz: 546 ticks/frame).
@@ -193,6 +193,70 @@ static void disp_publish(void)
     }
 }
 
+/* Which memory the panel shows.  As sprdfb_dispc.c: write the address, then the update bit; the shadow register
+ * changes at the next frame.  The previous picture is given back to iOS only then. */
+#define DISPC_PA       0x20800000u
+#define OSD_BASE       0x44u
+#define DPI_CTRL       0x80u
+#define SHDW_OSD_BASE  0x104u
+extern uint32_t j3_scan_lookup(uint32_t surf);
+extern uint32_t j3_mali_queued(void);
+extern int j3_mali_done(uint32_t seq);
+#define disp_io_map ((uintptr_t (*)(uintptr_t, uint32_t))0x800c0bf5)
+static uintptr_t dispc;
+static uint32_t shown = DISP_FB_PA, next_pa, next_seq, next_wait, latch_wait;
+volatile uint32_t j3_flips[4];          /* flips, not ready in time, not latched in time, copies */
+
+static void show_at(uint32_t pa)
+{
+    if (pa == shown || !dispc)
+        return;
+    __asm__ volatile("dsb sy" ::: "memory");
+    *(volatile uint32_t *)(dispc + OSD_BASE) = pa;
+    __asm__ volatile("dsb sy" ::: "memory");
+    *(volatile uint32_t *)(dispc + DPI_CTRL) |= 1u << 5;
+    shown = pa;
+    latch_wait = 4u;
+    j3_flips[0]++;
+}
+
+/* 1 = the picture asked for is on the panel, so the swap is complete */
+static int flip_poll(void)
+{
+    if (next_pa) {
+        if (!j3_mali_done(next_seq) && ++next_wait < 30u)
+            return 0;                   /* still being drawn */
+        if (next_wait >= 30u)
+            j3_flips[1]++;
+        show_at(next_pa);
+        next_pa = 0;
+        return !latch_wait;
+    }
+    if (latch_wait) {
+        if (*(volatile uint32_t *)(dispc + SHDW_OSD_BASE) != shown) {
+            if (--latch_wait)
+                return 0;
+            j3_flips[2]++;
+        }
+        latch_wait = 0;
+    }
+    return 1;
+}
+
+static uint32_t surface_page(void *surf)
+{
+    typedef void *(*get_md_t)(void *surf, uint32_t plane);
+    typedef uint32_t (*get_off_t)(void *surf, uint32_t plane);
+    typedef uint32_t (*get_phys_t)(void *md, uint32_t off, uint32_t *len);
+    void **svt = surf ? *(void ***)surf : 0, **mvt, *md;
+    uint32_t len = 0;
+    md = svt ? ((get_md_t)svt[0x64 / 4])(surf, 0) : 0;
+    mvt = md ? *(void ***)md : 0;
+    if (!mvt || !mvt[0x84 / 4])
+        return 0;
+    return ((get_phys_t)mvt[0x84 / 4])(md, ((get_off_t)svt[0x6c / 4])(surf, 0), &len) & ~0xfffu;
+}
+
 static void go_dark(void)
 {
     volatile uint32_t *fb = (volatile uint32_t *)(uintptr_t)DISP_FB_PA;
@@ -202,6 +266,8 @@ static void go_dark(void)
         for (i = 0; i < n; i++)
             fb[i] = 0;
         __asm__ volatile("dsb sy" ::: "memory");
+        next_pa = 0;
+        show_at(DISP_FB_PA);
         ds.dark = 1;
         ds.offs++;
     }
@@ -226,7 +292,7 @@ static int vbl_gated_action(void *owner, void *a0, void *a1, void *a2, void *a3)
 {
     (void)a0; (void)a1; (void)a2; (void)a3;
     uint8_t *s = (uint8_t *)owner;
-    if (*(void **)(s + 0x918))
+    if (flip_poll() && *(void **)(s + 0x918))
         iomfb_swap_complete(owner, 1);
     iomfb_vbl_notify(owner, FRAME_NS);
     if (*(uint32_t *)(s + 0x92c))
@@ -276,6 +342,7 @@ int exy_clcd_start(void *self, void *provider)
     if (r)
         j3_display_service = self;
     if (r && !vsync_tc) {
+        dispc = disp_io_map(DISPC_PA, 0x1000u);
         vsync_tc = tc_alloc(exy_vsync_tick, self);
         if (vsync_tc) {
             uint64_t dl = 0;
@@ -352,7 +419,18 @@ void exy_clcd_swap_begin(uint8_t *self)
     void *s1 = *(void **)(req + 24);
     void *s2 = *(void **)(req + 28);
     void *surf0 = s0 ? s0 : (s1 ? s1 : s2);
-    uint32_t nz = surf0 ? blit_surface(surf0) : 0;
+    uint32_t nz = 0, pa = surf0 ? j3_scan_lookup(surface_page(surf0)) : 0;
+    if (pa && dispc) {                  /* drawn by the graphics chip: shown by flip_poll when it is finished */
+        next_pa = pa;
+        next_seq = j3_mali_queued();
+        next_wait = 0;
+        nz = DISP_H;
+    } else if (surf0) {
+        nz = blit_surface(surf0);
+        next_pa = 0;
+        show_at(DISP_FB_PA);
+        j3_flips[3]++;
+    }
     if (!surf0 && disp_swaps) {
         ds.empty++;
         go_dark();

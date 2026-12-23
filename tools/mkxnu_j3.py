@@ -178,7 +178,8 @@ for _c in range(4):
         DT_RENAME[(f"cpu{_c}", _p)] = "x-" + _p
 
 # J3_GL=1: offer the graphics chip to programs through Apple's SGXDriver543 (tools/xnushim_j3/mali.c).
-J3_GL = os.environ.get("J3_GL") == "1"
+# J3_GL=2: iOS itself (backboardd) draws with it.
+J3_GL = os.environ.get("J3_GL") in ("1", "2")
 ARM_IO_KEEP = {"aic", "uart0", "clcd"} | ({"sgx"} if J3_GL else set())
 TOP_OFF = {"buttons", "dock", "charger", "baseband", "backlight", "sacm"}
 
@@ -629,7 +630,7 @@ def build_shim(text_va, data_va):
         cflags.append("-DJ3_BATTERY")
     if J3_GL:
         assert os.environ.get("J3_GPU_TEST") in ("1", "2", "3"), "J3_GL needs J3_GPU_TEST: it powers the chip"
-        cflags.append("-DJ3_GL")
+        cflags.append("-DJ3_GL=" + os.environ["J3_GL"])
     with tempfile.TemporaryDirectory() as d:
         elf = os.path.join(d, "shim.elf")
         objs = []
