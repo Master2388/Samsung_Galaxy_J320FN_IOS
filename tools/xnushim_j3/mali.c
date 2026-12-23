@@ -80,7 +80,7 @@ int j3_mali_job_ok(const struct pp_submit *p, uint32_t base_va, uint32_t size)
 uint32_t j3_mali_publish(void);
 #ifndef J3_GL
 uint32_t j3_mali_publish(void) { return 0; }
-volatile uint32_t j3_scan_binds, j3_mali_stat[8];
+volatile uint32_t j3_scan_binds, j3_mali_stat[8], j3_mali_perf[10];
 uint32_t j3_scan_lookup(uint32_t surf) { (void)surf; return 0; }
 uint32_t j3_mali_queued(void) { return 0; }
 int j3_mali_done(uint32_t seq) { (void)seq; return 1; }
@@ -280,6 +280,42 @@ static uint32_t run_gp(const uint32_t *r)
     return 0;
 }
 
+/* Clock: 256 MHz first (gpu.c), 384 MHz after four minutes, so that one run measures both.  Only between jobs.
+ * After any failed job back to 256 MHz for good. */
+#define GPU_APB_PA  0x60100000u
+#define CLK_LOW     2u
+#define CLK_HIGH    4u
+#define CLK_WAIT    (240u * 32768u)
+/* for the log: [0..3] at 256 MHz: full-screen jobs, their ticks, other jobs, their ticks; [4..7] the same at 384;
+ * [8] clock register, [9] sleeps while waiting for pixels */
+volatile uint32_t j3_mali_perf[10];
+static uintptr_t apb;
+static uint32_t clk_high, clk_t0;
+
+static void set_clock(uint32_t sel)
+{
+    uint32_t t0;
+    wr(apb + 4u, (rd(apb + 4u) & ~0x37u) | sel);
+    __asm__ volatile("dsb" ::: "memory");
+    for (t0 = ticks(); ticks() - t0 < 5u;)      /* Samsung waits 100 us */
+        ;
+    j3_mali_perf[8] = rd(apb + 4u);
+}
+static void clock_step(uint32_t failed)
+{
+    static uint32_t given_up;
+    if (J3_GL < 2 || !apb || given_up)
+        return;
+    if (failed) {
+        given_up = 1;
+        clk_high = 0;
+        set_clock(CLK_LOW);
+    } else if (!clk_high && ticks() - clk_t0 > CLK_WAIT) {
+        clk_high = 1;
+        set_clock(CLK_HIGH);
+    }
+}
+
 static uint32_t run_pp(const struct pp_submit *p)
 {
     uint32_t i, j, raw, t0, t, left = 0, err = 0;
@@ -312,10 +348,17 @@ static uint32_t run_pp(const struct pp_submit *p)
             wr(gpu + M_PP(i) + PP_CLEAR, 0x1fffu);
             left &= ~(1u << i);
         }
-        if (left && t > MS(3))
+        if (left && t > MS(3)) {
             iosleep(1);
+            j3_mali_perf[9]++;
+        }
     }
-    j3_mali_stat[5] += ticks() - t0;
+    t = ticks() - t0;
+    j3_mali_stat[5] += t;
+    /* frame[10], [11]: width - 1, height - 1 */
+    i = (clk_high ? 4u : 0u) + ((p->frame[10] + 1u) * (p->frame[11] + 1u) >= 720u * 1280u ? 0u : 2u);
+    j3_mali_perf[i]++;
+    j3_mali_perf[i + 1u] += t;
     return err;
 }
 
@@ -359,6 +402,7 @@ static void worker(void *arg, int r)
         q_tail++;
         mtx_unlock(mtx);
         last_err = run_job(&j);
+        clock_step(last_err);
         mtx_lock(mtx);
         done_seq = j.seq;
         __asm__ volatile("dsb" ::: "memory");
@@ -403,6 +447,10 @@ static int mali_init(void)
     if (ready)
         return 0;
     gpu = ml_io_map(GPU_PA, 0x10000u);
+    apb = ml_io_map(GPU_APB_PA, 0x1000u);
+    clk_t0 = ticks();
+    if (apb)
+        j3_mali_perf[8] = rd(apb + 4u);
     tab = (volatile uint32_t *)ml_io_map(WORK_PA, WORK_LEN);
     status = (volatile uint32_t *)ml_io_map(STATUS_PA, 0x1000u);
     l = mtx ? 0 : iolock_alloc();

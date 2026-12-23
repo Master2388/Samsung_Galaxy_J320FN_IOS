@@ -877,6 +877,8 @@ static int is_backboardd_proc(void)
 static int is_bench_enabled(void)
 {
     static int cached = -1;
+    if (is_backboardd_proc())
+        return 1;               /* one line per 30 pictures in backboardd.log */
     if (cached < 0) {
         char ba[256];
         size_t bl = sizeof(ba) - 1;

@@ -3916,6 +3916,20 @@ Result (var160, photo IMG_1267):
   and change the wallpaper.
 - `[J3F]` also logs picture flips, pictures not ready or not taken over in time, copies, and the chip's job counters.
 
+## Run 163 (built, UNTESTED): faster graphics chip, Control Center
+
+- **Clock:** starts at 256 MHz instead of 153.6, 384 MHz after four minutes, back to 256 for good after any failed job. The
+  selector order is from `scx35l-sp9830ied-clocks.dtsi`, which this phone's device tree includes: 0 = 153.6, 1 = 614.4,
+  2 = 256, 3 = 307.2, 4 = 384, 5 = 512 MHz. The Mali platform driver of a sister model (gtexslte) starts at the
+  default 256 and changes speed without changing a voltage. That the voltage here is the same as under Samsung's
+  kernel is an assumption.
+- **Counters** in `[J3F]`: number and time of full-screen and other jobs, separately at 256 and 384 MHz, and sleeps. `backboardd.log`
+  gets one `[FPS]` line per 30 pictures with draws, jobs and reloads. Cutting the number of jobs waits for these.
+- **Control Center:** `isFolderScrolling` (asks the open folder, normally the home screen itself) blocks all system gestures,
+  `isScrolling` only type 13. The state corrects itself when it is read, so being stuck is less likely than thought.
+  The probe now logs half a second after a swipe from the bottom edge what iOS thinks (`CC swipe`), and opens
+  Control Center with iOS's own `presentAnimated:` if iOS has not and allows it. A workaround, not the cause.
+
 ## Real date and time (works, Run 159)
 
 - `tools/xnushim_j3/rtc.c` reads the power chip's clock (PMIC + `0x80`: seconds, minutes, hours, days since

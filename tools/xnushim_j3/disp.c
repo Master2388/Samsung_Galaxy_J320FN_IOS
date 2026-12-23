@@ -310,7 +310,7 @@ extern void j3_smp_publish(void);
 /* For j3probe's log: lost timer wake-ups (emmc.c), picture flips, pictures tied by the graphics service, chip counters. */
 #define PERF_SHARE_OFF 0xd80u
 extern volatile uint32_t j3_timer_lost[4];
-extern volatile uint32_t j3_scan_binds, j3_mali_stat[8];
+extern volatile uint32_t j3_scan_binds, j3_mali_stat[8], j3_mali_perf[10];
 static void perf_publish(void)
 {
     volatile uint32_t *w = (volatile uint32_t *)commpage_ptr;
@@ -320,7 +320,7 @@ static void perf_publish(void)
         return;
     w += PERF_SHARE_OFF / 4u;
     if (!ok) {
-        for (i = 0; i < 20u; i++)
+        for (i = 0; i < 29u; i++)
             if (w[i])
                 return;                 /* in use after all */
         ok = 1;
@@ -333,6 +333,8 @@ static void perf_publish(void)
     w[10] = disp_swaps;
     for (i = 0; i < 8u; i++)
         w[11u + i] = j3_mali_stat[i];
+    for (i = 0; i < 10u; i++)
+        w[19u + i] = j3_mali_perf[i];
     w[0] = 0x4a335046u;                 /* J3PF */
 }
 

@@ -45,7 +45,13 @@ void j3_gpu_start(void) { }
 #define PMU_SOFT_RST  0xb0u         /* bit 4: GPU */
 #define PMU_STATUS0   0xbcu         /* 27:24: GPU state, 0 = on */
 #define AON_EB0_GPU   (1u << 27)
-#define CLK_153M6     0u            /* slowest choice: needs no extra voltage */
+/* scx35l-sp9830ied-clocks.dtsi: 0 = 153.6, 1 = 614.4, 2 = 256, 3 = 307.2, 4 = 384, 5 = 512 MHz.  Samsung's driver starts
+ * with 256 and never changes a voltage.  mali.c goes higher later. */
+#if J3_GL >= 2
+#define CLK_START     2u
+#else
+#define CLK_START     0u
+#endif
 #define REG_SET       0x1000u       /* write-one-to-set and -clear aliases */
 #define REG_CLR       0x2000u
 
@@ -158,7 +164,7 @@ static uint32_t gpu_contact(volatile struct gpu_share *g)
     if ((g->pwr >> 24 & 0xfu) || (rd(pmu + PMU_SOFT_RST) & (1u << 4)))
         return 4;
     gpu_mark(g, 2);                                    /* first access inside the graphics block */
-    wr(apb + 4u, (rd(apb + 4u) & ~0x37u) | CLK_153M6);
+    wr(apb + 4u, (rd(apb + 4u) & ~0x37u) | CLK_START);
     g->clk = rd(apb + 4u);
     gpu_pause(33u);
     gpu_mark(g, 3);                                    /* switch on the geometry and pixel parts */

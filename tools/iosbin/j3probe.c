@@ -904,6 +904,63 @@ static void rep_cc_show(id self, SEL cmd, id g)
     wkv("CC gesture", "state", (unsigned long)((long (*)(id, SEL))objc_msgSend)(g, S("state")));
     orig_cc_show(self, cmd, g);
 }
+/* The touches of a swipe from the bottom edge reach iOS, but on the home screen its own recognizer never begins.
+ * Watch the kernel's finger positions (commpage + 0xe00, struct tp_share: fingers from byte 64, six bytes each);
+ * half a second after such a swipe, log what iOS thinks, and open Control Center if iOS has not. */
+extern int usleep(unsigned int us);
+static id cc_gesture;
+typedef void (*add_gesture_fn_t)(id, SEL, id, unsigned);
+ORIG(add_gesture, add_gesture_fn_t);
+static void rep_add_gesture(id self, SEL cmd, id g, unsigned type)
+{
+    orig_add_gesture(self, cmd, g, type);
+    if (type == 3) { cc_gesture = g; wkv("CC", "recognizer added, enabled", (unsigned long)(mb0(g, "isEnabled") & 0xff)); }
+}
+static void cc_swiped(void *ctx)
+{
+    id cc = m0((id)objc_getClass("SBControlCenterController"), "sharedInstance");
+    id ic = m0((id)objc_getClass("SBIconController"), "sharedInstance");
+    id dm = m0((id)objc_getClass("SBSystemGestureManager"), "mainDisplayManager");
+    BOOL shown, may;
+    (void)ctx;
+    if (!cc || (disp_ok() && DISP_WORDS[1])) return;
+    shown = mb0(cc, "isPresented") || mb0(cc, "isTransitioning");
+    may = mb0(cc, "allowShowTransition");
+    wtime("CC swipe");
+    wkv("CC swipe", "shown", (unsigned long)(shown & 0xff));
+    wkv("CC swipe", "allowed", (unsigned long)(may & 0xff));
+    wkv("CC swipe", "gesture allowed", (unsigned long)(mb0(cc, "allowShowTransitionSystemGesture") & 0xff));
+    if (dm) wkv("CC swipe", "type 3", (unsigned long)(((BOOL (*)(id, SEL, unsigned))objc_msgSend)(dm, S("isGestureWithTypeAllowed:"), 3) & 0xff));
+    if (responds(ic, "isFolderScrolling")) wkv("CC swipe", "folder scrolls", (unsigned long)(mb0(ic, "isFolderScrolling") & 0xff));
+    if (cc_gesture) {
+        wkv("CC swipe", "enabled", (unsigned long)(mb0(cc_gesture, "isEnabled") & 0xff));
+        wkv("CC swipe", "state", (unsigned long)((long (*)(id, SEL))objc_msgSend)(cc_gesture, S("state")));
+    }
+    if (shown || !may) return;
+    wtime("CC opened by the fallback");
+    ((void (*)(id, SEL, BOOL))objc_msgSend)(cc, S("presentAnimated:"), 1);
+}
+static void *cc_watch(void *arg)
+{
+    const volatile unsigned *w = (const volatile unsigned *)0xffff4e00u;
+    const volatile unsigned short *f = (const volatile unsigned short *)0xffff4e40u;
+    int was = 0, from_edge = 0, y = 0, x0 = 0, x = 0, held = 0;
+    (void)arg;
+    for (;;) {
+        int down;
+        usleep(was ? 15000 : 40000);
+        if (w[0] != 0x4a335450u || (w[1] & 1)) continue;
+        down = w[14] && (f[0] >> 8);
+        if (down) {
+            x = f[1]; y = f[2];
+            if (!was) { from_edge = y >= 1235; x0 = x; held = 0; }
+            held++;
+        } else if (was && from_edge && y < 1080 && x - x0 < 250 && x0 - x < 250 && held < 130 && p_after_f && p_time && p_main_q)
+            p_after_f(p_time(0, 500000000LL), p_main_q, 0, cc_swiped);
+        was = down;
+    }
+    return 0;
+}
 static BOOL rep_gesture_running(id self, SEL cmd)
 {
     return home_force ? 0 : orig_gesture_running(self, cmd);
@@ -1152,8 +1209,8 @@ static void log_perf(void)
     const volatile unsigned *t = (const volatile unsigned *)0xffff4d80u;
     unsigned i;
     if (t[0] != 0x4a335046u) return;
-    wstr("[J3F] lost0,lost1,late0,late1 | flips,slow,unlatched,copies | binds,swaps | jobs,failed,err,raw,gp,pp,fault,init");
-    for (i = 1; i < 19; i++) { wstr(" "); whex(t[i]); }
+    wstr("[J3F] lost0,lost1,late0,late1 | flips,slow,unlatched,copies | binds,swaps | jobs,failed,err,raw,gp,pp,fault,init | 256MHz: full,ticks,other,ticks | 384MHz: the same | clk,sleeps");
+    for (i = 1; i < 29; i++) { wstr(" "); whex(t[i]); }
     wraw("\n", 1);
 }
 
@@ -1249,6 +1306,7 @@ static void start_sampler(void)
     *(void **)&p_after_f = dlsym(dflt, "dispatch_after_f");
     *(void **)&p_time = dlsym(dflt, "dispatch_time");
     p_main_q = dlsym(dflt, "_dispatch_main_q");
+    if (objc_getClass("SBControlCenterController")) p_pthread_create(&t, 0, cc_watch, 0);
 }
 
 __attribute__((constructor)) static void probe_init(void)
@@ -1328,6 +1386,7 @@ __attribute__((constructor)) static void probe_init(void)
     }
     install_inst("SBControlCenterController", "gestureRecognizerShouldBegin:", (IMP)rep_cc_begin, (IMP *)&orig_cc_begin);
     install_inst("SBControlCenterController", "_handleShowControlCenterGesture:", (IMP)rep_cc_show, (IMP *)&orig_cc_show);
+    install_inst("SBSystemGestureManager", "addGestureRecognizer:withType:", (IMP)rep_add_gesture, (IMP *)&orig_add_gesture);
     install_inst("SBSystemGestureManager", "isAnyGestureRunning", (IMP)rep_gesture_running, (IMP *)&orig_gesture_running);
     install_inst("SBToAppsWorkspaceTransaction", "_beginTransition", (IMP)rep_tx_begin, (IMP *)&orig_tx_begin);
     install_inst("SBToAppsWorkspaceTransaction", "_synchronizeWithSceneUpdates", (IMP)rep_tx_sync, (IMP *)&orig_tx_sync);
