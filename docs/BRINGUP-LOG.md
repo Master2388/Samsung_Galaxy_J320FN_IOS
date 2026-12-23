@@ -4412,7 +4412,7 @@ Why: in Run 183 the cube needed about 58 ms per picture for drawing and copying.
 - **Still a guess:** the cause of the stripes. The user believes that they were as wide as the screen, but is not sure. Nothing in the logs marks the moment.
 - **Wi-Fi, from TWRP on 24 December:** the chip's main firmware starts and signals "ready" (`docs/WIFI.md`).
 
-## Run 185: no drawing into a picture that was handed over, copies wait for the chip (built, not flashed yet)
+## Run 185 (flashed 24 Dec, started 00:07:13, result pending): no drawing into a picture that was handed over, copies wait for the chip
 
 **Untested until it has booted.** For the stripes when the cube is closed, and for the bug in Maps' log. Only the graphics library changed.
 
