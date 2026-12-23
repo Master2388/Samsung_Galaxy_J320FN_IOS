@@ -3636,7 +3636,18 @@ interrupt controller, which reports two. So iOS programs should not pick their o
   Cause not known. Not safe for the storage, so not to be repeated on purpose.
 - Open: no lock screen appears at startup.
 
-## Battery gauge and charger, reading only (UNTESTED, off in all flashed builds)
+## Run 153 (built, UNTESTED): home button from iOS's own events, battery readings
+
+- KERNEL and SYSTEM. `J3_BATTERY=1 J3_CPUS=2 J3_MEM=big`. boot.img sha256 `25220522...924f`, rootfs sha256
+  `f0a6f588...ab88`, 36 SYSTEM blocks changed, probe CDHash `b8ab04bfb9cfadf303a9a965e71e1a3a20b546ef`; all 17
+  hashes once.
+- Home: 0.4 s after a release, one press runs `_handleMenuButtonEvent` and two run `handleMenuDoubleTap`, unless
+  iOS has answered by itself. The polling thread is gone. Also logs whether iOS thinks the screen is dim,
+  one possible reason for ignoring a press.
+- To check: every press gets a `HOME action` or `HOME double press`; `[J3B]` err 0 with a sensible voltage and
+  level; what the charger settings are while iOS runs.
+
+## Battery gauge and charger, reading only (UNTESTED, first switched on in Run 153)
 
 - `tools/xnushim_j3/battery.c`, built with `J3_BATTERY=1`: reads the SC2723 gauge (PMIC + `0x500`) and the SM5701
   charger (I2C2 `0x70700000`, address `0x49`) every 5 s. Writes no register in either chip. Results: commpage

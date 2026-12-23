@@ -791,12 +791,17 @@ static void rep_bb_load(id self, SEL cmd, BOOL migrate)
     wtime("BB_PLUGINS skipped");
 }
 
-/* Run 150: home button.  backboardd receives the presses, but in Run 149 Settings did not close.
- * Log how far each press gets in SpringBoard.  If a press has not reached _handleMenuButtonEvent,
- * the single-press action, home_main() calls it.  The held bits come from the commpage
- * (tools/xnushim_j3/buttons.c, struct btn_share; bit 0 is home). */
+/* Home button.  SpringBoard receives every press (Runs 150 and 152) but never acts on it, for a reason
+ * not found yet.  So after a release, wait HOME_WAIT_NS for a second press, then run iOS's own action for
+ * one or two presses, unless iOS has answered by itself. */
+#define HOME_WAIT_NS 400000000LL
 static volatile unsigned long home_downs, home_ups, home_actions;
 static volatile int home_force;
+static unsigned long home_taps, home_actions_before;
+static void (*p_after_f)(unsigned long long when, void *queue, void *ctx, void (*fn)(void *));
+static unsigned long long (*p_time)(unsigned long long when, long long delta);
+static void *p_main_q;
+static void home_main(void *ctx);
 typedef BOOL (*hid_event_fn_t)(id, SEL, void *);
 typedef void (*menu_fn_t)(id, SEL, void *);
 ORIG(hid_event, hid_event_fn_t);
@@ -816,6 +821,7 @@ static BOOL rep_hid_event(id self, SEL cmd, void *ev)
 static void rep_menu_down(id self, SEL cmd, void *ev)
 {
     home_downs++;
+    if (!home_taps) home_actions_before = home_actions;
     wtime("HOME down");
     orig_menu_down(self, cmd, ev);
 }
@@ -824,6 +830,9 @@ static void rep_menu_up(id self, SEL cmd, void *ev)
     home_ups++;
     wtime("HOME up");
     orig_menu_up(self, cmd, ev);
+    home_taps++;
+    if (p_after_f && p_time && p_main_q)
+        p_after_f(p_time(0, HOME_WAIT_NS), p_main_q, (void *)home_ups, home_main);
 }
 static void rep_menu_action(id self, SEL cmd)
 {
@@ -851,42 +860,21 @@ static BOOL rep_gesture_running(id self, SEL cmd)
 static void home_main(void *ctx)
 {
     id app = m0((id)objc_getClass("UIApplication"), "sharedApplication");
-    id gm = m0((id)objc_getClass("SBSystemGestureManager"), "mainDisplayManager");
-    if (home_actions != (unsigned long)ctx) return; /* arrived after all */
+    unsigned long taps = home_taps;
+    if ((unsigned long)ctx != home_ups || home_downs > home_ups) return; /* another press is under way */
+    home_taps = 0;
+    if (home_actions != home_actions_before) return; /* iOS answered: single, double or long press */
     wtime("HOME fallback");
-    wkv("HOME fallback", "downs", home_downs);
-    wkv("HOME fallback", "ups", home_ups);
-    if (gm && orig_gesture_running)
-        wkv("HOME fallback", "gesture", orig_gesture_running(gm, S("isAnyGestureRunning")) ? 1UL : 0UL);
-    if (!app || !orig_menu_action) return;
+    wkv("HOME fallback", "taps", taps);
+    if (!app || !orig_menu_action || !orig_menu_double) return;
+    /* the likeliest reasons for iOS to ignore a press */
+    wkv("HOME fallback", "dim", ((BOOL (*)(id, SEL))objc_msgSend)(app, S("_isDim")) ? 1UL : 0UL);
     m0(app, "clearMenuButtonTimer");
     home_force = 1;
-    m0(app, "_handleMenuButtonEvent");
+    m0(app, taps > 1 ? "handleMenuDoubleTap" : "_handleMenuButtonEvent");
     home_force = 0;
 }
-static void (*p_async_f)(void *queue, void *ctx, void (*fn)(void *));
-static void *p_main_q;
 extern int usleep(unsigned int us);
-static void *home_thread(void *arg)
-{
-    const volatile unsigned *btn = (const volatile unsigned *)0xffff4fc0u;
-    unsigned was = 0;
-    (void)arg;
-    for (;;) {
-        unsigned now = btn[1] & 1u;
-        static unsigned long ups, actions;
-        if (now && !was) { ups = home_ups; actions = home_actions; }
-        if (!now && was) {
-            /* A single press waits for a possible second one, so give a delivered press longer. */
-            usleep(800000);
-            if (home_actions == actions && home_ups != ups) usleep(1700000);
-            if (home_actions == actions) p_async_f(p_main_q, (void *)actions, home_main);
-        }
-        was = now;
-        usleep(50000);
-    }
-    return 0;
-}
 
 /* Run 137 CPU sampler (diagnostic only).  Every few seconds log the user-space stack of the
  * main thread and of each thread that is running, to find what keeps the CPU busy.  Kernel calls are looked up with
@@ -1103,10 +1091,9 @@ static void start_sampler(void)
     wstr("[J3S] slide="); whex(p_slide(0));
     wstr(" task_threads="); whex((unsigned long)p_task_threads); wraw("\n", 1);
     wkv("SAMPLER start", "err", (unsigned long)p_pthread_create(&t, 0, sampler_main, 0));
-    *(void **)&p_async_f = dlsym(dflt, "dispatch_async_f");
+    *(void **)&p_after_f = dlsym(dflt, "dispatch_after_f");
+    *(void **)&p_time = dlsym(dflt, "dispatch_time");
     p_main_q = dlsym(dflt, "_dispatch_main_q");
-    if (!in_setup && p_async_f && p_main_q)
-        wkv("HOME thread", "err", (unsigned long)p_pthread_create(&t, 0, home_thread, 0));
 }
 
 __attribute__((constructor)) static void probe_init(void)
