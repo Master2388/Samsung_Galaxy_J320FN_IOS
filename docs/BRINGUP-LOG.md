@@ -4248,7 +4248,7 @@ Result (user report and var179). Storage healthy, no failed drawing jobs:
 - The older check that skips unchanged surfaces used the same number and can skip a changed one.
 - Still a guess until it has run: that the stuck picture is such a surface.
 
-## Run 177 (flashed 23 Dec, result pending): changed app pictures are really copied again
+## Run 177 (booted 23 Dec 22:28): stopwatch and timer digits are steady
 
 - `gles_mesa.c`, `tex_fresh.h`: the seed now comes from `IOSurfaceGetSeed`, for the new copy and for the older check that skips unchanged
   surfaces. At most one new copy of a texture per picture of the screen.
@@ -4256,3 +4256,16 @@ Result (user report and var179). Storage healthy, no failed drawing jobs:
 - `bb_record.h`: starts when at least every fourth of 60 small pictures brings an upload (3 times), and once after 240 without any. Records the
   memory of all larger textures drawn, not only of uploaded ones.
 - To check: digits steady, `up=` above 0, swiping not slower.
+
+Result (user report and var180). Storage healthy, no failed drawing jobs:
+
+- **Digits steady in the stopwatch and the timer** (user). Cause proven: an app draws into two surfaces in turn, and our driver copied each only once.
+- **Recording:** the number (568x172) and the hundredths next to it (185x53) each use two textures in turn (132 and 5, 133 and 123). Every picture brings
+  new content for one pair, and the chip's memory and the finished picture change with it. `up=` rose to 215.
+- **Speed:** no loss seen in this short run: 52 to 55 pictures a second in the swiping stretches, about 5 ms of processor time a picture. The user did not compare.
+- **Maps** opens with its buttons but shows no map (user). Either OpenGL, which apps may not use yet, or the missing network. Nothing in the log about it.
+
+## Next: the graphics chip for apps
+
+- One program first (Maps), with the copying route that `gles_mesa.c` already has for apps; then all apps, with protection against programs that
+  crash or misbehave; then drawing straight into the app's surface (selector 10).
