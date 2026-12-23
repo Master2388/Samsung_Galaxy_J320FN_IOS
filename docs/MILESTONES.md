@@ -131,8 +131,28 @@ only), and a first GPU triangle (Run 156). iOS does not use the GPU yet.
   RTC, sensors.
 * Done: Home Screen, apps, stable boot from eMMC without a host.
 
+## M6 — Camera, mobile network and the remaining hardware (**future plans, not started**)
+
+Starts after M5: graphics, Wi-Fi and sound matter more for daily use, and calls need sound first. Nothing here has
+been tried on the phone, and some of it may not be possible.
+
+| Goal | What it needs | Main obstacle |
+|---|---|---|
+| Camera: photos | drivers for the SC9830 camera interface, both sensors and autofocus; a replacement for Apple's camera driver below `mediaserverd` | iOS expects Apple's own image processor. The Camera app does not finish launching today |
+| Camera: video | the above, plus hardware video encoding and decoding | a driver for a second undocumented block |
+| Calls, SMS, mobile data | starting the Spreadtrum modem with the phone's own firmware, and a translator between it and iOS's `CommCenter` | the hardest part: iOS only knows Apple's Qualcomm modem protocol. The modem's 67.5 MiB of memory at `0x89600000` is used by iOS today and must be given back |
+| Bluetooth, GPS | firmware and drivers for the Marlin chip shared with Wi-Fi (GPS may be separate, not checked) | needs Wi-Fi from M5 first |
+| Cores 3 and 4 | work outside the iOS scheduler, which is built for two cores | may bring little |
+| Sleep, more battery life | cold display start (M1b), power states | waking the screen again |
+
+Rules: never write to `efs`, `prodnv` or the modem partitions, because they hold the phone's identity (IMEI) and radio
+calibration; the original IMEI stays as it is; no vendor firmware in this repository. The first
+step for each goal is reading only.
+
+Done when: a photo taken in the Camera app is saved and opens in Photos; an SMS and a call work with a normal SIM.
+
 ## Explicitly out of scope for now
 
 Other J3 (2016) variants (Exynos 3475, Snapdragon 410, dual-SIM variants
-beyond what works automatically), baseband/cellular, camera, and anything
-that needs Samsung-signed bootloader components.
+beyond what works automatically), and anything that needs Samsung-signed
+bootloader components.
