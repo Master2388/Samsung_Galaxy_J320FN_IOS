@@ -4347,3 +4347,4 @@ Result (user report and var184). Storage healthy, 0 of about 53,000 drawing jobs
   - in backboardd roughly 45 to 50 ms of processor time a picture, mostly copying it back into the chip's memory (30 screen pictures with 22 to 29 new
     app pictures took 1.4 to 1.6 s of processor time, normally about 0.1 s).
 - **Next:** let the chip use the surfaces themselves. First only reading (backboardd, helps every app), then drawing (apps).
+- **Wi-Fi started (Mac only):** chip, power, GPIOs and start-up steps found, and a driver for the same iOS version to adapt. See `docs/WIFI.md`.
