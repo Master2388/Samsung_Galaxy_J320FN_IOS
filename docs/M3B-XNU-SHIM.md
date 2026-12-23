@@ -1,5 +1,7 @@
 # M3b — First SC9830 XNU 9.3.5 boot image
 
+> **Historical:** notes from Runs 6 to 24. Addresses and layout may have changed since. Current state: [`MILESTONES.md`](MILESTONES.md) and [`BRINGUP-LOG.md`](BRINGUP-LOG.md).
+
 This milestone boots the user's own iPhone 4S iOS 9.3.5 (`iPhone4,1`, n94,
 13G36) kernelcache on the SM-J320FN by patching it at build time and
 injecting a SC9830 platform shim, following the proven m0xnu hook layout

@@ -1,6 +1,8 @@
 # M3 XNU 9.3.5 bring-up plan for SM-J320FN (SC9830)
 
-Status: preparation. M1 (display/GIC/timer/watchdog diagnostics) and M2
+> **Historical:** the plan written before the first iOS kernel boot. Current state: [`MILESTONES.md`](MILESTONES.md) and [`BRINGUP-LOG.md`](BRINGUP-LOG.md).
+
+Status when written: preparation. M1 (display/GIC/timer/watchdog diagnostics) and M2
 (internal eMMC read+write path, 24 MHz, CMD18 multi-block, GPT map,
 KERNEL/ext4 verification) are validated on hardware. No Apple binaries are
 stored in this repository; the user supplies their own legal iOS 9.3.5

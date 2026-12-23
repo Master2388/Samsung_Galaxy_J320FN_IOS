@@ -3167,7 +3167,7 @@ user from the device; photo to follow. var is healthy.
 
 **Next:** stop the auto-lock while there is no touch input, then the IST3038C touch driver (M4).
 
-## Run 140 (built, UNTESTED): no idle lock, less work competing with Setup
+## Run 140: no idle lock, less work competing with Setup
 
 All in SpringBoard, all temporary:
 - `-[SBBacklightController _userEventsDidIdle]` does nothing. Both the idle dim and the idle lock
@@ -3198,7 +3198,7 @@ Run 140 was flashed to KERNEL and SYSTEM and read back correctly (41 SYSTEM bloc
 - Still to do: `vddsim2` power and the scan command, a kernel hook to expose touches, and a helper
   that passes them to backboardd (m0xnu's `touchd.c` is the reference design).
 
-## Run 141 (built, NOT flashed, UNTESTED): first contact with the touch chip
+## Run 141 (result below): first contact with the touch chip
 
 Run 140 plus the touch driver's first hardware test. It does not pass touches to iOS yet.
 
@@ -3332,7 +3332,7 @@ launched with that method disabled.
 The phone's unique partitions (efs, prodnv, modem settings and the other small ones) are now backed
 up outside the repository, each checked by SHA-256.
 
-## Run 142 (built, UNTESTED): touches and buttons passed to iOS
+## Run 142 (result below): touches and buttons passed to iOS
 
 - Kernel: `touch.c` polls every 12 ms while touched and 30 ms otherwise; `buttons.c` is included.
 - Rootfs: `/usr/libexec/j3touchd` and `/System/Library/LaunchDaemons/com.j3.touchd.plist`. The plist
@@ -3344,7 +3344,7 @@ up outside the repository, each checked by SHA-256.
 - j3touchd CDHash `f5c0d5f317e9413841a75901d5b8cfbead327e20`; boot.img sha256 `5ac90b9f…2cfd`; rootfs
   sha256 `dcb6a7a7…0f68`; 58 SYSTEM blocks changed. Host tests 13/13 and four C tests OK.
 
-## Second CPU core: first version written (UNTESTED, not in any flashed build)
+## Second CPU core: first version (works since Run 152, after fixes)
 
 m0xnu runs this same iOS kernel on four cores (its README lists `cpus=4` as working), so the kernel
 side follows its method. The SC9830 parts come from Samsung's `platsmp.c` and `timer_sc8830.c`.
@@ -3364,7 +3364,7 @@ device tree already describes `cpu1`.
 Guesses: core 1 leaves the boot ROM in the same (secure) state as core 0; the rest of the shim
 (display, touch, logging) copes with two cores.
 
-### Two-core test: reporting and console lock (UNTESTED, for a later run)
+### Two-core test: reporting and console lock (used from Run 145)
 
 - The console shared one cursor between cores without a lock. It now takes one after core 1 is
   asked to start. The wait is bounded, so a panic can still print.
@@ -3390,7 +3390,7 @@ Proven:
 
 Still a guess: that this was the only thing in the way. launchd's refusal itself was not logged.
 
-## Run 143 (built, UNTESTED): helper allowed to run
+## Run 143 (result below): helper allowed to run
 
 - SYSTEM only: `com.j3.touchd` added to the jetsam properties with `tools/iosbin/allow_daemon.py`. The
   other entries are unchanged. 50 blocks differ from Run 142; rootfs sha256 `1de3386f...125a`.
@@ -3440,7 +3440,7 @@ do carry one, and the slider reacted, so it is treated as harmless for now.
 The earlier two-core build was not flashed. It becomes the run after this one: build with
 `J3_CPUS=2 make xnu ...` and look for `[J3C]` step 4 with `fiq1` rising.
 
-## Where the 13 minutes go: storage and memory (code ready, UNTESTED)
+## Where the 13 minutes go: storage and memory (used from Runs 146 and 147)
 
 Found while reviewing the boot, during Run 144:
 
@@ -3753,7 +3753,7 @@ Result (var159; the user did not see the picture on the screen):
 - **Proven, restart hold:** volume up + home restarts straight into TWRP (user). Whether the note for the bootloader
   or the still-held buttons did it is not known.
 
-## Run 157 (built, UNTESTED): OpenGL ES on the GPU, in a test program only
+## Run 157 (KERNEL + SYSTEM): the GPU service starts; the OpenGL ES test never ran
 
 - KERNEL and SYSTEM. `J3_GL=1 J3_GPU_TEST=1 J3_BATTERY=1 J3_CPUS=2 J3_MEM=big`. boot.img sha256 `0c4e44ae...28c5`,
   rootfs sha256 `68ea396c...dc37`. 6811 SYSTEM blocks changed. Probe and j3touchd unchanged.
@@ -3775,6 +3775,19 @@ Result (var159; the user did not see the picture on the screen):
 - Guesses: libGFXShared loads our bundle; memory mapped write-combined reaches the GPU in time on two cores;
   the slowest GPU clock (153.6 MHz) is enough to be useful.
 
+Result (var160, photo IMG_1267):
+
+- **Proven:** the contact test passed and the kernel service started without an error (`GPU 05 OK 0000` on the
+  screen, step 5 error 0 in the log). iOS and touch kept working normally with the service there.
+- **The test program never started.** Neither of its log files exists. Cause: launchd refuses added services that
+  are not allowed in `com.apple.jetsamproperties.N94.plist` (known since Run 142), and `com.j3.gltest` was not.
+- So nothing is known yet about the library, OpenGL, or drawing through the new service.
+
+## Run 158 (built, UNTESTED): Run 157 with the test program allowed
+
+- SYSTEM only: `com.j3.gltest` added with `tools/iosbin/allow_daemon.py`. KERNEL is unchanged. Rootfs sha256
+  `b6022354...30a2`.
+
 ## Battery gauge and charger, reading only (both work, Run 154)
 
 - `tools/xnushim_j3/battery.c`, built with `J3_BATTERY=1`: reads the SC2723 gauge (PMIC + `0x500`) and the SM5701
@@ -3786,7 +3799,7 @@ Result (var159; the user did not see the picture on the screen):
   input limit 500 mA, automatic stop on.
 - Needed before iOS may control charging: battery temperature, and Samsung's hot and cold limits.
 
-## Changes for the second core after Run 145 (UNTESTED)
+## Changes for the second core after Run 145 (work, Run 152)
 
 - With more than one core, `cpu_idle` no longer clears ACTLR.SMP (`0x800bd404`). Still a guess that
   this caused the Run 145 freeze.

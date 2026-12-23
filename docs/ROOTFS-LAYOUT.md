@@ -70,12 +70,12 @@ user data: M2 reads the GPT, checks the `KERNEL` header and the ext4
 superblock in `SYSTEM`, and does a save/restore write test on the last
 sector of `CACHE`.
 
-## M2 write test (next hardware run)
+## M2 write test (passed, Run 5)
 
 `j3boot` now implements CMD24 single-block writes and performs a
 non-destructive test on `CACHE`'s last sector: read original → write
 pattern `J3BOOT-WR-TEST!!` → read back compare → write original back →
-read back compare. Expected screen lines:
+read back compare. Screen lines:
 
 ```
 CACHE wr=1 rd=1 PASS lba=671743

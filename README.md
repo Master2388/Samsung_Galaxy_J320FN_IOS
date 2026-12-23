@@ -1,12 +1,12 @@
 # iOS 9 on Samsung Galaxy J3 (2016) SM-J320FN
 
-A clean-room, iteratively validated bring-up of 32-bit XNU / iOS 9.3.5 on
-the **SM-J320FN only** (Spreadtrum SC9830 / `sp8835eb`, 4× Cortex-A7,
+A step-by-step port of 32-bit XNU / iOS 9.3.5 to the
+**SM-J320FN only** (Spreadtrum SC9830 / `sp8835eb`, 4× Cortex-A7,
 Mali-400 MP2, 720×1280 Super AMOLED, 1.5 GiB RAM, 8 GB eMMC).
 
-Layout and methodology follow the proven non-Apple ports (m0xnu's iOS
-9.3.5 on Exynos 4412, ios-xnu-combo's iOS 12 on OnePlus 2, xnu-hd2, and
-hakios/OneiOS tooling), adapted to Spreadtrum's SBOOT/boot.img platform.
+It builds on earlier ports to non-Apple phones, above all m0xnu's iOS
+9.3.5 on Exynos 4412, and adapts some of its code. Others are
+ios-xnu-combo's iOS 12 on OnePlus 2, xnu-hd2 and the hakios/OneiOS tooling.
 See [`docs/HARDWARE.md`](docs/HARDWARE.md) for the full sourced hardware
 analysis and differences from those Qualcomm/Exynos ports.
 
@@ -21,7 +21,7 @@ analysis and differences from those Qualcomm/Exynos ports.
 | Milestone | State |
 |---|---|
 | M0 hardware analysis, boot-image/ODIN tooling, cross-build | done |
-| **M1 on-panel diagnostic payload (`j3boot m1-diag`)** | **validated on SM-J320FN** (Run 2): MMU/caches, GICv2 timer IRQ at 100 Hz, GPTIMER timebase (20 ms → 20019 µs), watchdogs fed >55 s, DISPC takeover and moving heartbeat; colour-order fix built for Run 3 (see `docs/BRINGUP-LOG.md`) |
+| **M1 on-panel diagnostic payload (`j3boot m1-diag`)** | **validated on SM-J320FN** (Run 2): MMU/caches, GICv2 timer IRQ at 100 Hz, GPTIMER timebase (20 ms → 20019 µs), watchdogs fed >55 s, DISPC takeover and moving heartbeat (see `docs/BRINGUP-LOG.md`) |
 | M1b cold DSI panel init (if bootloader hand-off is not enough) | not needed so far: the bootloader hand-off works |
 | M2 SPRD sdhost eMMC driver, partition/rootfs layout | **validated on SM-J320FN** (Runs 3–5): CID/CSD/EXT_CSD, 7456 MB eMMC, full 27-partition GPT map, 24 MHz SDR12, CMD18 multi-block reads, KERNEL header + ext4 SYSTEM superblock verified, CMD24 write + non-destructive CACHE save/restore PASS |
 | M3 patched iOS 9.3.5 iPhone4,1 kernelcache + SC9830 shim boots | **done (Run 149)**. **M3a done** (`docs/M3A-FIRMWARE.md`); **M3b done (Run 24)**: XNU boots with console, timers/FIQ, IOKit kexts (corecrypto POST, AppleKeyStore, AIC, AppleS5L8940XIO, AppleFSCompression) and waits for HFS root media (`docs/M3B-XNU-SHIM.md`, `docs/BRINGUP-LOG.md`); **M3c done (Run 26)**: eMMC md0 rootfs + md1 /private/var mounted, launchd runs; **M3d done (Run 149)**: iOS starts through to the Home Screen, 1 to 2 minutes after a reboot. Setup and activation are skipped (`docs/BRINGUP-LOG.md`) |
@@ -42,7 +42,51 @@ Odin/Heimdall), and the iOS rootfs/var work targets internal eMMC
 No Apple, Samsung or Spreadtrum proprietary binaries are stored here. You
 supply your own legal iOS 9.3.5 IPSW and stock firmware/backups.
 
-## What M1 actually does
+## What works and what does not
+
+| Works | Not yet |
+|---|---|
+| Lock Screen, Home Screen, app switcher, search, keyboard | Graphics chip for iOS itself: everything is still drawn by the CPU, so swiping is slow |
+| Settings, Calculator, Clock, Calendar, Health | Notes stays black, Camera does not start |
+| Touch, Home and volume buttons | Power button, sleep and wake, automatic lock |
+| Two CPU cores, 491 MiB of RAM for iOS | Cores 3 and 4 |
+| eMMC storage | Wi-Fi, Bluetooth, mobile network, sound, sensors |
+| Battery level and charging symbol | Charging control, and the date (stuck in 2016) |
+
+## Build and install iOS
+
+The kernel image needs the decrypted iOS 9.3.5 files for `iPhone4,1` in `fw/`
+([`docs/M3A-FIRMWARE.md`](docs/M3A-FIRMWARE.md)), a Mac, and the Arm toolchain
+(see below). The build that was last tested on the phone:
+
+```bash
+bash tools/iosbin/build.sh          # HorizonSetup and library stubs
+bash tools/iosbin/build_probe.sh    # fixes and diagnostics loaded into SpringBoard
+bash tools/iosbin/build_touchd.sh   # touch and button helper
+J3_GL=1 J3_GPU_TEST=1 J3_BATTERY=1 J3_CPUS=2 J3_MEM=big make xnu CROSS=/path/to/arm-none-eabi-
+```
+
+This writes `out/xnu-boot.img` for the `KERNEL` partition. The system image has
+to be prepared by hand from your own iOS root file system: there is no script
+for it, and the steps are spread over `docs/M3D-USERSPACE.md`,
+`docs/M3D-MINIMAL-LAUNCHD.md` and the bring-up log. The code hash of every
+changed program must be listed in `tools/iosbin/*-trust-cache.txt` before the
+kernel is built.
+
+| Build option | Effect |
+|---|---|
+| `J3_CPUS=2` | second CPU core |
+| `J3_MEM=big` | 491 MiB for iOS instead of 418 MiB |
+| `J3_BATTERY=1` | battery gauge and charger, reading only |
+| `J3_GPU_TEST=1..3` | switch the graphics chip on; 2 adds a colour fill, 3 a triangle |
+| `J3_GL=1` | offer the graphics chip to a test program (needs `J3_GPU_TEST`) |
+
+The OpenGL ES library is built separately: `gpu/ios-gl/build_mesa.sh`, then
+`gpu/ios-gl/build.sh`.
+
+In iOS, holding volume up and Home for about 10 seconds restarts into TWRP.
+
+## The diagnostic payload (M1)
 
 `src/` builds a freestanding ARMv7 bare-metal payload (`out/j3boot.bin`,
 ~16 KiB) linked at `0x80008000` and packaged into a stock-format J320FN
@@ -72,13 +116,13 @@ supply your own legal iOS 9.3.5 IPSW and stock firmware/backups.
 * `log.c`: dual output to fbcon and a 256 KiB persistent ring buffer at
   `0x9ff00000`, decoded by `tools/j3log.py`.
 
-Explicit non-features for M1: no cold panel power-up/DSI PHY init, no
-eMMC driver, no XNU/iOS userland yet — those are M1b–M5 in
-[`docs/MILESTONES.md`](docs/MILESTONES.md). Nothing is stubbed; the
+The payload was the first step and is still useful for testing hardware
+without iOS. It later gained an eMMC driver (M2). It has no cold panel
+power-up/DSI PHY init (M1b in [`docs/MILESTONES.md`](docs/MILESTONES.md)); the
 display hand-off dependency is the same `panel_ready` path the stock
 Linux driver uses.
 
-## Build
+## Build the diagnostic payload
 
 Requires Python 3 and the Arm GNU `arm-none-eabi` toolchain (tested with
 13.2.rel1). Download helper:
@@ -107,7 +151,7 @@ Outputs in `out/`:
 to require a device-tree blob; by default none is included (the payload
 does not parse one).
 
-## Test on the phone (first hardware run)
+## Test the diagnostic payload on the phone
 
 Read [`docs/DEBUG-WITHOUT-UART.md`](docs/DEBUG-WITHOUT-UART.md) first.
 Short version:
@@ -135,10 +179,20 @@ Short version:
 docs/HARDWARE.md           SC9830/SM-J320FN analysis + reference-port diff
 docs/MILESTONES.md         M0..M5 roadmap and validation criteria
 docs/DEBUG-WITHOUT-UART.md panel console, crash screen, RAM log, flashing
+docs/BRINGUP-LOG.md        every run: what changed, what happened, what is proven
+docs/M3*.md                notes from the kernel and launchd stages
 src/                       bare-metal payload (Makefile, linker script, C/asm)
+  xnu_loader/              unpacks and starts the iOS kernel
   drivers/                 gic, timer, watchdog, clocks, dispc
   console/                 fbcon + 8x8 font
   lib/                     string, printf
+tools/mkxnu_j3.py          patches the iOS kernel and adds our drivers
+tools/xnushim_j3/          the drivers: display, eMMC, touch, buttons, battery,
+                           second core, graphics
+tools/iosbin/              helper programs for iOS, trust cache lists
+gpu/ios-gl/                OpenGL ES driver bundle (Mesa) and its test program
+tools/ios_fw.py, ios_dmg.py  decrypt your own IPSW locally
+tools/j3flash_diff.py      writes only the changed blocks
 tools/mkbootimg.py         J320FN boot.img + Odin tar builder
 tools/check_image.py       ELF/boot.img sanity checker
 tools/j3log.py             RAM-log decoder
@@ -147,7 +201,7 @@ tools/j3flash.py           USB streaming partition flasher (protected partitions
 tools/setup_toolchain.sh   Arm GNU toolchain downloader
 docs/ROOTFS-LAYOUT.md      SYSTEM/userdata rootfs + /private/var layout (no microSD)
 docs/XNU-PORTING-PLAN.md   M3 XNU 9.3.5 kernelcache/shim plan for SC9830
-tests/test_tools.py        host unit tests
+tests/                     host tests (Python and C)
 ```
 
 ## References and attribution

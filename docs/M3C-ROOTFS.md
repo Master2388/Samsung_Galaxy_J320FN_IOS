@@ -1,5 +1,7 @@
 # M3c — eMMC-backed rootfs (`md0`) and `/private/var` (`md1`)
 
+> **Historical:** notes from Runs 25 and 26. Current state: [`MILESTONES.md`](MILESTONES.md) and [`BRINGUP-LOG.md`](BRINGUP-LOG.md).
+
 M3b ended with XNU alive in IOKit waiting for an `IOMedia` with
 `Content=Apple_HFS`.  M3c adds the SC9830 internal-eMMC block backend so
 root filesystem mounted from GPT `SYSTEM` and `/private/var` from GPT

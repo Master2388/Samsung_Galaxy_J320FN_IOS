@@ -1,5 +1,7 @@
 # M3d — minimal LaunchDaemons whitelist + sandbox/IOKit bring-up plan
 
+> **Historical:** the plan and list from Runs 70 to 127. Services enabled later, and the need to allow added services with `tools/iosbin/allow_daemon.py`, are in the log. Current state: [`MILESTONES.md`](MILESTONES.md) and [`BRINGUP-LOG.md`](BRINGUP-LOG.md).
+
 Goal: reach a visible Lock Screen (or at least backboardd owning the display)
 on SM-J320FN / iOS 9.3.5 with the fewest moving parts.  Batch-disable
 non-essential LaunchDaemons instead of debugging them one by one; add

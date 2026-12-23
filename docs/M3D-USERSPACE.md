@@ -1,5 +1,7 @@
 # M3d — iOS userspace bring-up (launchd → SpringBoard)
 
+> **Historical:** notes from Runs 26 to 33. Current state: [`MILESTONES.md`](MILESTONES.md) and [`BRINGUP-LOG.md`](BRINGUP-LOG.md).
+
 ## Run 26 result: launchd reached
 
 Run 26 booted all the way through XNU init and rootfs mount:

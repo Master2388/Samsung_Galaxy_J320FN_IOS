@@ -36,13 +36,13 @@ or dumped RAM log), not "compiled".
 2. `timer: 20ms wait -> 20019 us` — PASS.
 3. `irq=` grew to 5495 by t=55 s (~100 Hz), heartbeat bar moved — PASS.
 4. Colour strip initially had R/B exchanged (OSD bit 15); fixed to
-   `OSD_CTRL=0x35`, to be confirmed in Run 3.
+   `OSD_CTRL=0x35`.
 5. `post osd=00008035 base=9eb74000` appeared and screen survived the
    takeover — PASS.
 
 See `docs/BRINGUP-LOG.md` for the full Run 1/Run 2 logs.
 
-Known dependencies/open risks to resolve during first hardware run:
+Open risks listed before the first hardware run (all settled since):
 bootloader kernel load address (stock offset vs 0x80008000 packaging),
 panel left enabled at hand-off, DISPC OSD format/clock mux writes, GIC
 group/security state, ADI chip-watchdog feed. See `docs/DEBUG-WITHOUT-UART.md`
@@ -59,7 +59,7 @@ suspend/resume):
 * validate DISPC DPI timing register encodings against live reads;
 * double buffering + VSYNC interrupt (GIC 78) for tearing-free updates.
 
-## M2 — Storage and filesystem bring-up (**read path validated, Run 3**)
+## M2 — Storage and filesystem bring-up (**done: reads Run 3, writes Run 5**)
 
 Done on device: SPRD `sdhost-3.0` host init (clk_emmc/AHB gate, reset,
 delays, 400 kHz ID clock → 24 MHz SDR12), CMD0/1/2/3/9/7/16/8(EXT_CSD)/13,
@@ -76,10 +76,8 @@ read back correctly at 24 MHz.
   (USB streaming with protected-partition refusal and readback verify),
   `docs/ROOTFS-LAYOUT.md`, `docs/XNU-PORTING-PLAN.md`.
 
-Next in M2 / M3:
-* CMD25 multi-block write and 4/8-bit bus if throughput is needed.
-* M3 XNU bring-up per `docs/XNU-PORTING-PLAN.md` once the user supplies
-  their legal iPhone 4S iOS 9.3.5 (13G36) kernelcache/DeviceTree/rootfs.
+Later:
+* 8-line bus since Run 146.
 * Rootfs storage layout (internal eMMC only, no microSD): HFS+ rootfs in
   `SYSTEM` (2 GiB, LBA 671744, 4,194,304 sectors) and `/private/var` in
   `userdata` (~4.91 GiB, LBA 4947968), with `CACHE` (200 MiB) as scratch and
@@ -105,8 +103,8 @@ Next in M2 / M3:
 * **M3c done (Run 26)**: SPRD eMMC md0 rootfs (SYSTEM HFSX) + md1
   /private/var (userdata) mounted; XNU reaches launchd (~2 min of logs).
 * **M3d done (Run 149)**, started in Run 27: HorizonSetup helper + AMFI trust cache +
-  rootfs fstab `/dev/md0`/`/dev/md1`; next AKS/keybagd patches and
-  display/touch helpers toward SpringBoard (`docs/M3D-USERSPACE.md`).
+  rootfs fstab `/dev/md0`/`/dev/md1`, then keybag, display and launchd work
+  (`docs/M3D-USERSPACE.md`, `docs/BRINGUP-LOG.md`).
 
 ## M4 — Platform drivers and userspace hand-off (**done, Run 154**)
 
@@ -127,8 +125,9 @@ Working: Home Screen and several apps, starting from eMMC without a host, two CP
 only), and a first GPU triangle (Run 156). iOS does not use the GPU yet.
 
 * Mali-400 MP2 GPU driver + Mesa Lima GLES bundle (adapt m0xnu's Mali-400
-  MP4 work: PP count 2 vs 4, same job/MMU architecture).
-* Wi-Fi (SDIO Marlin), audio (SPRD codec/ADI), battery/charger (SM5701),
+  MP4 work: PP count 2 vs 4, same job/MMU architecture). Kernel service and library built (Run 157); not yet
+  shown to draw through OpenGL.
+* Wi-Fi (SDIO Marlin), audio (SPRD codec/ADI), charging control (SM5701),
   RTC, sensors.
 * Done: Home Screen, apps, stable boot from eMMC without a host.
 
