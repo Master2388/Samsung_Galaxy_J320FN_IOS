@@ -4412,9 +4412,9 @@ Why: in Run 183 the cube needed about 58 ms per picture for drawing and copying.
 - **Still a guess:** the cause of the stripes. The user believes that they were as wide as the screen, but is not sure. Nothing in the logs marks the moment.
 - **Wi-Fi, from TWRP on 24 December:** the chip's main firmware starts and signals "ready" (`docs/WIFI.md`).
 
-## Run 185 (flashed 24 Dec, started 00:07:13, result pending): no drawing into a picture that was handed over, copies wait for the chip
+## Run 185 (booted 24 Dec 00:07:13): stripes gone; no drawing into a picture that was handed over, copies wait for the chip
 
-**Untested until it has booted.** For the stripes when the cube is closed, and for the bug in Maps' log. Only the graphics library changed.
+For the stripes when the cube is closed, and for the bug in Maps' log. Only the graphics library changed.
 
 - **A clue in Run 184's log:** in one stretch of about 5 s backboardd copied about 90 pictures with the CPU, in all 2 s, instead of letting the chip read
   them in place. The app hands its picture over while the chip may still draw it, and such a copy did not wait. That this is the stripes is a guess.
@@ -4425,3 +4425,14 @@ Why: in Run 183 the cube needed about 58 ms per picture for drawing and copying.
 - **New in the logs:** `[GL] big copy#N` with the reason and the waiting time (first 60), and `kept back N` in the app's line.
 - **To watch for:** the cube's stripes and speed; Maps; the app switcher.
 - boot.img sha256 `ffae41e81a62d81118fdca208af3913b643172f501d42e11c0826b41bb42c02e`, library hash `5b1ce40d23bde82cc3809a8093d43b338cf084f9`. All host tests pass.
+
+**Result: no stripes when the cube is swiped away, the cube still shows 56, the app switcher is right. Maps now shows its compass. New fault: thick
+black blocks flicker at the very bottom of Maps, only while the map moves; not noticed in earlier runs.**
+
+- **Proven (logs):** 0 of 36,459 jobs failed. In the whole run backboardd copied only 20 large pictures with the CPU, and all full-screen ones among them were
+  pictures that it draws into itself. Surface numbers do come back at new addresses, and addresses for new surfaces.
+- **Very likely, not proven:** the stripes came from app pictures that were taken for such targets and copied while the chip was still drawing.
+- **Maps:** each of its pictures is flushed once before it is presented (`kept back 60` of 60), so the bug from Run 184's log affected every picture.
+  17 to 30 pictures a second now.
+- **Black blocks, ruled out:** the chip running out of working memory (the kernel counts that as a failed job; there were none).
+- **Black blocks, still open:** whether they are in Maps' own picture or in the translucent bar that backboardd draws over it. A video should show it.
