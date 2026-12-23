@@ -4293,9 +4293,9 @@ Result (user report and var181). Storage healthy, no failed drawing jobs, everyt
 - **Not shown yet:** steady drawing in an app (two pictures only), its speed, and what happens when an app's job fails.
 - Maps takes about 1.3 s to open (2.2 s the first time).
 
-## Run 179 (flashed 23 Dec, result pending): the graphics chip for all apps, and a cube to test it
+## Run 179 (booted 23 Dec 22:49): all apps may use the graphics chip, the cube stays black
 
-Flashed to KERNEL and SYSTEM and read back correctly at 22:49. Nothing below is confirmed on the phone yet.
+Flashed to KERNEL and SYSTEM and read back correctly at 22:49. What was changed:
 
 - **Access:** every program except SpringBoard may draw with the chip, up to six at a time. Limits as in Run 178.
 - **Wipe:** when a program closes its connection, its 56 MiB are cleared (`bzero_phys`, 0x800c0f5c) before the next one gets them. The time in ms is in
@@ -4306,3 +4306,12 @@ Flashed to KERNEL and SYSTEM and read back correctly at 22:49. Nothing below is 
 - **Speed of an app:** `[APP]` lines in `j3gl.log`: time for drawing and copying, waiting for the chip and handing over, every 60 pictures.
 - **Open:** all apps share one set of page tables in the chip, and only the places a job writes to are checked, not what it reads. So a hostile app
   could still read other programs' graphics memory. Own page tables for each app are needed before foreign apps are installed.
+
+Result (user report and var182). Storage healthy, no failed drawing jobs:
+
+- **Works:** scrolling feels the same and all other apps that were tried work (user). Maps draws as in Run 178.
+- **The wipe works and is quick:** about 90 ms for 56 MiB after an app closes. The next app got the same memory part again.
+- **The cube stayed black with "Starting" (user). Cause proven, a mistake in the cube app, not in the driver:** context, 720x1280 storage and both
+  shaders were fine (GL error 0), but the timer for the pictures never fired. `CFRunLoopAddTimer` compares the mode with `kCFRunLoopCommonModes` by
+  address, and the app passed a string of its own with the same text. It now uses iOS's own constant.
+- **Still open:** steady drawing in an app and its speed.

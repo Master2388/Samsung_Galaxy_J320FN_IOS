@@ -17,6 +17,7 @@ extern long write(int, const void *, size_t);
 extern char *getenv(const char *);
 extern float sinf(float), cosf(float);
 extern double CACurrentMediaTime(void);
+extern id const kCFRunLoopCommonModes;      /* iOS compares its address, not its text: an own copy never runs */
 extern uint32_t glCreateShader(uint32_t), glCreateProgram(void), glGetError(void), glCheckFramebufferStatus(uint32_t);
 extern int glGetUniformLocation(uint32_t, const char *);
 extern void glShaderSource(uint32_t, int, const char **, const int *), glCompileShader(uint32_t), glAttachShader(uint32_t, uint32_t),
@@ -117,8 +118,10 @@ static void tick(id self, SEL s, id l)
     (void)self; (void)s; (void)l;
     if (!ready)
         return;
-    if (!t0)
+    if (!t0) {
         t0 = t1 = t;
+        SAY("first tick\n");
+    }
     a = (float)(t - t0) * 1.1f;
     b = (float)(t - t0) * .7f;
     ca = cosf(a); sa = sinf(a); cb = cosf(b); sb = sinf(b);
@@ -133,7 +136,8 @@ static void tick(id self, SEL s, id l)
     glUniformMatrix4fv(um, 1, 0, m);
     glDrawArrays(4, 0, 36);
     M(signed char, uint32_t)(ctx, S("presentRenderbuffer:"), RB);
-    n++;
+    if (!n++ && !sec)
+        SAY("first picture done, GL error %x\n", glGetError());
     if (t - t1 >= 1.) {
         char b_[64];
         uint32_t r = (uint32_t)((double)n * 10. / (t - t1) + .5);
@@ -183,7 +187,7 @@ static signed char launched(id self, SEL s, id app, id opt)
     if (!ready)
         M(void, id)(label, S("setText:"), str("No graphics chip"));
     dlink = M(id, id, SEL)(objc_getClass("CADisplayLink"), S("displayLinkWithTarget:selector:"), self, S("tick:"));
-    M(void, id, id)(dlink, S("addToRunLoop:forMode:"), M(id)(objc_getClass("NSRunLoop"), S("mainRunLoop")), str("kCFRunLoopCommonModes"));
+    M(void, id, id)(dlink, S("addToRunLoop:forMode:"), M(id)(objc_getClass("NSRunLoop"), S("mainRunLoop")), kCFRunLoopCommonModes);
     return 1;
 }
 
