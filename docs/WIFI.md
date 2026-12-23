@@ -95,7 +95,7 @@ half has to be written new after Samsung's GPL driver (`drivers/net/wireless/sc2
    - 4a. **Done (Run 187):** power, first program over the serial line.
    - 4b. **Done (Run 188):** our own SDIO driver, chip number `0x233102`.
    - 4c. **Done (Run 189):** main firmware and radio settings from a file on SYSTEM.
-   - 4d. **Partly done:** scan; Run 191 heard 7 networks but did not finish, Run 192 (built, not tested) wakes the chip as Samsung does; the log gets only the number of networks, channels and signal strength.
+   - 4d. **Partly done:** scan; Runs 191 and 192 heard 7 networks, but no message that the scan is done; Run 193 (built, not tested) reads the data line; the log gets only the number of networks, channels and signal strength.
 5. `en0`, connect to a WPA2 network, Settings and Safari.
 
 ## Sources

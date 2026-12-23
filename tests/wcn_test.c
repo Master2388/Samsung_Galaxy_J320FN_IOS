@@ -88,7 +88,11 @@ int main(void)
         memset(&s, 0, sizeof(s));
         wcn_take(&s, rx, n);
         assert(s.messages == 5 && s.frames == 3 && s.nets == 2 && s.best == -68 && s.channels == (1u << 6 | 1u << 11));
-        assert(s.open_ok == 0x100 && !s.scan_ok && s.done == 1);
+        assert(s.open_ok == 0x100 && !s.scan_ok && s.done == 1 && !s.other_first);
+        b[9] = 144; b[8] = 0;                                   /* an event that is not known here */
+        memset(&s, 0, sizeof(s));
+        wcn_take(&s, rx, n);
+        assert(s.other_first == 0x190 && s.other_last == 0x190 && !s.open_ok && s.done == 1);
         for (cut = 0; cut < n; cut++) {                         /* cut off anywhere: never reads past the end */
             uint32_t *c = malloc((cut + 3) & ~3u);
             memcpy(c, rx, cut);

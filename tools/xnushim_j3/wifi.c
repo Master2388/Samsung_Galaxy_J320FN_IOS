@@ -67,10 +67,10 @@ static uint32_t ticks(void) { return ~rd(gpt0 + 0x30u); }
 
 /* For j3probe, commpage + 0xce0, eight words: magic, step | error << 8 | answers << 16; then until step 17: chip number, ms until
  * the ready signal << 16 | how it was seen << 8 (1 line, 2 latch) | fast, card address, controller error, 0, serial bytes << 16.
- * From step 18: networks << 24 | their frames << 16 | strongest signal, ms from the first scan to the first fault << 16 |
- * faults << 8 | times woken, supply switches after << 16 | scans done << 8 | chip's codes, last error status of the controller,
- * Wi-Fi channels heard << 16 | other data channels << 8 | flags (1 awake, 2 open answered, 4 scan answered, 8 scan done,
- * 16 data came without the data line), messages << 16.  Last word 15:0: time in ms.  No names or addresses of networks. */
+ * From step 18: networks << 24 | their frames << 16 | strongest signal, ms from the first scan to the first fault, or to the
+ * last data << 16 | faults << 8 | times woken, supply switches after << 16 | scans done << 8 | first unknown message, last error
+ * status of the controller, Wi-Fi channels heard << 16 | other data channels << 8 | flags (1 awake, 2 open answered, 4 scan
+ * answered, 8 scan done, 16 data came without the data line, 32 with it, 64 a code was not 0), messages << 24 | last unknown one << 16.  Last word 15:0: time in ms.  No names or addresses of networks. */
 #define WIFI_SHARE_OFF 0xce0u
 static uint32_t w[8];
 static void publish(void)
@@ -483,15 +483,15 @@ static void ready_done(void)
 static struct wcn_seen seen;
 static uint32_t sent;
 
-static uint32_t scans, faults, wakes, unasked, first_fault, scan_t0;
+static uint32_t scans, faults, wakes, unasked, asked, when, scan_t0;
 static void show_seen(void)
 {
     w[2] = (seen.nets & 0xffu) << 24 | (seen.frames > 255u ? 255u : seen.frames) << 16 | ((uint32_t)seen.best & 0xffffu);
-    w[3] = (first_fault & 0xffffu) << 16 | (faults & 0xffu) << 8 | (wakes & 0xffu);
-    w[4] = scans << 8 | ((seen.open_ok | seen.scan_ok) & 0xffu);
+    w[3] = (when & 0xffffu) << 16 | (faults & 0xffu) << 8 | (wakes & 0xffu);
+    w[4] = scans << 8 | (seen.other_first & 0xffu);
     w[6] = (w[6] & 0xff01u) | (seen.channels & 0xffffu) << 16 | (seen.open_ok ? 2u : 0) | (seen.scan_ok ? 4u : 0) | (seen.done ? 8u : 0) |
-           (unasked ? 0x10u : 0);
-    w[7] = (w[7] & 0xffffu) | (seen.messages & 0xffffu) << 16;
+           (unasked ? 0x10u : 0) | (asked ? 0x20u : 0) | ((seen.open_ok | seen.scan_ok) & 0xffu ? 0x40u : 0);
+    w[7] = (w[7] & 0xffffu) | (seen.messages > 255u ? 255u : seen.messages) << 24 | (seen.other_last & 0xffu) << 16;
     publish();
 }
 
@@ -526,8 +526,8 @@ static uint32_t wake(int now)
 /* one failed transfer: wake the chip and go on, at most 20 times; 0 = go on */
 static int fault(void)
 {
-    if (!faults)
-        first_fault = scan_t0 ? (ticks() - scan_t0) / 33u : 0;
+    if (!faults && scan_t0)
+        when = (ticks() - scan_t0) / 33u;
     faults++;
     show_seen();
     iosleep(20);
@@ -567,10 +567,10 @@ static uint32_t listen(const uint32_t *what, uint32_t ms)
     while (!*what && ticks() - t0 < ms * 33u) {
         if (rd(gpio + RST_BANK) & DATA_BIT)
             quiet = ticks();
-        else if (ticks() - quiet < 1000u * 33u) {
+        else if (ticks() - quiet < 100u * 33u) {
             iosleep(3);
             continue;
-        }                               /* silent for a second: look without being asked, in case the line does not work */
+        }                               /* silent for 0.1 s: look without being asked, in case the line does not work */
         (void)wake(0);
         v = reg(0, 0, 0x841u, 0);
         if (v < 0 || v == 0xff) {
@@ -586,6 +586,8 @@ static uint32_t listen(const uint32_t *what, uint32_t ms)
         }
         if (!(rd(gpio + RST_BANK) & DATA_BIT))
             unasked++;
+        else
+            asked++;
         for (c = 0; !(v >> c & 1); c++)
             ;
         len = chan_len(8u + c);
@@ -609,6 +611,8 @@ static uint32_t listen(const uint32_t *what, uint32_t ms)
             wcn_take(&seen, (const volatile uint32_t *)DMA_PA, (uint32_t)len);
         else
             w[6] |= 0x100u << c;        /* the firmware's own log and the like: not looked at */
+        if (!faults && scan_t0)
+            when = (ticks() - scan_t0) / 33u;
         show_seen();
     }
     return *what ? 0 : 95u;
@@ -620,8 +624,11 @@ static uint32_t scan(void)
     static const uint8_t open[8] = { 1, 0, 0x02, 0x4a, 0x33, 0, 0, 1 };
     static const uint8_t chans[18] = { 13, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 0, 0, 0, 0 };     /* no name asked for */
     static const uint8_t sta = 1;
-    uint32_t e;
+    uint32_t e, i;
     w[6] = 0;
+    wr(gpio + RST_BANK + 4u, rd(gpio + RST_BANK + 4u) | DATA_BIT);      /* readable (Run 192 forgot this) */
+    wr(gpio + RST_BANK + 8u, rd(gpio + RST_BANK + 8u) & ~DATA_BIT);     /* input */
+    wr(gpio + RST_BANK + 0x28u, rd(gpio + RST_BANK + 0x28u) | DATA_BIT);
     w[6] = wake(1) ? 1u : 0;            /* go on without it: the chip has only just started */
     step(18);
     if ((e = send_msg(MSG_OPEN, open, sizeof(open))))
@@ -630,22 +637,24 @@ static uint32_t scan(void)
         return e == 95u ? 96u : e;
     step(19);
     scan_t0 = ticks();
-    while (scans < 3u) {                /* three times, 3 s apart: does the connection last? */
+    for (i = 0; i < 3u; i++) {          /* three times, 3 s apart: does the connection last? */
         seen.done = seen.scan_ok = 0;
         if ((e = send_msg(MSG_SCAN, chans, sizeof(chans))))
             return e;
         step(20);
-        if ((e = listen(&seen.done, 10000u)))
-            return e == 95u ? 97u : e;
-        scans++;
+        e = listen(&seen.done, 8000u);
+        if (e && e != 95u)
+            return e;
+        if (!e)
+            scans++;
         show_seen();
-        if (scans < 3u)
+        if (i < 2u)
             iosleep(3000);
     }
     step(21);
     (void)send_msg(MSG_CLOSE, &sta, 1);
     iosleep(100);
-    return seen.nets ? 0 : 98u;
+    return !seen.nets ? 98u : scans < 3u ? 97u : 0;
 }
 
 static uint32_t firmware(void)

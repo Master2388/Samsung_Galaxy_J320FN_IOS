@@ -38,6 +38,7 @@ struct wcn_seen {
     uint32_t messages, frames, nets, channels;  /* channels: bit n = something heard on channel n */
     int32_t best;                               /* strongest signal as the chip gives it */
     uint32_t open_ok, scan_ok, done;            /* 0x100 | low byte of the chip's code */
+    uint32_t other_first, other_last;           /* 0x100 | number of a message that is not known here */
     uint32_t net[32][2];                        /* to count each network once */
 };
 
@@ -96,6 +97,11 @@ static void wcn_take(struct wcn_seen *s, const volatile uint32_t *p, uint32_t n)
             wcn_scan_frame(s, p, o + 4u, len);
         else if (type > 2u)
             return;
+        else {
+            s->other_last = 0x100u | sub;
+            if (!s->other_first)
+                s->other_first = s->other_last;
+        }
         o += 4u + ((len + 3u) & ~3u);
     }
 }

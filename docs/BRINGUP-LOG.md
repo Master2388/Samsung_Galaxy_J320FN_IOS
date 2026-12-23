@@ -4580,9 +4580,7 @@ As Run 190, with two changes in `wifi.c` and `wcn_msg.h`:
 - **Guess:** the chip slept. Samsung's driver reads only while GPIO 132 (data ready) is high and wakes the chip again and again; ours did neither.
 - The signal word was cut to 8 bits, so the strength is not known for sure. 0 of 104,180 drawing jobs failed; storage healthy.
 
-## Run 192 (flashed 24 Dec, KERNEL only, started 01:49:19, result pending): three scans, with waking and the data line as in Samsung's driver
-
-**Untested until it has booted.**
+## Run 192 (booted 24 Dec 01:49:19, KERNEL only): no more faults, but no message that the scan is done
 
 - Reads only while GPIO 132 is high; after a second of silence it looks once anyway, in case the line does not work (the log says so).
 - Wake line high until the chip answers, then low; again when more than 350 ms have passed.
@@ -4591,3 +4589,23 @@ As Run 190, with two changes in `wifi.c` and `wcn_msg.h`:
 - **`[J3W]` from step 18 on:** networks, frames, signal (16 bits); ms to the first fault, faults, times woken; supplies, scans done, codes; controller error;
   channels, flags; messages and time. Expected: step `16`, error `00`, scans `03`.
 - **Only KERNEL changes.** boot.img sha256 `fbec94d641a67d5ad5fbb219a87ad51c813a7637d39daeaa8df6fe3d138e5a24`. All host tests pass.
+
+**Result: `[J3W] 00176114 0710ffd9 00000004 ecf70000 00000000 09420017 001434bd`: error `61`, the first scan did not report its end within 10 s.**
+
+- **Proven:** no fault on SDIO in 10 s of listening; the chip answered all 4 wake-ups. 7 networks again, 16 frames, channels 1, 6, 8 and 11; strongest
+  signal -39 (dBm, going by its size).
+- **My mistake:** the driver never made GPIO 132 (data ready) readable. Every block was read with that line looking low (flag 16), so the driver looked
+  only once a second while it seemed silent.
+- **Guess:** the chip had to throw messages away meanwhile, the one about the end of the scan among them. Two of the 20 messages are of a kind that the
+  driver does not know; Run 191 had two as well.
+- 0 of 188,223 drawing jobs failed; storage healthy.
+
+## Run 193: the data line can be read (built, not flashed yet)
+
+**Untested until it has booted.**
+
+- GPIO 132 is made readable and an input; with a silent line the driver looks every 0.1 s instead of every second.
+- A scan without an end no longer stops the test: always three scans, 8 s each at most.
+- The log gets the numbers of the first and the last unknown message, the time of the last data, and whether the data line works.
+- **Expected:** step `16`, error `00`, scans `03`, flag 32 set.
+- **Only KERNEL changes.** boot.img sha256 `e375147c60f4d624e5b310f7c72a023e9a4f82a26a60ea6faaf46530b9ff44c0`. All host tests pass.
