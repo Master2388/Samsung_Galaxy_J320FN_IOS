@@ -3607,7 +3607,7 @@ interrupt controller, which reports two. So iOS programs should not pick their o
   UI took over the screen, which is where the run froze. Run 145 did not have it and froze earlier.
 - All of this fits a timer that is dead or loses loads. None of it proves it.
 
-## Run 152 (built, UNTESTED): core 1's timer clock
+## Run 152: two cores reach the home screen
 
 - KERNEL only, `J3_CPUS=2 J3_MEM=big`, rootfs unchanged from Run 150. boot.img sha256 `00adb6a5...5e44`. All 17
   hashes once.
@@ -3618,6 +3618,23 @@ interrupt controller, which reports two. So iOS programs should not pick their o
 - `[J3C]` with this kernel: `rst` = core 1 timer interrupts, `pd` = 32 kHz clock gates before our change
   (bit 5 clear = the timer had no clock).
 - The debug sampler's 1 ms window at 108-125 s is off with two cores.
+- **Result: iOS runs on both cores.** About ten minutes of use, including opening and closing apps quickly,
+  without a freeze. Settings, Calculator, Clock, Calendar, Reminders, Stocks, Health and Weather opened. The
+  on-screen keyboard and Spotlight search work, slowly. Notes stays black. Apps open slightly faster;
+  swiping is not smoother (tester). Calendar shows 2016, because the port starts from a fixed date.
+- **Speed (var155):** `TRANSITION_BOOT` at 60 s, against 77 s in Run 150. App launches logged 0-1 s from start
+  to launched, against 0-2 s. libdispatch uses its multi-core code. One run each, so these are rough.
+- **Core 1's timer works:** 15,282 of its own interrupts out of 17,589 FIQs at the last sample.
+- **The clock theory was wrong.** The 32 kHz gates read `0x000383ff` before our change, so bit 5 was already
+  set. What is left is the wait for the busy bit and the sample FIQ that now continues after the UI starts.
+  Which of the two stopped the freeze is not known; both stay.
+- **Home button:** iOS received the presses (`HOME down`/`HOME up`), but several got no action, for example at
+  130, 176, 181, 427 and 439 s. iOS never acted by itself; only our fallback did. The fallback finds
+  presses by polling every 50 ms, so it can miss short ones. It should use the delivered event.
+- **Notes:** starts, then uses almost no CPU time and never reports a launch, as with one core.
+- For the last seconds the tester ran the phone on USB power without a battery. It kept running, slower.
+  Cause not known. Not safe for the storage, so not to be repeated on purpose.
+- Open: no lock screen appears at startup.
 
 ## Battery gauge and charger, reading only (UNTESTED, off in all flashed builds)
 
