@@ -4349,16 +4349,31 @@ Result (user report and var184). Storage healthy, 0 of about 53,000 drawing jobs
 - **Next:** let the chip use the surfaces themselves. First only reading (backboardd, helps every app), then drawing (apps).
 - **Wi-Fi started (Mac only):** chip, power, GPIOs and start-up steps found, and a driver for the same iOS version to adapt. See `docs/WIFI.md`.
 
-## Run 182 (flashed 23 Dec, started 23:33, result pending): the chip reads app pictures where they are
+## Run 182 (booted 23 Dec 23:33): black screen, the chip was not allowed to draw
 
-**Untested until it has booted.** Why: in Run 181 backboardd spent about 45 to 50 ms of processor time on each picture of the cube, mostly copying it.
+Why: in Run 181 backboardd spent about 45 to 50 ms of processor time on each picture of the cube, mostly copying it.
 
 - **Kernel (`mali.c`):** new commands 12 and 13 for backboardd only. The chip gets read-only access to an app's picture (at least 65,536 pixels,
   at most 4 MiB, 24 at a time). The memory is held until backboardd has let go and the chip has finished every job up to then. Places not in
   use show an empty page, so a late read cannot fail a job. Before each use the CPU's caches for the picture are written to RAM.
 - **OpenGL library:** uses this for large app pictures; if the kernel refuses one, it is copied as before. The `[FPS]` lines in backboardd's log
   now show `copied=number/ms direct=number/ms refused=number`.
-- Apps still copy their finished picture out of the chip's memory; that is planned for Run 183.
+- Apps still copy their finished picture out of the chip's memory; that is planned for a later run.
 - The Wi-Fi power-on test is not in this build: it was done from TWRP, and the chip answered (`docs/WIFI.md`).
 - **To watch for:** stripes or old picture parts in apps, memory running low, failed jobs.
 - boot.img sha256 `f600a22a358a2dbd4243bd41d3bb458953cf94817bc14187fca2f808b64acd50`, library hash `2ef39a30b9224972da2d493af5d3cbb26dceb88a`. All host tests pass.
+
+**Result: Samsung logo, start-up text, then black.** iOS itself went on: SpringBoard finished starting and volume up + home still led to TWRP.
+
+- **Proven (backboardd's log):** the kernel refused the picture jobs (`PP err=0xe00002c2`, about 9,600 `pp job error` lines); none ran.
+  The first one wanted to write to `0x40000000`, the read-only window for app pictures. iOS loads the screen's own pictures the same way as app pictures and
+  only afterwards says that it will draw into them, so the new code had shared them too. The check of the write address worked.
+- Nothing is known yet about speed or about reading app pictures directly. Storage is healthy.
+
+## Run 183: the screen's own pictures are never shared (built, not flashed yet)
+
+**Untested until it has booted.** Only the OpenGL library changes, plus its hash in the kernel.
+
+- A surface that backboardd draws into is remembered and never shared. If it was shared already, its picture moves to the chip's own memory before
+  the first drawing (`own_target` in `gles_mesa.c`; the log then says `target ... was shared`).
+- boot.img sha256 `a91c4e49a33da8ac0a32cf6c2f0ab1f06e31529817ec7e2ecf6dfb8f3d7b68db`, library hash `7b03f128db4a41ab60168c9d528a109cd48fa27a`. All host tests pass.

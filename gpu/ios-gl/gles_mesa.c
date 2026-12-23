@@ -1689,9 +1689,65 @@ void wrap_FramebufferRenderbuffer(GLenum target, GLenum att, GLenum rbtarget, GL
     else _mesa_FramebufferRenderbuffer(target, att, rbtarget, rb);
 }
 
+static uint8_t surface_to_gl(void *surf, uint32_t target, uint32_t ifmt, uint32_t w, uint32_t h, uint32_t fmt,
+                             uint32_t type, uint32_t plane, uint32_t invert);
+
+/* Surfaces that backboardd has drawn into.  The chip may only read shared pictures, so these are never shared
+ * (Run 182: the screen's own pictures were, every job was refused and the screen stayed black).  Under gles_mtx. */
+#define TARGETS 64u
+static void *g_targets[TARGETS];
+static uint32_t g_target_next;
+static __thread int tls_no_share;
+
+static int is_target_locked(const void *surf)
+{
+    for (uint32_t i = 0; i < TARGETS; i++)
+        if (g_targets[i] == surf)
+            return 1;
+    return 0;
+}
+
+/* Before a texture becomes something to draw into: its picture moves to the chip's own memory. */
+static void own_target(struct mali_gles_ctx *c, GLuint tex)
+{
+    struct iosurf_binding old;
+    int shared = 0;
+    pthread_mutex_lock(&gles_mtx);
+    struct iosurf_binding *b = find_iosurf_locked(ctx_owner(c), 0, tex);
+    if (b && b->surf) {
+        if (!is_target_locked(b->surf))
+            g_targets[g_target_next++ % TARGETS] = b->surf;
+        struct lima_resource *lres = b->pt ? lima_resource(b->pt) : NULL;
+        if (lres && lres->bo && lres->bo->handle & 0x80000000u) {
+            old = *b;
+            CFRetain(old.surf);
+            shared = 1;
+        }
+    }
+    pthread_mutex_unlock(&gles_mtx);
+    if (!shared)
+        return;
+    struct gl_context *g = c->st->ctx;
+    struct gl_texture_object *cur = g->Texture.Unit[g->Texture.CurrentUnit].CurrentTex[TEXTURE_2D_INDEX];
+    GLuint prev = cur ? cur->Name : 0;
+    if (prev != tex)
+        _mesa_BindTexture(GL_TEXTURE_2D, tex);
+    tls_no_share = 1;
+    surface_to_gl(old.surf, GL_TEXTURE_2D, old.ifmt ? old.ifmt : GL_RGBA, old.w, old.h, old.fmt, old.type, old.plane, old.invert);
+    tls_no_share = 0;
+    if (prev != tex)
+        _mesa_BindTexture(GL_TEXTURE_2D, prev);
+    CFRelease(old.surf);
+    static uint32_t logged;
+    if (logged++ < 20u)
+        kperf_log("[GL] target %ux%u tex=%u was shared, now in the chip's memory\n", old.w, old.h, tex);
+}
+
 void wrap_FramebufferTexture2D(GLenum target, GLenum att, GLenum textarget, GLuint tex, GLint level)
 {
     struct mali_gles_ctx *c = fast_cur_ctx();
+    if (tex && c && c == tls_cur_ctx && c->st && c->st->ctx && is_backboardd_proc())
+        own_target(c, tex);
     if (c && att == GL_COLOR_ATTACHMENT0 && level == 0)
         set_fbo_color0(c, c->bound_fbo, 0, tex);
     if (is_backboardd_proc()) _mesa_FramebufferTexture2D_no_error(target, att, textarget, tex, level);
@@ -2461,7 +2517,11 @@ static uint8_t surface_to_gl(void *surf, uint32_t target, uint32_t ifmt, uint32_
         struct pipe_resource *tex_pt = NULL;
         if (IOSurfaceLock(surf, 1 /* kIOSurfaceLockReadOnly */, NULL) == 0) {
             int skip_unchanged = 0;
-            if (cur_seed != 0u && texObj && texObj->pt && tex_id) {
+            int no_share = tls_no_share;
+            pthread_mutex_lock(&gles_mtx);
+            no_share |= is_target_locked(surf) || (tex_id && find_fbo_for_iosurf_locked(tls_cur_ctx, 0, tex_id));
+            pthread_mutex_unlock(&gles_mtx);
+            if (cur_seed != 0u && texObj && texObj->pt && tex_id && !tls_no_share) {
                 pthread_mutex_lock(&gles_mtx);
                 struct iosurf_binding *slot = find_iosurf_locked(owner, 0, tex_id);
                 if (slot && slot->surf == surf && slot->w == w && slot->h == h &&
@@ -2491,7 +2551,7 @@ static uint8_t surface_to_gl(void *surf, uint32_t target, uint32_t ifmt, uint32_
                 int uploaded_direct = 0;
                 /* Large pictures: the chip reads them where they are (Run 182). */
                 uint32_t zc_tex_va = 0, zc_t0 = mach_ticks();
-                if (is_backboardd_proc() && texObj && tls_cur_ctx->st->pipe && !invert && nplanes == 0 && m_fmt == 0x80e1u &&
+                if (is_backboardd_proc() && !no_share && texObj && tls_cur_ctx->st->pipe && !invert && nplanes == 0 && m_fmt == 0x80e1u &&
                     m_type == GL_UNSIGNED_BYTE && (uint64_t)w * (uint64_t)h >= 65536ull &&
                     ((uintptr_t)base & 0xfffu) == 0u && (bpr & 7u) == 0u && mali_iokit_conn) {
                     size_t img_bytes = (size_t)h * bpr;
