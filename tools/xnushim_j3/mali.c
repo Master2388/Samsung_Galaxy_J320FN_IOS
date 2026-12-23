@@ -80,7 +80,7 @@ int j3_mali_job_ok(const struct pp_submit *p, uint32_t base_va, uint32_t size)
 uint32_t j3_mali_publish(void);
 #ifndef J3_GL
 uint32_t j3_mali_publish(void) { return 0; }
-volatile uint32_t j3_scan_binds, j3_mali_stat[8], j3_mali_perf[10];
+volatile uint32_t j3_scan_binds, j3_mali_stat[8], j3_mali_perf[10], j3_mali_cycles[2];
 uint32_t j3_scan_lookup(uint32_t surf) { (void)surf; return 0; }
 uint32_t j3_mali_queued(void) { return 0; }
 int j3_mali_done(uint32_t seq) { (void)seq; return 1; }
@@ -288,7 +288,7 @@ static uint32_t run_gp(const uint32_t *r)
 #define CLK_WAIT    0u
 /* for the log: [4..7] full-screen jobs, their ticks, other jobs, their ticks;
  * [8] clock register, [9] sleeps while waiting for pixels */
-volatile uint32_t j3_mali_perf[10];
+volatile uint32_t j3_mali_perf[10], j3_mali_cycles[2];
 static uintptr_t apb;
 static uint32_t clk_high, clk_t0;
 
@@ -329,6 +329,10 @@ static uint32_t run_pp(const struct pp_submit *p)
         for (j = 0; j < 36u; j++)
             wr(b + 0x100u * (1u + j / 12u) + 4u * (j % 12u), p->wb[j]);
         wr(b + PP_CLEAR, 0x1fffu);
+        if (!i) {                       /* pixel core 0 counts its working cycles and bus reads (Mali-400 sources 0, 2) */
+            wr(b + 0x1080u, 0); wr(b + 0x1084u, 0); wr(b + 0x1088u, ~0u); wr(b + 0x1080u, 1u);
+            wr(b + 0x10a0u, 0); wr(b + 0x10a4u, 2u); wr(b + 0x10a8u, ~0u); wr(b + 0x10a0u, 1u);
+        }
         wr(b + PP_CTRL, 1u << 6);
         left |= 1u << i;
     }
@@ -359,6 +363,10 @@ static uint32_t run_pp(const struct pp_submit *p)
     i = 4u + ((p->frame[10] + 1u) * (p->frame[11] + 1u) >= 720u * 1280u ? 0u : 2u);
     j3_mali_perf[i]++;
     j3_mali_perf[i + 1u] += t;
+    if (i == 4u) {                      /* full screen: thousands of cycles, thousands of bus reads */
+        j3_mali_cycles[0] += rd(gpu + M_PP(0) + 0x108cu) >> 10;
+        j3_mali_cycles[1] += rd(gpu + M_PP(0) + 0x10acu) >> 10;
+    }
     return err;
 }
 

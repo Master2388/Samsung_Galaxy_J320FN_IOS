@@ -1056,6 +1056,7 @@ static float rep_fl_level(id self, SEL cmd) { (void)self; (void)cmd; return torc
  * dlsym; nothing here allocates memory, because a suspended thread may hold the malloc lock. */
 extern void *dlsym(void *handle, const char *name);
 extern int open(const char *path, int flags, ...);
+extern int close(int fd);
 extern int dup2(int from, int to);
 extern int usleep(unsigned int us);
 extern unsigned int mach_task_self_;
@@ -1211,7 +1212,7 @@ static void log_perf(void)
     const volatile unsigned *t = (const volatile unsigned *)0xffff4d80u;
     unsigned i;
     if (t[0] != 0x4a335046u) return;
-    wstr("[J3F] lost0,lost1,late0,late1 | flips,slow,unlatched,copies | binds,swaps | jobs,failed,err,raw,gp,pp,fault,init | pace: pictures,draw,show,ios | full,ticks,other,ticks | clk,sleeps | ram clk,pll");
+    wstr("[J3F] lost0,lost1,late0,late1 | flips,slow,unlatched,copies | binds,swaps | jobs,failed,err,raw,gp,pp,fault,init | pace: pictures,draw,show,ios | full,ticks,other,ticks | clk,sleeps | full: 1024 cycles,1024 reads");
     for (i = 1; i < 31; i++) { wstr(" "); whex(t[i]); }
     wraw("\n", 1);
 }
@@ -1248,6 +1249,7 @@ static void log_io(void)
     }
 }
 
+__attribute__((unused)) /* Run 164: 1.2 to 1.9 GB/s */
 /* How fast is the RAM?  Once: write and copy 8 MiB, much more than the caches hold. */
 static void log_ram(void)
 {
@@ -1301,6 +1303,19 @@ static void *swipe_sampler(void *arg)
     return 0;
 }
 
+/* iOS darkens a bright wallpaper under the clock and labels by drawing views into a picture; here the result is black
+ * (Run 165: the stored picture and its small sample are right, the treated one is all 0xff000000).  Ask for the
+ * untreated picture, which is a path of the same method. */
+typedef void (*wp_setup_t)(id self, SEL cmd, id img, BOOL treated, BOOL plain);
+static wp_setup_t orig_wp_setup;
+static void rep_wp_setup(id self, SEL cmd, id img, BOOL treated, BOOL plain)
+{
+    wkv("WALLPAPER", "image", img ? 1UL : 0UL);
+    wkv("WALLPAPER", "treated", (unsigned long)(unsigned char)treated);
+    wkv("WALLPAPER", "plain", (unsigned long)(unsigned char)plain);
+    orig_wp_setup(self, cmd, img, 0, 1);
+}
+
 static void *sampler_main(void *arg)
 {
     unsigned self = p_thread_self(), ticks = 0;
@@ -1321,7 +1336,6 @@ static void *sampler_main(void *arg)
             p_port_deallocate(mach_task_self_, list[i]);
         }
         p_vm_deallocate(mach_task_self_, (unsigned)list, count * sizeof(*list));
-        if (ticks == 14 && !in_setup) log_ram();
         if (++ticks % SAMPLE_SYNC == 0 && p_fsync) p_fsync(2);
     }
     return 0;
@@ -1391,6 +1405,7 @@ __attribute__((constructor)) static void probe_init(void)
     stop_reconnect_loops();
     start_sampler();
     install_class("SBFDeviceLockController", "_selectDeviceLockModel", (IMP)rep_select_model, (IMP *)&orig_select_model);
+    install_class("SBFStaticWallpaperView", "_setupWallpaperImage:treated:forceNoTreatment:", (IMP)rep_wp_setup, (IMP *)&orig_wp_setup);
     install_inst("SBFDeviceLockController", "deviceLockModelRequestsDeviceWipe:", (IMP)rep_wipe_req, (IMP *)&orig_wipe_req);
     install_inst("SBFDeviceLockController", "_keybagLockStateChangedTo:", (IMP)rep_keybag_changed, (IMP *)&orig_keybag_changed);
     install_inst("SBDeviceLockController", "_wipeDevice", (IMP)rep_sb_wipe, (IMP *)&orig_sb_wipe);

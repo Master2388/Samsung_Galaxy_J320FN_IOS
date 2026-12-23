@@ -3979,13 +3979,32 @@ Result (var160, photo IMG_1267):
 - `gettimeofday` in `backboardd` appears to count whole seconds only (every `[FPS]` time is a multiple of 1000 ms); the driver's
   statistics now use `mach_absolute_time`.
 
-## Run 165 (built, UNTESTED): quicker confirmation of pictures, wallpaper
+## Run 165 (boots, slightly smoother, wallpaper still black): quicker confirmation of pictures, wallpaper
 
 - `disp.c`: after a flip the panel's shadow register is read every 2 ms. As soon as it shows the new picture, iOS is told and the
   next waiting picture starts, instead of at the next 60 Hz tick.
 - `tools/add_wallpaper.py`: entry for iPhone4,1 in `DefaultWallpapers.plist` with the path of Apple's own default picture.
 - Control Center workaround answers 0.12 s after the swipe instead of 0.5 s. Both profiles are switched off.
 - Expected cost: the wallpaper is one more full-screen layer for the graphics chip.
+
+Result (user report and var168):
+
+- Swiping slightly smoother, not smooth. No failed jobs, no copies. Three log intervals: draw 2.4 to 8.5 ms, show 16 to 18 ms
+  (21 to 30 ms in Run 164), iOS 11 to 16 ms per picture. Full-screen jobs 12.8, 21.5 and 23.3 ms on average.
+- Proven: the list entry works. `LockBackground.cpbitmap` is now stored (none in var167) and holds Apple's picture; the small
+  sample image is right too. The full-size displayed picture that iOS prepares from it is all `0xff000000`.
+- From the code of `SBFStaticWallpaperView _setupWallpaperImage:treated:forceNoTreatment:`: between the two are only the
+  brightness change and the gradient drawn over the picture for contrast. Which of them gives black is not known.
+- Settings > Wallpaper > Choose a New Wallpaper crashes Settings (exit reason "crash"). Cause not logged. A guess: the photo
+  service `assetsd` is switched off in this rootfs.
+- App switcher: the app pictures look glitchy (user report, photo to follow). Cause not known.
+
+## Run 166 (built and tested on the Mac, not flashed): wallpaper without the darkening step
+
+- `j3probe.c`: the method above is always called with "no treatment", so the stored picture is shown as it is. It logs what iOS
+  had asked for (`WALLPAPER`). Side effect: no gradient behind the clock and labels.
+- `mali.c`: pixel core 0 counts working cycles and bus reads of full-screen jobs, to tell whether the chip calculates or waits
+  for memory. In `[J3F]` they replace the RAM clock registers. Untested on the phone.
 
 ## Real date and time (works, Run 159)
 
