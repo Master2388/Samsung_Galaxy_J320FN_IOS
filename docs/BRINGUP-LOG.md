@@ -4560,7 +4560,7 @@ Wi-Fi part 4d. Still nothing in Settings.
 - **No answer to the wake line** within 0.1 s. Guess: the line may have been high before, so that the chip saw no change.
 - Firmware started as in Run 189 (ready after 56 ms, with the sleeping wait). 0 of 198,661 drawing jobs failed; storage healthy.
 
-## Run 191: the scan again, with the channel bits the right way round (built, not flashed yet)
+## Run 191 (flashed 24 Dec, KERNEL only, started 01:36:28, result pending): the scan again, with the channel bits the right way round
 
 **Untested until it has booted.** As Run 190, with two changes in `wifi.c` and `wcn_msg.h`:
 
