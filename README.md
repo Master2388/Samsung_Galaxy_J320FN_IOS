@@ -10,14 +10,6 @@ ios-xnu-combo's iOS 12 on OnePlus 2, xnu-hd2 and the hakios/OneiOS tooling.
 See [`docs/HARDWARE.md`](docs/HARDWARE.md) for the full sourced hardware
 analysis and differences from those Qualcomm/Exynos ports.
 
-<p align="center">
-  <img src="docs/img/lock-run159.jpg" width="260" alt="The iOS 9 lock screen on a Samsung Galaxy J3">
-  <img src="docs/img/home-run159.jpg" width="260" alt="The iOS 9 home screen on a Samsung Galaxy J3">
-  <img src="docs/img/hello-run141.jpg" width="260" alt="iOS 9 Setup's Hello screen on a Samsung Galaxy J3">
-  <img src="docs/img/gpu-run160.gif" width="260" alt="A 3D cube drawn by the phone's graphics chip over the iOS home screen">
-  <br><em>iOS 9.3.5 on the SM-J320FN: lock screen and home screen (Run 159, 23 December 2026), Setup (Run 141, 22 December 2026), and a cube drawn by the Mali-400 graphics chip in a test program (Run 160, 23 December 2026). Photos cropped, straightened and brightness adjusted; clip cropped.</em>
-</p>
-
 ## Current status
 
 | Milestone | State |

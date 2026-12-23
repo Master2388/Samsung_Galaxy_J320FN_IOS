@@ -3303,7 +3303,7 @@ Run 140 plus the touch driver's first hardware test. It does not pass touches to
 
 ### Run 141: first observations (logs not pulled yet)
 
-- Hello was on the display about 13 minutes after the reboot (`docs/img/hello-run141.jpg`), so the
+- Hello was on the display about 13 minutes after the reboot (photo), so the
   touch contact test and Run 140's changes did not stop the boot.
 - Still open: touch, CPU speed and idle lock results, which need the logs. Faint thin lines on the
   screen are either scratches or drawing leftovers.
@@ -4248,7 +4248,7 @@ Result (user report and var179). Storage healthy, no failed drawing jobs:
 - The older check that skips unchanged surfaces used the same number and can skip a changed one.
 - Still a guess until it has run: that the stuck picture is such a surface.
 
-## Run 177 (built and tested on the Mac, not flashed): changed app pictures are really copied again
+## Run 177 (flashed 23 Dec, result pending): changed app pictures are really copied again
 
 - `gles_mesa.c`, `tex_fresh.h`: the seed now comes from `IOSurfaceGetSeed`, for the new copy and for the older check that skips unchanged
   surfaces. At most one new copy of a texture per picture of the screen.
