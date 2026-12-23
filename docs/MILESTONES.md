@@ -133,16 +133,16 @@ only), and a first GPU triangle (Run 156). iOS does not use the GPU yet.
 
 ## M6 — Camera, mobile network and the remaining hardware (**future plans, not started**)
 
-Starts after M5: graphics, Wi-Fi and sound matter more for daily use, and calls need sound first. Nothing here has
-been tried on the phone, and some of it may not be possible.
+Starts after M5: graphics, Wi-Fi and sound matter more for daily use, and calls need sound first. The plan
+assumes that every goal here can be reached; nothing has been tried on the phone yet.
 
-| Goal | What it needs | Main obstacle |
+| Goal | What it needs | Main work |
 |---|---|---|
 | Camera: photos | drivers for the SC9830 camera interface, both sensors and autofocus; a replacement for Apple's camera driver below `mediaserverd` | iOS expects Apple's own image processor. The Camera app does not finish launching today |
 | Camera: video | the above, plus hardware video encoding and decoding | a driver for a second undocumented block |
 | Calls, SMS, mobile data | starting the Spreadtrum modem with the phone's own firmware, and a translator between it and iOS's `CommCenter` | the hardest part: iOS only knows Apple's Qualcomm modem protocol. The modem's 67.5 MiB of memory at `0x89600000` is used by iOS today and must be given back |
 | Bluetooth, GPS | firmware and drivers for the Marlin chip shared with Wi-Fi (GPS may be separate, not checked) | needs Wi-Fi from M5 first |
-| Cores 3 and 4 | work outside the iOS scheduler, which is built for two cores | may bring little |
+| Cores 3 and 4 | work outside the iOS scheduler, which is built for two cores | finding work that gains from it |
 | Sleep, more battery life | cold display start (M1b), power states | waking the screen again |
 
 Rules: never write to `efs`, `prodnv` or the modem partitions, because they hold the phone's identity (IMEI) and radio
