@@ -1212,7 +1212,7 @@ static void log_perf(void)
     const volatile unsigned *t = (const volatile unsigned *)0xffff4d80u;
     unsigned i;
     if (t[0] != 0x4a335046u) return;
-    wstr("[J3F] lost0,lost1,look1 ticks,n | flips,slow,unlatched,copies | binds,swaps | jobs,failed,err,raw,gp,pp,fault,init | pace: pictures,draw,show,ios | full,ticks,other,ticks | clk,sleeps | full: 1024 cycles | look0 ticks,n");
+    wstr("[J3F] set late core1:core0,overdue core1:core0,look1 ticks,n | flips,slow,unlatched,copies | binds,swaps | jobs,failed,err,raw,gp,pp,fault,init | pace: pictures,draw,show,ios | full,ticks,other,ticks | clk,sleeps | list late | look0 ticks,n");
     for (i = 1; i < 32; i++) { wstr(" "); whex(t[i]); }
     wraw("\n", 1);
 }
@@ -1249,38 +1249,48 @@ static void log_io(void)
     }
 }
 
-__attribute__((unused)) /* Run 164: 1.2 to 1.9 GB/s */
-/* How fast is the RAM?  Once: write and copy 8 MiB, much more than the caches hold. */
-static void log_ram(void)
+/* The dock's and other blurred copies of the wallpaper are black.  They go through Apple's image library (vImage): try it
+ * on a small and a large plain picture (0xff804020), and log what it may ask the system for. */
+static void log_vimage(void)
 {
+    typedef struct { void *data; unsigned long height, width, row; } vbuf;
+    long (*blur)(const vbuf *, const vbuf *, void *, unsigned long, unsigned long, unsigned, unsigned, const unsigned char *, unsigned) =
+        (long (*)(const vbuf *, const vbuf *, void *, unsigned long, unsigned long, unsigned, unsigned, const unsigned char *, unsigned))
+        dlsym((void *)-2, "vImageBoxConvolve_ARGB8888");
+    long (*matrix)(const vbuf *, const vbuf *, const short *, int, const short *, const int *, unsigned) =
+        (long (*)(const vbuf *, const vbuf *, const short *, int, const short *, const int *, unsigned))
+        dlsym((void *)-2, "vImageMatrixMultiply_ARGB8888");
+    int (*p_ctl)(const char *, void *, unsigned long *, void *, unsigned long) =
+        (int (*)(const char *, void *, unsigned long *, void *, unsigned long))dlsym((void *)-2, "sysctlbyname");
     void *(*p_malloc)(unsigned long) = (void *(*)(unsigned long))dlsym((void *)-2, "malloc");
-    extern void *memset(void *, int, unsigned long);
-    extern void *memcpy(void *, const void *, unsigned long);
     void (*p_free)(void *) = (void (*)(void *))dlsym((void *)-2, "free");
-    extern unsigned long long mach_absolute_time(void);
-    int (*p_tb)(void *) = (int (*)(void *))dlsym((void *)-2, "mach_timebase_info");
-    struct { unsigned numer, denom; } tb = {0, 0};
-    const unsigned half = 4u << 20;
-    unsigned char *p = p_malloc && p_free && p_tb ? p_malloc(2 * half) : 0;
-    volatile unsigned sum = 0;
-    unsigned long long t[4];
-    unsigned i, s = 0;
-    if (!p) return;
-    p_tb(&tb);
-    memset(p, 1, 2 * half);
-    t[0] = mach_absolute_time();
-    memset(p, 2, 2 * half);
-    t[1] = mach_absolute_time();
-    memcpy(p, p + half, half);
-    t[2] = mach_absolute_time();
-    for (i = 0; i < 2 * half; i += 32) s += *(volatile unsigned *)(p + i);
-    t[3] = mach_absolute_time();
-    sum = s; (void)sum;
-    p_free(p);
-    wstr("[J3R] ram ticks: write 8M,copy 4M,read 8M | numer,denom");
-    for (i = 0; i < 3; i++) { wstr(" "); wdec((unsigned long)(t[i + 1] - t[i])); }
-    wstr(" "); wdec(tb.numer); wstr(" "); wdec(tb.denom);
+    static const char *const names[] = { "hw.ncpu", "hw.activecpu", "hw.cachelinesize", "hw.l1dcachesize", "hw.l2cachesize", "hw.cpufamily" };
+    static const short same[16] = { 256, 0, 0, 0,  0, 256, 0, 0,  0, 0, 256, 0,  0, 0, 0, 256 };
+    unsigned k, i, n;
+    wstr("[J3V] sysctl");
+    for (k = 0; p_ctl && k < 6; k++) {
+        unsigned v[2] = { 0, 0 };
+        unsigned long len = 8;
+        int r = p_ctl(names[k], v, &len, 0, 0);
+        wstr(" "); wstr(names[k]); wstr("="); if (r) wstr("none"); else wdec(v[0]);
+    }
     wraw("\n", 1);
+    if (!blur || !matrix || !p_malloc || !p_free) { wstr("[J3V] no vImage\n"); return; }
+    for (n = 64; n <= 512; n += 448) {
+        unsigned *a = p_malloc(n * n * 4u), *b = p_malloc(n * n * 4u);
+        for (k = 0; a && b && k < 4; k++) {
+            vbuf src = { a, n, n, n * 4u }, dst = { b, n, n, n * 4u };
+            unsigned flags = 8u | (k & 1u ? 16u : 0u);      /* edge extend; do not tile */
+            long r;
+            for (i = 0; i < n * n; i++) { a[i] = 0xff804020u; b[i] = 0x11111111u; }
+            r = k < 2 ? blur(&src, &dst, 0, 0, 0, 9, 9, 0, flags) : matrix(&src, &dst, same, 256, 0, 0, k & 1u ? 16u : 0u);
+            wstr("[J3V] "); wstr(k < 2 ? "blur" : "matrix"); wstr(k & 1u ? " one piece" : " tiled"); wstr(" size "); wdec(n);
+            wstr(" ret "); whex((unsigned)r); wstr(" middle "); whex(b[n * n / 2 + n / 2]); wstr(" last "); whex(b[n * n - 1]);
+            wraw("\n", 1);
+        }
+        if (a) p_free(a);
+        if (b) p_free(b);
+    }
 }
 
 /* While a finger is down and shortly after: what is SpringBoard's main thread doing? */
@@ -1326,6 +1336,7 @@ static void *sampler_main(void *arg)
         stop_reconnect_loops();
         if (p_task_threads(mach_task_self_, &list, &count)) continue;
         wtime("SAMPLE");
+        if (ticks == 6 && !in_setup) log_vimage();
         if (!in_setup) { log_touch(); if (ticks % 4 == 0) { log_smp(); log_io(); log_battery(); log_screen(); log_perf(); log_gpu(); } }
         for (i = 0; i < count; i++) {
             int info[10];

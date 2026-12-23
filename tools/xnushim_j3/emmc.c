@@ -147,6 +147,36 @@ extern volatile uint64_t exy_deadline[4];
 extern uintptr_t gpt0;
 volatile uint32_t j3_timer_lost[4];     /* wake-ups found late: core 0, core 1; longest delay of each, 1/32768 s */
 
+/* Run 167: sleeps and delayed calls of 1 to 2 ms came 4 to 24 ms late, though the timer chips are on time.  Every FIQ
+ * makes a core go through its timer list, so ask both cores often, and count what is wrong (only read here):
+ * [0] core 0, [1] core 1: chip set later than the core's next deadline; [2], [3] that deadline has passed;
+ * [4] core 0: first entry of the list earlier than the core's next deadline. */
+#define CPU_DATA_ENTRIES (*(uint32_t **)0x803e60b0u)   /* as in smp.c: {pa, va, 0, 0} per core */
+volatile uint32_t j3_tq[5];
+static uint64_t rd64(const uint8_t *p) { return *(volatile uint32_t *)p | (uint64_t)*(volatile uint32_t *)(p + 4) << 32; }
+static void timer_check(void)
+{
+    uint32_t *e = CPU_DATA_ENTRIES, now = ~*(volatile uint32_t *)(gpt0 + 0x30u);
+    for (uint32_t i = 0; e && i < 2u && i < exy_ncpus; i++) {
+        const uint8_t *cd = (const uint8_t *)(uintptr_t)e[i * 4u + 1u];
+        if (!cd || (i && exy_smp_status[0] != 4u) || (cd[0x114] & 2u))
+            continue;
+        uint64_t next = rd64(cd + 0x10c), pop = rd64(cd + 0xe0);
+        if (!next || next == ~0ull)
+            continue;
+        if (pop > next + 3u)
+            j3_tq[i]++;
+        if (!(uint32_t)(next >> 32) && (int32_t)(now - (uint32_t)next) > 3)
+            j3_tq[2u + i]++;
+        if (!i) {
+            uint32_t first = *(volatile uint32_t *)(cd + 0xe8);
+            if (first >= 0x80000000u && first < 0x9eb00000u && !(first & 3u) && first != (uint32_t)(uintptr_t)cd + 0xe8u &&
+                rd64((const uint8_t *)(uintptr_t)first + 0x18) + 3u < next)
+                j3_tq[4]++;
+        }
+    }
+}
+
 /* Called from the FIQ handler (fiq.S) with a private stack. */
 void exy_debug_poll(void)
 {
@@ -167,8 +197,19 @@ void exy_debug_poll(void)
     /* Every 25 ms: has a core's wake-up time passed without its timer interrupt?  This interrupt then
      * serves core 0, and SGI 15 makes core 1 look.  The rest below runs every 250 ms as before. */
     if (step == 250u) {
-        static uint32_t part;
+        static uint32_t part, fine;
         static uint32_t counted[2];
+        if (exy_display_active && exy_ncpus > 1u) {
+            timer_check();
+            if (exy_smp_status[0] == 4u)
+                *(volatile uint32_t *)(gicd + 0xf00u) = (2u << 16) | 15u;
+            if (++fine < 12u) {
+                sc[0] = sc[3] + 2u;
+                sc[2] = 1u;
+                return;
+            }
+            fine = 0;
+        }
         uint32_t t = ~*(volatile uint32_t *)(gpt0 + 0x30u);
         for (uint32_t i = 0; i < 2u && i < exy_ncpus; i++) {
             uint32_t d = (uint32_t)exy_deadline[i];
@@ -184,7 +225,7 @@ void exy_debug_poll(void)
             if (i)
                 *(volatile uint32_t *)(gicd + 0xf00u) = (2u << 16) | 15u;
         }
-        step = 25u;
+        step = exy_display_active && exy_ncpus > 1u ? 2u : 25u;
         if (++part < 10u) {
             sc[0] = sc[3] + step;
             sc[2] = 1u;

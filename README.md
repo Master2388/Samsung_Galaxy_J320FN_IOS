@@ -47,7 +47,7 @@ supply your own legal iOS 9.3.5 IPSW and stock firmware/backups.
 
 ## What works and what does not
 
-As of Run 166 (23 December 2026). Every run is described in
+As of Run 167 (23 December 2026). Every run is described in
 [`docs/BRINGUP-LOG.md`](docs/BRINGUP-LOG.md).
 
 | Works | Not yet |
@@ -57,7 +57,7 @@ As of Run 166 (23 December 2026). Every run is described in
 | Settings, Calculator, Clock, Calendar, Health | Notes stays black, Camera does not start, some apps have black bars |
 | Date and time from the phone's own clock | Time changes made in iOS are not saved to that clock |
 | iOS puts the screen together on the graphics chip (Run 162) | Swiping is not smooth yet; apps still draw their parts with the CPU |
-| | Wallpaper is black; choosing one in Settings crashes Settings |
+| Wallpaper on both screens (Run 167) | The Dock is plain grey, without the blur; choosing a wallpaper in Settings crashes Settings |
 | Touch, Home, volume and power buttons, screen off and on, flashlight | Real sleep (the screen only goes black for now), automatic lock |
 | Two CPU cores, 491 MiB of RAM for iOS | Cores 3 and 4 |
 | eMMC storage, 4.9 GB for apps and data (Run 161) | Serial number and model name in Settings |

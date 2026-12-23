@@ -943,12 +943,14 @@ static struct {
 #define BB_COPIES 6u
 static void bb_copy_back(void *surf, struct lima_resource *lres)
 {
-    int copy = 0;
+    static uint32_t logged;
+    int copy = 2;                       /* handed over as a texture: never one of the display's own surfaces */
     pthread_mutex_lock(&gles_mtx);
     for (int i = 0; i < 8; i++)
-        if (g_bb_swap[i].surf == surf && g_bb_swap[i].copies < BB_COPIES) {
-            g_bb_swap[i].copies++;
-            copy = 1;
+        if (g_bb_swap[i].surf == surf) {
+            copy = g_bb_swap[i].copies < BB_COPIES;
+            if (copy)
+                g_bb_swap[i].copies++;
         }
     pthread_mutex_unlock(&gles_mtx);
     if (!copy || (size_t)lres->levels[0].offset + 1280u * 2880u > lres->bo->size)
@@ -959,6 +961,12 @@ static void bb_copy_back(void *surf, struct lima_resource *lres)
         return;
     uint8_t *dst = (uint8_t *)IOSurfaceGetBaseAddress(surf);
     size_t bpr = IOSurfaceGetBytesPerRow(surf);
+    if (logged < 60u) {
+        logged++;
+        kperf_log("[GL] copyback#%u kind=%d surf=%p bpr=%u px=0x%08x 0x%08x\n", logged, copy, surf, (unsigned)bpr,
+                  *(const uint32_t *)(src + lres->levels[0].offset + 400u * 2880u + 1440u),
+                  *(const uint32_t *)(src + lres->levels[0].offset + 900u * 2880u + 1440u));
+    }
     if (dst && bpr >= 2880u && IOSurfaceGetHeight(surf) >= 1280u)
         for (uint32_t y = 0; y < 1280u; y++)
             memcpy_neon(dst + y * bpr, src + lres->levels[0].offset + y * 2880u, 2880u);

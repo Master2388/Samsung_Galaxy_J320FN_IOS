@@ -4020,13 +4020,36 @@ Result (user report, photo and var169):
   every 720x1280 surface for a picture for the panel and flips to it, and never writes the pixels to the IOSurface. A
   regression of Run 162.
 
-## Run 167 (built and tested on the Mac, not flashed): no sleeping during a drawing, app pictures, wallpaper
+## Run 167 (booted 23 Dec 18:47, wallpaper works, swiping and app switcher the same)
 
 - `mali.c`: watches the chip for up to 12 ms before it sleeps. Cost: one CPU core is busy meanwhile.
 - `disp.c`: measures how late the 2 ms looks at the panel come, for each core (`look0`, `look1` in `[J3F]`).
 - `gles_mesa.c`: the first 6 times a new 720x1280 surface is finished, its pixels are also copied to the IOSurface. Pictures
   already saved black stay black until the app is left again.
 - `j3probe.c`: wallpaper change attached as an instance method.
+
+Result (user report and var170):
+
+- **Wallpaper works** on both screens. iOS had asked for the treated picture (`treated=1, plain=0`).
+- **Dock is plain grey.** Its blurred copy of the wallpaper is still black with a grey tint (`0xff4d4d4d`). All blurred copies are
+  black. Cause not known; they go through UIKit's backdrop code.
+- **Chip:** a full-screen job now ends for the driver after 5.2 to 8.5 ms, as long as pixel core 0 works (5.2 to 7.9 ms).
+  It was 10 to 33 ms.
+- **Swiping feels the same,** because the next step waits too: the look at the panel asked for after 2 ms came 4 to 24 ms late on
+  both cores, the latest in the interval with the least load. A picture still takes 11 to 20 ms to show.
+- **Where it may come from (a guess):** the kernel's timer interrupt goes through a core's whole timer list, whichever FIQ causes
+  it. Before Run 162 our check ran every 250 ms and a 1 ms sleep took about 150 ms; since then it runs every 25 ms and the
+  delays are below that. So the check may be what wakes iOS, and the timer chip is set later than the first entry of the list.
+- **App switcher still black:** Settings and Clock were saved black again in this run. The copy only covered surfaces handed over as
+  a renderbuffer; that these come as a texture is a guess.
+
+## Run 168 (built and tested on the Mac, not flashed): timer check every 2 ms, app pictures again
+
+- `emmc.c`: with the UI on, both cores go through their timer lists every 2 ms. Counts how often the chip is set too late, a
+  deadline has passed, or the list has an earlier entry. A workaround and a test, not the cure. Cost: about 1000 more
+  interrupts a second.
+- `gles_mesa.c`: also copies 720x1280 surfaces handed over as a texture; the first 60 copies are logged (`copyback#`).
+- `j3probe.c`: tests blur and colour matrix of vImage on a plain picture (`[J3V]`).
 
 ## Real date and time (works, Run 159)
 
