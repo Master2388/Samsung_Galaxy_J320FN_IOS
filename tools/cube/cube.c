@@ -139,12 +139,12 @@ static void tick(id self, SEL s, id l)
     if (!n++ && !sec)
         SAY("first picture done, GL error %x\n", glGetError());
     if (t - t1 >= 1.) {
-        char b_[64];
+        char txt[64];
         uint32_t r = (uint32_t)((double)n * 10. / (t - t1) + .5);
-        snprintf(b_, sizeof(b_), "%u.%u pictures a second", r / 10u, r % 10u);
-        M(void, id)(label, S("setText:"), str(b_));
+        snprintf(txt, sizeof(txt), "%u.%u pictures a second", r / 10u, r % 10u);
+        M(void, id)(label, S("setText:"), str(txt));
         if (sec++ < 300u)
-            SAY("%u s: %s, GL error %x\n", sec, b_, glGetError());
+            SAY("%u s: %s, GL error %x\n", sec, txt, glGetError());
         n = 0;
         t1 = t;
     }

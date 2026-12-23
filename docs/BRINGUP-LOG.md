@@ -4316,6 +4316,19 @@ Result (user report and var182). Storage healthy, no failed drawing jobs:
   address, and the app passed a string of its own with the same text. It now uses iOS's own constant.
 - **Still open:** steady drawing in an app and its speed.
 
-## Run 180 (flashed 23 Dec, result pending): the cube's timer
+## Run 180 (booted 23 Dec 23:00): the cube turns, but flickers to black
 
 - Only the cube app is new (its timer uses iOS's own run loop mode, and it logs its first picture), and the kernel has its signature. Flashed and read back correctly at 23:00.
+
+Result (user report and var183). Storage healthy, 0 of about 10,400 drawing jobs failed:
+
+- **Steady drawing in an app works:** the cube turns, all sides are solid. 17.4 to 18 pictures a second.
+- **It flickers to black (user). Cause found in the code and the counters:** while the cube runs, iOS shows some pictures with the app's surface as a
+  display layer of its own ("detached"): 378 of 782 pictures in one stretch bypassed our graphics driver, always 0 before. `exy_clcd_swap_begin` shows
+  only the first layer, so the screen changes between the cube and the rest of the screen with a hole. That the hole is what the user saw as black is
+  an inference.
+- **Fix to try:** iOS has a switch, `CA_DISABLE_DETACHED`. `init_debug` in QuartzCore turns it into debug flag 0x100000, and
+  `CA::OGL::detach_contents` leaves early when that bit is set (byte +0xfa of the context, bit 4). To be set for backboardd in its launchd plist.
+- **Speed:** 57 ms a picture, nearly all of it "draw+copy"; waiting for the chip after that 0. Probably the processor reading the finished picture from the
+  chip's uncached memory; drawing and copying are not measured separately. Drawing straight into the app's surface (selector 10) would avoid the copy.
+- The cube's log showed garbled numbers (a name clash in its log macro); fixed.
