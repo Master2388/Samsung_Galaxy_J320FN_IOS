@@ -4532,3 +4532,22 @@ Wi-Fi part 4c. Still no network.
 - **Not proven:** that the firmware uses the radio settings; only a scan can show that.
 - 0 of 80,987 drawing jobs failed; storage healthy. One of the waits for the panel took 88 ms (15.5 ms was the longest in Run 186). It came more than
   one log interval after the Wi-Fi test had ended, so not from that; the cause is not known.
+
+## Run 190: first scan for Wi-Fi networks from iOS's kernel (built, not flashed yet)
+
+**Untested until it has booted.** Wi-Fi part 4d. Still nothing in Settings.
+
+- **After Run 189's steps:** wake line (GPIO 133) high, "open" as a station, scan of channels 1 to 13, up to 10 s of listening, "close", everything off.
+- **`tools/xnushim_j3/wcn_msg.h`** (new): the main firmware's messages, after Samsung's `sc2331` driver: 1024-byte pieces to channels 0 to 2 with a
+  64-byte head; answers and events on channels 8 and 9. `tests/wcn_test.c` tests it with made-up blocks, cut off at every length, and with
+  20,000 random ones. The layout comes from the source only; no block of the real chip has been seen yet.
+- **Amplifier supply `vddwifipa`:** off in all tests so far. This phone's kernel source names it for this chip but does not switch it on; the related
+  Samsung kernel does, at 3.3 V. The driver switches it on only if it was off and set to 3.25 to 3.35 V, and off again with the main supply.
+- **Privacy:** only the number of networks, their channels and the strongest signal leave the kernel, no names or addresses. The chip gets a made-up
+  address (`02:4a:...`), not the phone's own.
+- **Waiting for "ready"** no longer keeps a core busy, because the GPIO bank remembers the signal (Run 189).
+- **`[J3W]`** (words after the first): networks, frames, signal; ready time; supplies and the chip's two codes; controller error; Wi-Fi channels, other
+  data channels, flags; messages and time. Expected: step `16` (22), error `00`. Errors: `07` supply voltage not as expected, `5a` to `5e` transfer,
+  `60` no answer to "open", `61` scan not finished, `62` no network heard.
+- **Only KERNEL changes.** Build options as in Run 187.
+- boot.img sha256 `16f33ac94c1a0c3132682f634c58f1531ea7cdc46ce750768d6c9ccf49ac2bfa`. All host tests pass.

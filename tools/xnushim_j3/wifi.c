@@ -1,7 +1,7 @@
 /*
  * Wi-Fi chip SC2331 (Samsung: "marlin"), first parts: once, about a minute after the Home Screen, switch it on, load its
  * first small program over the serial line (Run 187), find it on its SDIO controller and ask for its number (Run 188),
- * send the main firmware and this phone's radio settings from a file on SYSTEM (Run 189),
+ * send the main firmware and this phone's radio settings from a file on SYSTEM (Run 189), look for networks once (Run 190),
  * switch it off again.  No network in iOS yet.
  *
  * Registers as in the GPL Samsung kernel for this phone: drivers/misc/sprd_dwnload/sprd_power_ctl.c, the regulator and
@@ -14,6 +14,7 @@ void j3_wifi_start(void) { }
 #else
 #include "wcn_frame.h"
 #include "wcn_sdio.h"
+#include "wcn_msg.h"
 #include "wcn_fdl.h"                    /* made by mkxnu_j3.py: static const uint8_t wcn_fdl[], filled up to 8 KiB */
 
 #define ml_io_map     ((uintptr_t (*)(uintptr_t, uint32_t))0x800c0bf5)
@@ -40,6 +41,8 @@ void j3_wifi_start(void) { }
 #define PIN_RXD       0x0008208au
 #define PMIC_PD       0x814u            /* bit set = off */
 #define VDDCON_PD     (1u << 13)
+#define VDDPA_PD      (1u << 11)        /* vddwifipa, the radio's amplifier */
+#define PMIC_VDDPA    0x818u            /* 7:0, 1.2 V + n * 10 mV; 3.32 V in TWRP */
 #define PMIC_VDDCON   0xa18u            /* 9:0, 600 mV + n * 3.125 mV */
 #define VDDCON_1V6    0x140u
 #define VDDCON_TWRP   0x15bu            /* where Samsung's kernel had it, with its own correction, while the chip worked */
@@ -62,9 +65,11 @@ static inline uint32_t rd(uintptr_t a) { return *(volatile uint32_t *)a; }
 static inline void wr(uintptr_t a, uint32_t v) { *(volatile uint32_t *)a = v; }
 static uint32_t ticks(void) { return ~rd(gpt0 + 0x30u); }
 
-/* For j3probe, commpage + 0xce0, eight words: magic, step | error << 8 | answers << 16, chip number, ms until the ready signal
- * << 16 | how it was seen << 8 (1 line, 2 latch) | fast, supply switches after << 16 | card address, last error status of the
- * controller, ms for the firmware << 16 | channels with data << 8 | functions ready, bytes on the serial line << 16 | time in ms */
+/* For j3probe, commpage + 0xce0, eight words: magic, step | error << 8 | answers << 16, networks << 24 | their frames << 8 |
+ * strongest signal, ms until the ready signal << 16 | how it was seen << 8 (1 line, 2 latch) | fast, supply switches after << 16 |
+ * chip's code for open << 8 | for scan, last error status of the controller, Wi-Fi channels heard << 16 | other data channels
+ * << 8 | flags (1 awake, 2 open answered, 4 scan answered, 8 scan done), messages << 16 | time in ms.
+ * Until step 18 the third word is the chip's number.  No names or addresses of networks. */
 #define WIFI_SHARE_OFF 0xce0u
 static uint32_t w[8];
 static void publish(void)
@@ -453,17 +458,17 @@ static void ready_arm(void)
     wr(b + 0x14u, rd(b + 0x14u) | RDY_BIT);     /* rising */
     wr(b + 0x24u, RDY_BIT);
 }
-static uint32_t ready_wait(void)
+static uint32_t ready_wait(uint32_t limit)
 {
     uintptr_t b = gpio + RDY_BANK;
     uint32_t t0 = ticks(), t, seen = 0;
     do {
         t = ticks() - t0;
         seen = (rd(b) & RDY_BIT ? 1u : 0) | (rd(b + 0x1cu) & RDY_BIT ? 2u : 0);
-        if (t > 9900u)
-            iosleep(1);
-    } while (!seen && t < 98304u);
-    w[3] |= (t / 33u) << 16 | seen << 8;
+        iosleep(1);                     /* the latch keeps the pulse (Run 189) */
+    } while (!seen && t < limit);
+    if (!(w[3] >> 16))
+        w[3] |= (t / 33u) << 16 | seen << 8;
     return seen;
 }
 static void ready_done(void)
@@ -471,6 +476,105 @@ static void ready_done(void)
     uintptr_t b = gpio + RDY_BANK;
     wr(b + 0x24u, RDY_BIT);
     wr(b + 0x0cu, rd(b + 0x0cu) | rdy_is);
+}
+
+/* ---- the main firmware's messages ---- */
+static struct wcn_seen seen;
+static uint32_t sent;
+
+static void show_seen(void)
+{
+    w[2] = (seen.nets & 0xffu) << 24 | (seen.frames & 0xffffu) << 8 | ((uint32_t)seen.best & 0xffu);
+    w[4] = (seen.open_ok & 0xffu) << 8 | (seen.scan_ok & 0xffu);
+    w[6] = (w[6] & 0xff01u) | (seen.channels & 0xffffu) << 16 | (seen.open_ok ? 2u : 0) | (seen.scan_ok ? 4u : 0) | (seen.done ? 8u : 0);
+    w[7] = (w[7] & 0xffffu) | (seen.messages & 0xffffu) << 16;
+    publish();
+}
+
+static uint32_t send_msg(uint32_t cmd, const uint8_t *d, uint32_t n)
+{
+    volatile uint32_t *dma = (volatile uint32_t *)DMA_PA;
+    uint32_t p[(MSG_HEAD + 36u) / 4u], i, k, len;
+    int v = 0;
+    for (i = 0; i < 300u; i++) {        /* one of the three channels to the chip must be free */
+        v = reg(0, 0, 0x840u, 0);
+        if (v >= 0 && v != 0xff && v & 7)
+            break;
+        iosleep(2);
+    }
+    if (i == 300u)
+        return 90u;
+    len = wcn_msg(p, cmd, d, n, sent++);
+    for (k = 0; k < MSG_TX / 4u; k++)
+        dma[k] = k < len / 4u ? p[k] : 0;
+    return sd_move(1, v & 1 ? 0u : v & 2 ? 1u : 2u, MSG_TX) ? 91u : 0;
+}
+
+/* read what the chip has until *what is set or the time is over */
+static uint32_t listen(const uint32_t *what, uint32_t ms)
+{
+    uint32_t t0 = ticks(), c;
+    int32_t len;
+    int v;
+    while (!*what && ticks() - t0 < ms * 33u) {
+        v = reg(0, 0, 0x841u, 0);
+        if (v < 0 || v == 0xff)
+            return 92u;
+        if (!v) {
+            iosleep(3);
+            continue;
+        }
+        for (c = 0; !(v >> c & 1); c++)
+            ;
+        len = chan_len(8u + c);
+        if (len < 0 || len > 0x8000)
+            return 93u;
+        if (!len) {
+            iosleep(3);
+            continue;
+        }
+        if (sd_move(0, 8u + c, (uint32_t)len))
+            return 94u;
+        if (c < 2u)
+            wcn_take(&seen, (const volatile uint32_t *)DMA_PA, (uint32_t)len);
+        else
+            w[6] |= 0x100u << c;        /* the firmware's own log and the like: not looked at */
+        show_seen();
+    }
+    return *what ? 0 : 95u;
+}
+
+static uint32_t scan(void)
+{
+    /* station, and a made-up address (02 = not from a maker); the phone's own is not needed for a scan */
+    static const uint8_t open[8] = { 1, 0, 0x02, 0x4a, 0x33, 0, 0, 1 };
+    static const uint8_t chans[18] = { 13, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 0, 0, 0, 0 };     /* no name asked for */
+    static const uint8_t sta = 1;
+    uintptr_t b = gpio + RST_BANK;
+    uint32_t e, i;
+    w[6] = 0;
+    ready_arm();                        /* wake line high (GPIO 133, bit 5); the chip answers on GPIO 97 */
+    wr(b, rd(b) | 0x20u);
+    wr(b + 4u, rd(b + 4u) | 0x20u);
+    wr(b + 8u, rd(b + 8u) | 0x20u);
+    i = ready_wait(3300u);
+    ready_done();
+    w[6] = i ? 1u : 0;                  /* go on without it: the chip has only just started */
+    step(18);
+    if ((e = send_msg(MSG_OPEN, open, sizeof(open))))
+        return e;
+    if ((e = listen(&seen.open_ok, 8000u)))
+        return e == 95u ? 96u : e;
+    step(19);
+    if ((e = send_msg(MSG_SCAN, chans, sizeof(chans))))
+        return e;
+    step(20);
+    if ((e = listen(&seen.done, 10000u)))
+        return e == 95u ? 97u : e;
+    step(21);
+    (void)send_msg(MSG_CLOSE, &sta, 1);
+    iosleep(100);
+    return seen.nets ? 0 : 98u;
 }
 
 static uint32_t firmware(void)
@@ -497,7 +601,7 @@ static uint32_t firmware(void)
         return e + 50u;
     }
     step(15);
-    i = ready_wait();
+    i = ready_wait(98304u);
     ready_done();
     if (!i)
         return 44u;
@@ -508,14 +612,10 @@ static uint32_t firmware(void)
     if (sd_move(1, CH_SETTINGS, RF_LEN))
         return 45u;
     step(17);
-    iosleep(2000);                      /* does it stay alive? */
-    if ((v = reg(0, 0, 0x841u, 0)) < 0)
-        return 46u;
-    w[6] |= (uint32_t)v << 8;
-    if ((v = reg(0, 0, 3, 0)) < 0)
+    iosleep(1000);
+    if ((v = reg(0, 0, 3, 0)) < 0)      /* still alive? */
         return 47u;
-    w[6] |= (uint32_t)v;
-    return v & 2 ? 0 : 48u;
+    return v & 2 ? scan() : 48u;
 }
 
 static uint32_t sdio_part(void)
@@ -612,19 +712,23 @@ static uint32_t try_it(void)
 {
     uintptr_t apb = ml_io_map(AP_APB_PA, 0x3000u), ckg = ml_io_map(AP_CKG_PA, 0x1000u), aon = ml_io_map(AON_PA, 0x3000u),
               pin = ml_io_map(PIN_PA, 0x1000u);
-    uint32_t pd, vol, aux_was, eb_was, clk_was, err = 0;
+    uint32_t pd, vol, pa, aux_was, eb_was, clk_was, err = 0;
     uart = ml_io_map(UART_PA, 0x1000u);
     gpio = ml_io_map(GPIO_PA, 0x1000u);
     if (!apb || !ckg || !aon || !pin || !uart || !gpio || j3_pmic_map())
         return 1u;
-    if (j3_pmic_read(PMIC_PD, &pd) || j3_pmic_read(PMIC_VDDCON, &vol))
+    if (j3_pmic_read(PMIC_PD, &pd) || j3_pmic_read(PMIC_VDDCON, &vol) || j3_pmic_read(PMIC_VDDPA, &pa))
         return 2u;
     aux_was = rd(aon + 4u) & AUX0_EB;
     eb_was = rd(apb) & UART0_EB;
     clk_was = rd(ckg + UART0_CLK);
     step(2);
-    if (!(pd & VDDCON_PD))
+    if (!(pd & VDDCON_PD) || !(pd & VDDPA_PD))
         return 3u;                      /* on already: somebody else uses it */
+    if ((pa & 0xffu) < 205u || (pa & 0xffu) > 215u) {
+        w[5] = pa;
+        return 7u;                      /* not 3.25 to 3.35 V */
+    }
     if (rd(aon + AUX0_CLK) & 0xfu)
         return 4u;                      /* not as in TWRP: look first */
     if (rd(pin + 0x120u) != PIN_TXD)    /* only this chip is on these two pins; values as in TWRP */
@@ -652,6 +756,8 @@ static uint32_t try_it(void)
         err = 5u;
     if (!err && (j3_pmic_read(PMIC_PD, &pd) || j3_pmic_write(PMIC_PD, pd & ~VDDCON_PD)))
         err = 6u;
+    if (!err && (j3_pmic_read(PMIC_PD, &pd) || j3_pmic_write(PMIC_PD, pd & ~VDDPA_PD)))
+        err = 8u;
     if (!err) {
         wr(aon + 4u + REG_SET, AUX0_EB);
         iosleep(2);
@@ -662,10 +768,11 @@ static uint32_t try_it(void)
         if (!err)
             err = try_sdio(ckg, pin);
     }
-    /* off again, whatever happened; three tries, because the supply must not stay on */
+    /* off again, whatever happened; three tries, because the supplies must not stay on */
+    wr(gpio + RST_BANK, rd(gpio + RST_BANK) & ~0x20u);
     reset_pin(0);
     for (vol = 0; vol < 3u; vol++) {
-        if (!j3_pmic_read(PMIC_PD, &pd) && (pd & VDDCON_PD || !j3_pmic_write(PMIC_PD, pd | VDDCON_PD)))
+        if (!j3_pmic_read(PMIC_PD, &pd) && ((pd & (VDDCON_PD | VDDPA_PD)) == (VDDCON_PD | VDDPA_PD) || !j3_pmic_write(PMIC_PD, pd | VDDCON_PD | VDDPA_PD)))
             break;
         iosleep(1);
     }
@@ -697,7 +804,7 @@ static void wifi_thread(void *arg, int r)
     w[1] |= err << 8;
     w[7] += ((ticks() - t0) / 33u) & 0xffffu;
     if (!err)
-        step(18);
+        step(22);
     publish();
     for (;;)
         iosleep(3600000u);

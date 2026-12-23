@@ -2,9 +2,11 @@
 #include <assert.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include "../tools/xnushim_j3/wcn_frame.h"
 #include "../tools/xnushim_j3/wcn_sdio.h"
+#include "../tools/xnushim_j3/wcn_msg.h"
 
 static uint32_t feed(struct wcn_rx *r, const uint8_t *b, uint32_t n)
 {
@@ -61,6 +63,47 @@ int main(void)
             assert(96000000u / (2 * (d + 1)) <= i);
         }
         assert(wcn_div(96000000u, 400000u) == 119);
+    }
+    {   /* messages: made after the driver's structures; two beacons of one network, one of another, an answer, scan done */
+        static const uint8_t open[8] = { 1, 0, 2, 0x4a, 0x33, 0, 0, 1 };
+        uint32_t p[25], rx[256], n = 8, k, cut;
+        uint8_t *b = (uint8_t *)rx;
+        struct wcn_seen s;
+        assert(wcn_msg(p, MSG_OPEN, open, 8, 7) == 76);
+        assert(p[0] == 0x004c0100u && p[1] == 0x00081600u && p[15] == 7 && p[16] == p[1] && !memcmp(&p[17], open, 8));
+        assert(wcn_msg(p, MSG_CLOSE, open, 1, 0) == 72 && p[18] == 0);
+        memset(rx, 0, sizeof(rx));
+        memcpy(b + n, "\x01\x16\x04\x00\x00\x00\x00\x00", 8); n += 8;
+        for (k = 0; k < 3; k++) {
+            uint8_t *f = b + n;
+            f[1] = EV_SCAN_FRAME; f[2] = 8 + 41;                /* 49 bytes, filled up to 52 */
+            f[6] = k == 2 ? 11 : 6; f[8] = (uint8_t)(-70 + (int)k); f[9] = 0xff; f[10] = 41;
+            f[12 + 16] = 0xaa; f[12 + 21] = k == 2 ? 2 : 1;
+            n += 4 + 52;
+        }
+        b[n + 1] = EV_SCAN_DONE; n += 4;
+        memset(b + n, 0xff, 4); n += 4;
+        memset(&s, 0, sizeof(s));
+        wcn_take(&s, rx, n);
+        assert(s.messages == 5 && s.frames == 3 && s.nets == 2 && s.best == -68 && s.channels == (1u << 6 | 1u << 11));
+        assert(s.open_ok == 0x100 && !s.scan_ok && s.done == 1);
+        for (cut = 0; cut < n; cut++) {                         /* cut off anywhere: never reads past the end */
+            uint32_t *c = malloc((cut + 3) & ~3u);
+            memcpy(c, rx, cut);
+            memset(&s, 0, sizeof(s));
+            wcn_take(&s, c, cut);
+            free(c);
+        }
+        srand(1);
+        for (k = 0; k < 20000; k++) {
+            uint32_t len = (uint32_t)rand() % 200, *c = malloc((len + 3) & ~3u), i2;
+            for (i2 = 0; i2 < len; i2++)
+                ((uint8_t *)c)[i2] = (uint8_t)(rand() % 3 ? rand() % 12 : i2 % 4 == 1 ? EV_SCAN_FRAME : rand());
+            memset(&s, 0, sizeof(s));
+            wcn_take(&s, c, len);
+            assert(s.nets <= 32);
+            free(c);
+        }
     }
     puts("wcn OK");
     return 0;

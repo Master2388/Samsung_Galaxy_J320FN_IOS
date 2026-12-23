@@ -1,0 +1,93 @@
+/* Messages for the Wi-Fi chip's main firmware (wifi.c; tests/wcn_test.c), after drivers/net/wireless/sc2331 (GPL-2.0):
+ * wlan_cmd.h, wlan_fifo.h.  All numbers low byte first. */
+#define MSG_SCAN        4u
+#define MSG_OPEN        22u
+#define MSG_CLOSE       23u
+#define EV_SCAN_DONE    130u
+#define EV_SCAN_FRAME   138u
+#define MSG_HEAD        64u             /* one block in front: interface, count, length, 14 message heads, counter */
+#define MSG_TX          1024u           /* always sent in pieces of this size */
+#define MSG_RX_MAX      12288u
+
+/* one command with up to 32 bytes into p, MSG_HEAD + 36 bytes; returns the length in whole words */
+static uint32_t wcn_msg(uint32_t *p, uint32_t cmd, const uint8_t *d, uint32_t n, uint32_t count)
+{
+    uint8_t *b = (uint8_t *)p;
+    uint32_t i, len = MSG_HEAD + 4u + ((n + 3u) & ~3u);
+    for (i = 0; i < (MSG_HEAD + 36u) / 4u; i++)
+        p[i] = 0;
+    p[0] = 1u << 8 | len << 16;         /* interface 0, one message */
+    p[1] = cmd << 8 | n << 16;          /* type 0 = command */
+    p[15] = count;
+    p[16] = p[1];
+    for (i = 0; i < n && i < 32u; i++)
+        b[MSG_HEAD + 4u + i] = d[i];
+    return len;
+}
+
+/* what came back; only numbers leave the kernel, no names or addresses of networks */
+struct wcn_seen {
+    uint32_t messages, frames, nets, channels;  /* channels: bit n = something heard on channel n */
+    int32_t best;                               /* strongest signal as the chip gives it */
+    uint32_t open_ok, scan_ok, done;            /* 0x100 | low byte of the chip's code */
+    uint32_t net[32][2];                        /* to count each network once */
+};
+
+/* the received data is in strongly ordered memory: only aligned words are read there */
+static uint32_t wcn_b(const volatile uint32_t *p, uint32_t o) { return p[o >> 2] >> (8u * (o & 3u)) & 0xffu; }
+static uint32_t wcn_h(const volatile uint32_t *p, uint32_t o) { return wcn_b(p, o) | wcn_b(p, o + 1u) << 8; }
+
+static void wcn_scan_frame(struct wcn_seen *s, const volatile uint32_t *p, uint32_t o, uint32_t n)
+{
+    uint32_t i, a, b, ch, len;
+    int32_t sig;
+    if (n < 8u)
+        return;
+    ch = wcn_h(p, o + 2u);
+    sig = (int16_t)wcn_h(p, o + 4u);
+    len = wcn_h(p, o + 6u);
+    if (wcn_b(p, o) != 0 || len < 37u || len + 8u > n)
+        return;
+    if (!s->frames || sig > s->best)
+        s->best = sig;
+    s->frames++;
+    if (ch && ch < 15u)
+        s->channels |= 1u << ch;
+    o += 8u + 16u;                      /* the sender's network address in the 802.11 head */
+    a = wcn_h(p, o) | wcn_h(p, o + 2u) << 16;
+    b = wcn_h(p, o + 4u);
+    for (i = 0; i < s->nets; i++)
+        if (s->net[i][0] == a && s->net[i][1] == b)
+            return;
+    if (s->nets < 32u) {
+        s->net[s->nets][0] = a;
+        s->net[s->nets++][1] = b;
+    }
+}
+
+/* one block from channel 8 or 9 with several messages */
+static void wcn_take(struct wcn_seen *s, const volatile uint32_t *p, uint32_t n)
+{
+    uint32_t o = 8u, type, sub, len;
+    while (o + 4u <= n) {
+        type = wcn_b(p, o) & 0x7fu;
+        sub = wcn_b(p, o + 1u);
+        len = wcn_h(p, o + 2u);
+        if (type == 0x7fu || sub == 0xffu || len > n - o - 4u)
+            return;
+        s->messages++;
+        if (type == 1u) {
+            uint32_t code = 0x100u | (len ? wcn_b(p, o + 4u) : 0);
+            if (sub == MSG_OPEN)
+                s->open_ok = code;
+            if (sub == MSG_SCAN)
+                s->scan_ok = code;
+        } else if (type == 0 && sub == EV_SCAN_DONE)
+            s->done = 1;
+        else if (type == 0 && sub == EV_SCAN_FRAME)
+            wcn_scan_frame(s, p, o + 4u, len);
+        else if (type > 2u)
+            return;
+        o += 4u + ((len + 3u) & ~3u);
+    }
+}
