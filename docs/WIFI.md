@@ -1,6 +1,6 @@
 # Wi-Fi: what we know and the plan
 
-Started 23 December 2026. **The chip runs its main firmware and signals that it is ready** (from TWRP, see below). It has been sent the radio settings, too. iOS's kernel can switch the chip on, load its first program (Run 187) and talk to it over SDIO with our own driver (Run 188); there is no network yet.
+Started 23 December 2026. **The chip runs its main firmware and signals that it is ready** (from TWRP, see below). It has been sent the radio settings, too. iOS's kernel can switch the chip on, load its first program (Run 187) talk to it over SDIO with our own driver (Run 188), and start its main firmware with this phone's radio settings (Run 189); there is no network yet.
 
 ## Hardware
 
@@ -94,7 +94,7 @@ half has to be written new after Samsung's GPL driver (`drivers/net/wireless/sc2
 4. Our own driver in iOS's kernel, up to a list of networks in the log:
    - 4a. **Done (Run 187):** power, first program over the serial line.
    - 4b. **Done (Run 188):** our own SDIO driver, chip number `0x233102`.
-   - 4c. **Built, not tested (Run 189):** main firmware and radio settings from a file on SYSTEM.
+   - 4c. **Done (Run 189):** main firmware and radio settings from a file on SYSTEM.
    - 4d. Scan.
 5. `en0`, connect to a WPA2 network, Settings and Safari.
 

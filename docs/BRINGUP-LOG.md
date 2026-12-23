@@ -4503,9 +4503,9 @@ Wi-Fi part 4b. Still no network.
 - 0 of 145,168 drawing jobs failed; storage healthy.
 - **Not tested yet:** larger transfers, more than one data line, a faster clock, the data-ready line.
 
-## Run 189 (flashed 24 Dec, started 01:10:45, result pending): iOS's kernel sends the main firmware and radio settings to the Wi-Fi chip
+## Run 189 (booted 24 Dec 01:10:45): iOS's kernel sends the main firmware and radio settings to the Wi-Fi chip
 
-**Untested until it has booted.** Wi-Fi part 4c. Still no network.
+Wi-Fi part 4c. Still no network.
 
 - **File on SYSTEM:** `/usr/share/j3wifi.bin`, 790,528 bytes: `sc2331_fw.bin` filled up to `0xc0000`, then this phone's 4096 bytes of radio settings.
   `tools/mkxnu_j3.py` makes it from `fw/wifi/`; it is not in this repository. The kernel reads it with its own `vnode_open` and `vn_rdwr` and
@@ -4523,3 +4523,12 @@ Wi-Fi part 4b. Still no network.
   firmware, channels, functions; bytes and time. Expected: `00170012 00233102` (23 answers) if the fast speed works at the first try.
 - **KERNEL and SYSTEM change** (SYSTEM: only the new file). Build options as in Run 187.
 - boot.img sha256 `6c650034bb8ffb50a033bb2b5a771539c70cb2d75a828e0e8abb1621dace4da0`. All host tests pass.
+
+**Result: works. `[J3W] 00170012 00233102 00380201 ecf78800 00000000 00e00002 00730fe1`.**
+
+- **Proven:** file read and sum right; fast speed at the first try; all 23 answers; firmware sent in 224 ms; ready signal 56 ms after "run"; settings
+  written without an error; 2 s later the chip still answers. No controller error at any step; the supply switch register reads `ecf7` again afterwards.
+- **The GPIO bank does remember the edge** with the interrupt off: only the latch had seen the signal, not the watched line.
+- **Not proven:** that the firmware uses the radio settings; only a scan can show that.
+- 0 of 80,987 drawing jobs failed; storage healthy. One of the waits for the panel took 88 ms (15.5 ms was the longest in Run 186). It came more than
+  one log interval after the Wi-Fi test had ended, so not from that; the cause is not known.
