@@ -4226,7 +4226,7 @@ Result (user report and var178). Storage healthy, no failed drawing jobs:
   `-[SBSoundController _playAVItem:forSound:]`, "Failed to create AVController", because `mediaserverd` (sound) is switched off.
   Only SpringBoard restarted (pid 15, then 50); kernel and backboardd ran on. Alarms probably do the same (not tested).
 
-## Run 176 (built and tested on the Mac, not flashed): timers end silently, recorder for the stopwatch
+## Run 176 (booted 23 Dec 22:19): timers end with their message; one picture of the digits stays at its first content
 
 - `j3probe.c`: `-[SBSoundController _playAVItem:forSound:]` is skipped while there is no sound service, so SpringBoard should no longer end itself
   when a timer runs out. Log line `SOUND skipped`. Whether the alert then appears is not known yet. Other kinds of sound take other ways and
@@ -4235,3 +4235,19 @@ Result (user report and var178). Storage healthy, no failed drawing jobs:
   and the finished picture in 16 bands, each as a check number. A number that comes back means old content; the first place where that happens
   is where the fault is. The order in which the panel shows the pictures is not recorded.
 - No fix for the flicker in this build. While it records, the stopwatch may run a little less smoothly.
+
+Result (user report and var179). Storage healthy, no failed drawing jobs:
+
+- **Timer fixed:** "Timer Done" appears, `SOUND skipped` is in the log, SpringBoard keeps running. No sound, as expected. Alarms not tested.
+- **Digits:** the timer changes between 1:00 and the current number, down to 18 s and probably to the end (user). So one of at least two pictures
+  keeps the content it had first, and the other one is right.
+- **The recorder never started:** it asked for an upload in every picture. With one stuck picture there are pictures without one.
+- **Run 175's change was switched off by a mistake in it.** It took the seed that `IOSurfaceLock` gives back. IOSurface's code shows that this is
+  only a note of the surface's last *unlock in the same program* (+0x48, written nowhere else), so 0 at the first copy, and 0 meant "never
+  copy again". That is why `up=` stayed 0, and Run 175's "the digits do not come this way" was wrong. `IOSurfaceGetSeed` reads the shared, real one.
+- The older check that skips unchanged surfaces used the same number and can skip a changed one.
+- Still a guess until it has run: that the stuck picture is such a surface.
+
+## Next (not built)
+
+- Use `IOSurfaceGetSeed` in both places; let the recorder start when at least every fourth picture brings an upload.

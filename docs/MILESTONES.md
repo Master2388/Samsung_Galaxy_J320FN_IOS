@@ -131,7 +131,7 @@ Working: Home Screen and several apps, starting from eMMC without a host, two CP
   their own parts with the CPU.
 * Wi-Fi (SDIO Marlin), audio (SPRD codec/ADI), charging control (SM5701),
   sensors, saving time changes to the clock.
-* Faster app opening (mostly the programs' own work on the CPU), flickering stopwatch digits, restart when a timer ends, automatic lock, serial number and model name in Settings.
+* Faster app opening (mostly the programs' own work on the CPU), flickering stopwatch and timer digits, automatic lock, serial number and model name in Settings.
 * Done: Home Screen, apps, stable boot from eMMC without a host.
 
 ## M6 — Camera, mobile network and the remaining hardware (**future plans, not started**)

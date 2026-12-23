@@ -47,12 +47,12 @@ supply your own legal iOS 9.3.5 IPSW and stock firmware/backups.
 
 ## What works and what does not
 
-As of Run 175 (23 December 2026). Every run is described in
+As of Run 176 (23 December 2026). Every run is described in
 [`docs/BRINGUP-LOG.md`](docs/BRINGUP-LOG.md).
 
 | Works | Not yet |
 |---|---|
-| Lock Screen, Home Screen, search, keyboard, app switcher (Run 172) | Apps take about a second to open; the digits of the stopwatch flicker; the Home Screen restarts when a timer ends (no sound service yet) |
+| Lock Screen, Home Screen, search, keyboard, app switcher (Run 172) | Apps take about a second to open; the digits of the stopwatch and the timer flicker; timers end without a sound |
 | Control Center (Run 163), opened by a workaround | iOS's own detection of the swipe for it |
 | Settings, Calculator, Clock, Calendar, Health; Weather and Stocks open, without data | Notes stays black, Camera does not start, some apps have black bars |
 | Date and time from the phone's own clock | Time changes made in iOS are not saved to that clock |
