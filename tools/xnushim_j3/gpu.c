@@ -33,6 +33,7 @@ uint32_t j3_gpu_id_check(uint32_t gp, const uint32_t *pp)
 
 #ifndef J3_HOST_TEST
 void j3_gpu_start(void);
+volatile uint32_t j3_gpu_line;       /* the test owns the text line at the bottom of the screen */
 #ifndef J3_GPU_TEST
 void j3_gpu_start(void) { }
 #else
@@ -88,6 +89,27 @@ static inline void wr(uintptr_t a, uint32_t v)
     __asm__ volatile("dsb" ::: "memory");
 }
 
+extern void j3_status_line(const char *s);
+static char *put_hex(char *p, uint32_t v, int digits)
+{
+    while (digits--)
+        *p++ = "0123456789abcdef"[v >> (4 * digits) & 15u];
+    *p++ = ' ';
+    return p;
+}
+
+/* Shown and stored before the step is tried, so that a freeze names the step. */
+static void gpu_mark(volatile struct gpu_share *g, uint32_t step)
+{
+    char b[16], *p = b;
+    g->step = step;
+    *p++ = 'G'; *p++ = 'P'; *p++ = 'U'; *p++ = ' ';
+    p = put_hex(p, step, 2);
+    *p = 0;
+    j3_status_line(b);
+    __asm__ volatile("dsb" ::: "memory");
+}
+
 /* Up to about 10 ms, or 1 ms with want_wait = 33 ticks. */
 static int gpu_wait(uintptr_t a, uint32_t mask, uint32_t want, uint32_t limit)
 {
@@ -114,7 +136,7 @@ static uint32_t gpu_contact(volatile struct gpu_share *g)
     uint32_t off, i, ver[MALI_PP_COUNT];
     if (!pmu || !aon || !apb || !gpu)
         return 1;
-    g->step = 1;                                    /* power; these two blocks are always on */
+    gpu_mark(g, 1);                                    /* power; these two blocks are always on */
     wr(pmu + REG_SET + PMU_SOFT_RST, 1u << 4);
     wr(pmu + REG_CLR + PMU_GPU_CFG, 1u << 25);
     if (gpu_wait(pmu + PMU_STATUS0, 0xfu << 24, 0, 328u))
@@ -128,11 +150,11 @@ static uint32_t gpu_contact(volatile struct gpu_share *g)
     g->pwr = rd(pmu + PMU_STATUS0);
     if ((g->pwr >> 24 & 0xfu) || (rd(pmu + PMU_SOFT_RST) & (1u << 4)))
         return 4;
-    g->step = 2;                                    /* first access inside the graphics block */
+    gpu_mark(g, 2);                                    /* first access inside the graphics block */
     wr(apb + 4u, (rd(apb + 4u) & ~0x37u) | CLK_153M6);
     g->clk = rd(apb + 4u);
     gpu_pause(33u);
-    g->step = 3;                                    /* switch on the geometry and pixel parts */
+    gpu_mark(g, 3);                                    /* switch on the geometry and pixel parts */
     wr(gpu + M_PMU_MASK, 0);
     wr(gpu + M_PMU_DELAY, 0xffffu);
     off = rd(gpu + M_PMU_STATUS);
@@ -144,12 +166,12 @@ static uint32_t gpu_contact(volatile struct gpu_share *g)
             return 5;
         wr(gpu + M_PMU_CLEAR, 1u);
     }
-    g->step = 4;
+    gpu_mark(g, 4);
     g->l2_size = rd(gpu + M_L2_SIZE);
     g->gp_ver = rd(gpu + M_GP_VERSION);
     for (i = 0; i < MALI_PP_COUNT; i++)
         g->pp_ver[i] = ver[i] = rd(gpu + M_PP_VERSION(i));
-    g->step = 5;
+    gpu_mark(g, 5);
     i = j3_gpu_id_check(g->gp_ver, ver);
     return i ? 0x10u | i << 8 : 0;
 }
@@ -167,7 +189,7 @@ static uint32_t gpu_draw(volatile struct gpu_share *g)
     uint32_t f[GJ_FRAME], wb[GJ_WB], i, j, t0, raw, bad;
     if (!gpu)
         return 1;
-    g->step = 6;
+    gpu_mark(g, 6);
     gj_build(mem);
     for (i = 0; i < MALI_PP_COUNT; i++)
         gj_paint(mem, i);
@@ -178,7 +200,7 @@ static uint32_t gpu_draw(volatile struct gpu_share *g)
     wr(gpu + M_L2_READS, 0x1cu);
     for (i = 0; i < MALI_PP_COUNT; i++) {
         uintptr_t mmu = gpu + M_PPMMU(i), pp = gpu + M_PP(i);
-        g->step = 7u + 2u * i;
+        gpu_mark(g, 7u + 2u * i);
         wr(pp + PP_MASK, 0);                            /* polled, no interrupts */
         wr(pp + PP_LIMIT, 0xc0ffe000u);
         wr(pp + PP_CTRL, 1u);                           /* stop its bus, then reset */
@@ -201,7 +223,7 @@ static uint32_t gpu_draw(volatile struct gpu_share *g)
         wr(mmu + 8u, 0);
         if (gpu_wait(mmu + 4u, 1u, 1u, 328u))
             return 0x30u + i;
-        g->step++;
+        gpu_mark(g, g->step + 1u);
         gj_frame(f, wb, i, colour[i]);
         for (j = 0; j < GJ_FRAME; j++)
             wr(pp + 4u * j, f[j]);
@@ -227,34 +249,55 @@ static uint32_t gpu_draw(volatile struct gpu_share *g)
         if (bad)
             return 0x60u + 0x10u * bad + i;
     }
-    g->step = 11;
+    gpu_mark(g, 11);
     return 0;
 }
 #endif
+
+static void gpu_after(uint32_t seconds)
+{
+    uint64_t dl = 0;
+    gpu_deadline(seconds, 1000000000u, &dl);
+    gpu_tc_enter(gpu_tc, 0u, 0u, 0u, (uint32_t)dl, (uint32_t)(dl >> 32), 0u, 0u, 1u);
+}
 
 static void gpu_step(void *p0, void *p1)
 {
     uint8_t *cp = commpage_ptr;
     volatile struct gpu_share *g = (volatile struct gpu_share *)(cp + GPU_SHARE_OFF);
+    char b[40], *p = b;
     (void)p0; (void)p1;
+    if (j3_gpu_line) {                              /* second call: give the line back */
+        j3_gpu_line = 0;
+        return;
+    }
     if (!cp)
         return;
+    j3_gpu_line = 1;
+    gpu_pause(3277u);                               /* a frame being copied finishes first */
     g->magic = GPU_MAGIC;
     g->err = gpu_contact(g);
 #if J3_GPU_TEST >= 2
     if (!g->err)
         g->err = gpu_draw(g);
 #endif
+    *p++ = 'G'; *p++ = 'P'; *p++ = 'U'; *p++ = ' ';
+    p = put_hex(p, g->step, 2);
+    *p++ = g->err ? 'E' : 'O'; *p++ = g->err ? 'R' : 'K'; *p++ = ' ';
+    p = put_hex(p, g->err, 4);
+    p = put_hex(p, g->raw, 8);
+    p = put_hex(p, g->pixel, 8);
+    *p = 0;
+    j3_status_line(b);
+    gpu_after(60u);
 }
 
-/* One attempt, a minute after the display starts. */
+/* One attempt, three minutes after the display starts, when the home screen is up. */
 void j3_gpu_start(void)
 {
-    uint64_t dl = 0;
     if (gpu_tc || !(gpu_tc = gpu_tc_alloc(gpu_step, 0)))
         return;
-    gpu_deadline(60u, 1000000000u, &dl);
-    gpu_tc_enter(gpu_tc, 0u, 0u, 0u, (uint32_t)dl, (uint32_t)(dl >> 32), 0u, 0u, 1u);
+    gpu_after(180u);
 }
 #endif
 #endif

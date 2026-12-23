@@ -3294,6 +3294,8 @@ Run 140 plus the touch driver's first hardware test. It does not pass touches to
   processor, gives it page tables and lets it fill one 128x128 picture; the CPU checks every pixel. Nothing
   reaches the screen. Work memory is the unused 464 KiB below the framebuffer (`0x9eb00000`).
   Results: `[J3G]` lines, step 11 and err 0 = passed (error codes in `gpu.c`).
+- It starts 3 minutes after the display and shows each step on the bottom text line before trying it, so a
+  freeze names the step. The result stays for a minute: `GPU step OK|ER err raw pixel`.
 - Proven on the Mac only (`tests/gpu_job_test.c`): the page tables let the chip write only to those two
   pictures. The job registers and tile list are identical to those of m0xnu's `mali400.c`. The kernel links.
 - m0xnu also has the iOS side: an OpenGL ES 1.1/2.0 driver bundle (`gpu/ios-gl`) on a patched Mesa.

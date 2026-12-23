@@ -114,6 +114,10 @@ static void fb_status(const char *s)
     }
 }
 
+/* For the graphics test (gpu.c), which holds the line for itself while it runs. */
+extern volatile uint32_t j3_gpu_line;
+void j3_status_line(const char *s) { fb_status(s); }
+
 static void status_hex(char *b, uint32_t *p, uint32_t v, int digits)
 {
     static const char hx[] = "0123456789abcdef";
@@ -204,7 +208,7 @@ void exy_debug_poll(void)
         b[p++] = ' ';
         status_dec(b, &p, exy_apt_ticks);
         b[p] = 0;
-        if (!exy_display_active || still >= 80u)
+        if (!j3_gpu_line && (!exy_display_active || still >= 80u))
             fb_status(b);
     } else if (!exy_display_active) {
         char b[40];

@@ -50,6 +50,7 @@ extern volatile uint32_t exy_display_active;
 
 static void *vsync_tc;
 static uint64_t vsync_next_dl;
+extern volatile uint32_t j3_gpu_line;  /* gpu.c */
 volatile uint32_t disp_swaps;         /* also read by emmc.c, exy_debug_poll */
 
 extern void (*volatile exy_fb_putc)(char);
@@ -128,7 +129,9 @@ static uint32_t blit_surface(void *surf)
     uint32_t seg_off = 0, seg_pa = 0, seg_end = 0;
     uint32_t rows_done = 0;
 
-    for (uint32_t y = 0; y < DISP_H; y++) {
+    /* While the graphics test shows its progress, leave the text line at the bottom alone. */
+    uint32_t rows = j3_gpu_line ? 1248u : DISP_H;
+    for (uint32_t y = 0; y < rows; y++) {
         uint32_t row_off = y * src_stride;
         uint32_t row_dst = y * DISP_STRIDE;
         uint32_t x = 0;
