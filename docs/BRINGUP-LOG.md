@@ -3839,7 +3839,7 @@ Result (var160, photo IMG_1267):
   before iOS itself can use the chip.
 - The phone was on USB power, so the log cannot say what a black screen costs.
 
-## Run 161 (built, UNTESTED): bigger storage, whole screen dark, time zone, Control Center log
+## Run 161 (flashed, booted 23 Dec 13:54, result pending): bigger storage, whole screen dark, time zone, Control Center log
 
 - Kernel with `J3_VAR=big` and the enlarged `/var` (below), made from var163: 9 changed blocks, everything else identical.
 - Screen off covers the whole screen, also during the graphics test.
@@ -3847,6 +3847,10 @@ Result (var160, photo IMG_1267):
 - `j3probe` logs each condition for the Control Center swipe (`CC ...`). iOS also refuses system gestures while it
   thinks a folder is scrolling; whether that is the cause here is a guess.
 - The graphics test measures clearing, one layer, blending, four layers and a smaller area separately.
+- **Flashing mistake, repaired before the restart:** TWRP's BusyBox `dd` counts bytes in 32 bits. The volume's last block
+  (1283071, past 4 GiB) went to block 234495 instead, and reading it back with `dd` wrapped the same way and looked
+  right. The checksum of the first GiB did not match and showed it. That block was free and empty. `tools/j3blk.c` now
+  does positions past 4 GiB; the stray block was cleared, and the first GiB and the last block verified.
 - boot.img sha256 `d9ec6ee6...f4d5`, rootfs `1b9ba892...1f4a`.
 
 ### Bigger storage: 1 GiB to 4.9 GiB

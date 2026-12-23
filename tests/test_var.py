@@ -29,6 +29,7 @@ def volume(blocks=40000, used=(0, 1, 2, 3, 9, 10, 500)):
     struct.pack_into(">3I", h, 40, BS, blocks, blocks - len(used) - 1)
     struct.pack_into(">QII2I", h, 112, 2 * BS, BS, 2, 1, 2)
     img[1024:1536] = h
+    img[-1024:-512] = h
     return img
 
 
@@ -58,9 +59,13 @@ class Var(unittest.TestCase):
                 f.write(img + b"\xff" * BS * 8)
             with open(t + "/adb", "w") as f:
                 f.write('#!/bin/sh\nif [ "$1" = get-state ]; then echo recovery; else eval "$2"; fi\n')
+            with open(t + "/blk", "w") as f:        # stands in for tools/j3blk.c
+                f.write('#!/bin/sh\nshift; d=$1; shift\nwhile [ $# -gt 0 ]; do dd if=$d bs=4096 skip=$1 count=$2 '
+                        '2>/dev/null; shift 2; done\n')
+            os.chmod(t + "/blk", stat.S_IRWXU)
             os.chmod(t + "/adb", stat.S_IRWXU)
-            code = ("import sys;sys.path.insert(0,%r);import pull_var as p;p.DEV=%r;p.pull('9');"
-                    "p.unpack('var9.runs.gz','out.img')" % (ROOT + "/tools", t + "/userdata"))
+            code = ("import sys;sys.path.insert(0,%r);import pull_var as p;p.DEV=%r;p.BLK=%r;p.push_tool=lambda:0;p.pull('9');"
+                    "p.unpack('var9.runs.gz','out.img')" % (ROOT + "/tools", t + "/userdata", t + "/blk"))
             subprocess.run([sys.executable, "-c", code], cwd=t, check=True, stdout=subprocess.DEVNULL,
                            env={**os.environ, "PATH": t + ":" + os.environ["PATH"]})
             with open(t + "/out.img", "rb") as f:

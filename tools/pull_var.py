@@ -12,6 +12,7 @@ import sys
 
 BS = 4096
 DEV = "/dev/block/platform/sdio_emmc/by-name/userdata"
+BLK = "/tmp/j3blk"
 
 
 def used_runs(bm, total, gap=64):
@@ -29,8 +30,17 @@ def used_runs(bm, total, gap=64):
 
 
 def dd(runs):
-    cmd = "".join(f"dd if={DEV} bs={BS} skip={s} count={c} 2>/dev/null;" for s, c in runs)
+    """tools/j3blk.c on the phone: BusyBox dd wraps at 4 GiB."""
+    cmd = f"{BLK} r {DEV} " + " ".join(f"{s} {c}" for s, c in runs)
     return subprocess.Popen(["adb", "exec-out", cmd], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE)
+
+
+def push_tool():
+    src = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "out", "j3blk")
+    if not os.path.exists(src):
+        raise SystemExit("out/j3blk is missing: run make j3blk")
+    subprocess.run(["adb", "push", src, BLK], check=True, stdin=subprocess.DEVNULL, capture_output=True)
+    subprocess.run(["adb", "shell", "chmod 755 " + BLK], check=True, stdin=subprocess.DEVNULL)
 
 
 def read(runs):
@@ -55,6 +65,7 @@ def pull(number):
     out = f"var{number}.runs.gz"
     if os.path.exists(out):
         raise SystemExit(out + " already exists")
+    push_tool()
     first = read([(0, 1)])
     total, ext = bitmap_extents(first)
     runs = used_runs(read(ext), total)
@@ -74,6 +85,8 @@ def pull(number):
                 left -= len(d)
     if p.stdout.read(1) or p.wait() or read([(0, 1)]) != first:
         raise SystemExit("the copy is not consistent")
+    if read([(total - 1, 1)])[BS - 1024:BS - 512][:2] != b"H+":
+        raise SystemExit("the end of the volume is not where it should be")
     os.rename(out + ".part", out)
     print(out, os.path.getsize(out) >> 20, "MiB: complete")
 
