@@ -4370,7 +4370,7 @@ Why: in Run 181 backboardd spent about 45 to 50 ms of processor time on each pic
   only afterwards says that it will draw into them, so the new code had shared them too. The check of the write address worked.
 - Nothing is known yet about speed or about reading app pictures directly. Storage is healthy.
 
-## Run 183: the screen's own pictures are never shared (built, not flashed yet)
+## Run 183 (flashed 23 Dec, started 23:41:27, result pending): the screen's own pictures are never shared
 
 **Untested until it has booted.** Only the OpenGL library changes, plus its hash in the kernel.
 
