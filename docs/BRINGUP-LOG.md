@@ -4202,3 +4202,16 @@ Result (user report and var177). Storage healthy, no failed drawing jobs:
 - **Launch times did not clearly change:** Settings 1,007 ms (1,053), Clock 900 ms (949 and 901). "About the same, maybe slightly better" (user).
   So the driver was not what holds launches up; most of the time is now programs' own work.
 - **Stopwatch still flickers.** The driver's lines show it at 29 pictures a second, one drawing job each. Cause still not known.
+
+## Run 175 (built and tested on the Mac, not flashed): changed app pictures are copied again
+
+- User: the digits flicker all the time, only the digits, also with Control Center open.
+- **Not the cause:** the Clock app picks its last digits partly at random; run in an emulator that steps back at most 0.02 s, about once a second or
+  less. The picture hand-over in `disp.c`/`flip.h` keeps the order. Memory of apps is never read by the chip directly (selector 10 does not exist here).
+- **Fault found in our graphics driver, from QuartzCore's code:** `bind_image_impl` links a surface to a texture only the first time. When the
+  picture changes, `Image::update_iosurface` only locks and unlocks the surface, which raises its seed. Apple's chip reads the surface itself;
+  our texture is a copy, and nobody looked at the seed when it was used again. An app that draws into a few pictures in turn gets old ones.
+  That this is what the stopwatch shows is very likely, but not proven until it has run.
+- **Change:** `gles_mesa.c` compares the seed before every draw and copies again if it differs, not for pictures the chip draws into itself.
+  `tex_fresh.h`, `tests/tex_fresh_test.c` (three pictures in turn: 297 of 300 old before, 0 after). `[FPS]` lines count the copies: `up=`.
+- Cost: one more copy per changed picture. Other things that change often (labels, progress bars) may have had the same fault.

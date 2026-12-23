@@ -128,6 +128,7 @@ extern void  *IOSurfaceGetBaseAddressOfPlane(void *surf, size_t plane);
 extern size_t IOSurfaceGetBytesPerRow(void *surf);
 extern size_t IOSurfaceGetBytesPerRowOfPlane(void *surf, size_t plane);
 extern size_t IOSurfaceGetPlaneCount(void *surf);
+extern uint32_t IOSurfaceGetSeed(void *surf);
 extern size_t IOSurfaceGetWidth(void *surf);
 extern size_t IOSurfaceGetHeight(void *surf);
 extern void  *CFRetain(void *cf);
@@ -211,6 +212,7 @@ GLenum wrap_ClientWaitSync(void *sync, GLbitfield flags, uint32_t tlo, uint32_t 
 void wrap_WaitSync(void *sync, GLbitfield flags, uint32_t tlo, uint32_t thi);
 
 #include "gl_disp_entries.h"
+#include "tex_fresh.h"
 
 #define MAX_CTX     32
 #define MAX_IOSURF  512
@@ -245,6 +247,7 @@ struct iosurf_binding {
     struct pipe_resource *pt;
     uint32_t w, h, plane, invert;
     uint32_t fmt, type, seed;
+    uint32_t seen, ifmt;                /* textures: IOSurfaceGetSeed before the copy, format to copy with */
     uint32_t bound_fpa;
     uint32_t shown;                     /* bound_fpa has been on the panel */
     uint32_t zc_va;
@@ -261,6 +264,7 @@ struct fbo_attach {
     GLuint obj_id;
 };
 
+static uint32_t g_tex_refreshed;       /* app pictures copied again because they changed */
 static pthread_mutex_t gld_mtx = PTHREAD_MUTEX_INITIALIZER;
 static pthread_mutex_t gles_mtx = PTHREAD_MUTEX_INITIALIZER;
 
@@ -1186,11 +1190,11 @@ static int flush_current_fbo_iosurf(char tag)
                             uint32_t dt = t1 - win_t0;
                             uint32_t fps10 = dt ? (300000u / dt) : 0u;
                             uint32_t sub_ms = (g_mali_sub_us - win_sub0) / 1000u;
-                            kperf_log("[FPS] 30f=%ums (%u.%u) act=%u sub=%u d=%u j=%u rl=%u/%u cpu=%u\n",
+                            kperf_log("[FPS] 30f=%ums (%u.%u) act=%u sub=%u d=%u j=%u rl=%u/%u cpu=%u up=%u\n",
                                       dt, fps10 / 10u, fps10 % 10u, win_act, sub_ms, win_d,
                                       lima_stat_jobs - win_j0,
                                       lima_stat_reloads - win_r0,
-                                      lima_stat_reload_skips - win_s0, thread_cpu_ms() - win_cpu0);
+                                      lima_stat_reload_skips - win_s0, thread_cpu_ms() - win_cpu0, g_tex_refreshed);
                             win_n = 0u; win_d = 0u; win_act = 0u;
                         }
                     }
@@ -1782,14 +1786,17 @@ void wrap_Clear(GLbitfield mask)
     mark_current_fbo_dirty();
 }
 
+static void refresh_textures(void);
 void wrap_DrawArrays(GLenum mode, GLint first, GLsizei count)
 {
+    refresh_textures();
     _mesa_DrawArrays(mode, first, count);
     mark_current_fbo_dirty();
 }
 
 void wrap_DrawElements(GLenum mode, GLsizei count, GLenum type, const void *indices)
 {
+    refresh_textures();
     _mesa_DrawElements(mode, count, type, indices);
     mark_current_fbo_dirty();
 }
@@ -2196,6 +2203,8 @@ static void bind_iosurf_slot(void *owner, int is_rb, GLuint obj_id, void *surf, 
         slot->fmt = fmt;
         slot->type = type;
         slot->seed = seed;
+        slot->seen = 0;
+        slot->ifmt = 0;
         slot->bound_fpa = 0;
         slot->shown = 0;
         slot->zc_va = zc_va;
@@ -2217,6 +2226,58 @@ extern void _mesa_update_renderbuffer_surface(struct gl_context *ctx, struct gl_
 
 static uint32_t g_bb_swap_next = 0;
 
+/* tls_cur_ctx is set */
+static uint8_t surface_to_gl(void *surf, uint32_t target, uint32_t ifmt, uint32_t w, uint32_t h, uint32_t fmt,
+                             uint32_t type, uint32_t plane, uint32_t invert);
+
+static void note_seen(void *owner, GLuint tex, void *surf, uint32_t seen, uint32_t ifmt)
+{
+    pthread_mutex_lock(&gles_mtx);
+    struct iosurf_binding *b = find_iosurf_locked(owner, 0, tex);
+    if (b && b->surf == surf) {
+        b->seen = seen;
+        b->ifmt = ifmt;
+    }
+    pthread_mutex_unlock(&gles_mtx);
+}
+
+/* Before every draw: copy app pictures again that have changed since (tex_fresh.h). */
+static void refresh_textures(void)
+{
+    struct mali_gles_ctx *c = tls_cur_ctx;
+    struct gl_context *glctx = c && c->st ? c->st->ctx : NULL;
+    if (!glctx || !is_backboardd_proc())
+        return;
+    void *owner = ctx_owner(c);
+    GLuint unit = glctx->Texture.CurrentUnit;
+    for (GLuint u = 0; u < 8u; u++) {
+        struct gl_texture_object *t = glctx->Texture.Unit[u].CurrentTex[TEXTURE_2D_INDEX];
+        struct iosurf_binding old;
+        int stale = 0;
+        if (!t || !t->Name)
+            continue;
+        pthread_mutex_lock(&gles_mtx);
+        struct iosurf_binding *b = find_iosurf_locked(owner, 0, t->Name);
+        if (b && b->surf && b->ifmt && b->seen != IOSurfaceGetSeed(b->surf) &&
+            tex_stale(b->seed, b->seen, IOSurfaceGetSeed(b->surf),
+                      b->dirty || find_fbo_for_iosurf_locked(c, 0, t->Name))) {
+            old = *b;
+            CFRetain(old.surf);
+            stale = 1;
+        }
+        pthread_mutex_unlock(&gles_mtx);
+        if (!stale)
+            continue;
+        if (u != glctx->Texture.CurrentUnit)
+            _mesa_ActiveTexture_no_error(GL_TEXTURE0 + u);
+        surface_to_gl(old.surf, GL_TEXTURE_2D, old.ifmt, old.w, old.h, old.fmt, old.type, old.plane, old.invert);
+        CFRelease(old.surf);
+        g_tex_refreshed++;
+    }
+    if (unit != glctx->Texture.CurrentUnit)
+        _mesa_ActiveTexture_no_error(GL_TEXTURE0 + unit);
+}
+
 static uint8_t swiz_texImageIOSurface(void *self, void *cmd,
                                       void *surf, uint32_t target, uint32_t ifmt,
                                       uint32_t w, uint32_t h, uint32_t fmt,
@@ -2230,6 +2291,12 @@ static uint8_t swiz_texImageIOSurface(void *self, void *cmd,
     mali_ensure_current_by_gli(gli_ctx);
     if (!tls_cur_ctx)
         return 0;
+    return surface_to_gl(surf, target, ifmt, w, h, fmt, type, plane, invert);
+}
+
+static uint8_t surface_to_gl(void *surf, uint32_t target, uint32_t ifmt, uint32_t w, uint32_t h, uint32_t fmt,
+                             uint32_t type, uint32_t plane, uint32_t invert)
+{
     void *owner = ctx_owner(tls_cur_ctx);
 
     if (target == GL_RENDERBUFFER) {
@@ -2350,7 +2417,7 @@ static uint8_t swiz_texImageIOSurface(void *self, void *cmd,
             : NULL;
 
         GLuint tex_id = (texObj && texObj->Name) ? texObj->Name : tls_cur_ctx->bound_tex;
-        uint32_t cur_seed = 0;
+        uint32_t cur_seed = 0, seen = IOSurfaceGetSeed(surf);   /* before the copy: a change meanwhile is seen next time */
         struct pipe_resource *tex_pt = NULL;
         if (IOSurfaceLock(surf, 1 /* kIOSurfaceLockReadOnly */, &cur_seed) == 0) {
             int skip_unchanged = 0;
@@ -2367,6 +2434,7 @@ static uint8_t swiz_texImageIOSurface(void *self, void *cmd,
             }
             if (skip_unchanged) {
                 IOSurfaceUnlock(surf, 1, NULL);
+                note_seen(owner, tex_id, surf, seen, (uint32_t)m_ifmt);
                 return 1;
             }
 
@@ -2529,6 +2597,7 @@ static uint8_t swiz_texImageIOSurface(void *self, void *cmd,
             IOSurfaceUnlock(surf, 1, NULL);
         }
         bind_iosurf_slot(owner, 0, tex_id, surf, w, h, plane, invert, m_fmt, m_type, cur_seed, tex_pt, 0u, 0u);
+        note_seen(owner, tex_id, surf, seen, (uint32_t)m_ifmt);
         return 1;
     }
     return 0;
