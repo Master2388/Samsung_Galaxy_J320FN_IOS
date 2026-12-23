@@ -908,6 +908,7 @@ static void rep_cc_show(id self, SEL cmd, id g)
  * Watch the kernel's finger positions (commpage + 0xe00, struct tp_share: fingers from byte 64, six bytes each);
  * half a second after such a swipe, log what iOS thinks, and open Control Center if iOS has not. */
 extern int usleep(unsigned int us);
+static volatile int finger_recent;
 static id cc_gesture;
 typedef void (*add_gesture_fn_t)(id, SEL, id, unsigned);
 ORIG(add_gesture, add_gesture_fn_t);
@@ -952,6 +953,7 @@ static void *cc_watch(void *arg)
         if (w[0] != 0x4a335450u || (w[1] & 1)) continue;
         down = w[14] && (f[0] >> 8);
         if (down) {
+            finger_recent = 25;
             x = f[1]; y = f[2];
             if (!was) { from_edge = y >= 1235; x0 = x; held = 0; }
             held++;
@@ -1209,8 +1211,8 @@ static void log_perf(void)
     const volatile unsigned *t = (const volatile unsigned *)0xffff4d80u;
     unsigned i;
     if (t[0] != 0x4a335046u) return;
-    wstr("[J3F] lost0,lost1,late0,late1 | flips,slow,unlatched,copies | binds,swaps | jobs,failed,err,raw,gp,pp,fault,init | 256MHz: full,ticks,other,ticks | 384MHz: the same | clk,sleeps");
-    for (i = 1; i < 29; i++) { wstr(" "); whex(t[i]); }
+    wstr("[J3F] lost0,lost1,late0,late1 | flips,slow,unlatched,copies | binds,swaps | jobs,failed,err,raw,gp,pp,fault,init | pace: pictures,draw,show,ios | full,ticks,other,ticks | clk,sleeps | ram clk,pll");
+    for (i = 1; i < 31; i++) { wstr(" "); whex(t[i]); }
     wraw("\n", 1);
 }
 
@@ -1246,6 +1248,58 @@ static void log_io(void)
     }
 }
 
+/* How fast is the RAM?  Once: write and copy 8 MiB, much more than the caches hold. */
+static void log_ram(void)
+{
+    void *(*p_malloc)(unsigned long) = (void *(*)(unsigned long))dlsym((void *)-2, "malloc");
+    extern void *memset(void *, int, unsigned long);
+    extern void *memcpy(void *, const void *, unsigned long);
+    void (*p_free)(void *) = (void (*)(void *))dlsym((void *)-2, "free");
+    extern unsigned long long mach_absolute_time(void);
+    int (*p_tb)(void *) = (int (*)(void *))dlsym((void *)-2, "mach_timebase_info");
+    struct { unsigned numer, denom; } tb = {0, 0};
+    const unsigned half = 4u << 20;
+    unsigned char *p = p_malloc && p_free && p_tb ? p_malloc(2 * half) : 0;
+    volatile unsigned sum = 0;
+    unsigned long long t[4];
+    unsigned i, s = 0;
+    if (!p) return;
+    p_tb(&tb);
+    memset(p, 1, 2 * half);
+    t[0] = mach_absolute_time();
+    memset(p, 2, 2 * half);
+    t[1] = mach_absolute_time();
+    memcpy(p, p + half, half);
+    t[2] = mach_absolute_time();
+    for (i = 0; i < 2 * half; i += 32) s += *(volatile unsigned *)(p + i);
+    t[3] = mach_absolute_time();
+    sum = s; (void)sum;
+    p_free(p);
+    wstr("[J3R] ram ticks: write 8M,copy 4M,read 8M | numer,denom");
+    for (i = 0; i < 3; i++) { wstr(" "); wdec((unsigned long)(t[i + 1] - t[i])); }
+    wstr(" "); wdec(tb.numer); wstr(" "); wdec(tb.denom);
+    wraw("\n", 1);
+}
+
+/* While a finger is down and shortly after: what is SpringBoard's main thread doing? */
+static volatile int finger_recent;
+static void *swipe_sampler(void *arg)
+{
+    unsigned left = 400;
+    (void)arg;
+    while (left) {
+        unsigned *list = 0, count = 0, i;
+        usleep(30000);
+        if (finger_recent <= 0) continue;
+        finger_recent--;
+        if (p_task_threads(mach_task_self_, &list, &count)) continue;
+        if (count) { wstr("[J3W] "); sample_thread(list[0], 0); left--; }
+        for (i = 0; i < count; i++) p_port_deallocate(mach_task_self_, list[i]);
+        p_vm_deallocate(mach_task_self_, (unsigned)list, count * sizeof(*list));
+    }
+    return 0;
+}
+
 static void *sampler_main(void *arg)
 {
     unsigned self = p_thread_self(), ticks = 0;
@@ -1266,6 +1320,7 @@ static void *sampler_main(void *arg)
             p_port_deallocate(mach_task_self_, list[i]);
         }
         p_vm_deallocate(mach_task_self_, (unsigned)list, count * sizeof(*list));
+        if (ticks == 14 && !in_setup) log_ram();
         if (++ticks % SAMPLE_SYNC == 0 && p_fsync) p_fsync(2);
     }
     return 0;
@@ -1306,7 +1361,7 @@ static void start_sampler(void)
     *(void **)&p_after_f = dlsym(dflt, "dispatch_after_f");
     *(void **)&p_time = dlsym(dflt, "dispatch_time");
     p_main_q = dlsym(dflt, "_dispatch_main_q");
-    if (objc_getClass("SBControlCenterController")) p_pthread_create(&t, 0, cc_watch, 0);
+    if (objc_getClass("SBControlCenterController")) { p_pthread_create(&t, 0, cc_watch, 0); p_pthread_create(&t, 0, swipe_sampler, 0); }
 }
 
 __attribute__((constructor)) static void probe_init(void)

@@ -3947,6 +3947,21 @@ Result (var160, photo IMG_1267):
   The probe now logs half a second after a swipe from the bottom edge what iOS thinks (`CC swipe`), and opens
   Control Center with iOS's own `presentAnimated:` if iOS has not and allows it. A workaround, not the cause.
 
+## Run 164 (built, UNTESTED): show pictures sooner, measure the rest
+
+- **Found by reading the code:** a finished picture was only noticed at the next 60 Hz tick, and iOS was only told a full tick
+  after that. A drawing of 25 ms could so take about 50 ms before the next picture was begun. Now the graphics worker
+  points the display at a picture as soon as it is finished; the tick only confirms it. How much this gains is open.
+- The driver does not wait for the chip at the end of a picture (all flips looked at are plain flushes), so chip and processor
+  could already overlap; nothing was changed there.
+- Clock: 384 MHz right after the first job.
+- **Measured in this run:** `[J3F] pace` (how long pictures wait for drawing, for the display and for iOS), RAM clock
+  registers (only read), `[J3R]` time to write, copy and read RAM, `[J3W]` what SpringBoard's main thread does
+  during a swipe, `[BBS]` (`backboardd.log`) what `backboardd` does while drawing. The profiles cost some speed themselves; both
+  stop by themselves (400 and 500 samples).
+- `gettimeofday` in `backboardd` appears to count whole seconds only (every `[FPS]` time is a multiple of 1000 ms); the driver's
+  statistics now use `mach_absolute_time`.
+
 ## Real date and time (works, Run 159)
 
 - `tools/xnushim_j3/rtc.c` reads the power chip's clock (PMIC + `0x80`: seconds, minutes, hours, days since

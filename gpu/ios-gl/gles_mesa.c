@@ -36,12 +36,17 @@ extern const char *getprogname(void);
 
 static uint32_t now_ms(void)
 {
-    struct timeval tv;
-    gettimeofday(&tv, NULL);
-    return (uint32_t)(tv.tv_sec * 1000u + (uint32_t)(tv.tv_usec / 1000u));
+    /* gettimeofday only counts whole seconds on this port */
+    static struct { uint32_t numer, denom; } tb;
+    extern uint64_t mach_absolute_time(void);
+    extern int mach_timebase_info(void *);
+    if (!tb.denom)
+        mach_timebase_info(&tb);
+    return tb.denom ? (uint32_t)(mach_absolute_time() * tb.numer / tb.denom / 1000000u) : 0u;
 }
 
 static int is_backboardd_proc(void);
+#include "bb_sampler.h"
 __attribute__((format(printf, 1, 2)))
 void kperf_log(const char *fmt, ...);
 void kperf_log(const char *fmt, ...)
@@ -1116,6 +1121,8 @@ static int flush_current_fbo_iosurf(char tag)
                         c->first_draw_ms = 0u;
                         win_d += draws;
                         (void)t0;
+                        bb_frames++;
+                        bb_sampler_start();
                         if (++win_n == 30u) {
                             uint32_t dt = t1 - win_t0;
                             uint32_t fps10 = dt ? (300000u / dt) : 0u;

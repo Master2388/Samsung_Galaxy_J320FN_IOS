@@ -220,14 +220,45 @@ static void show_at(uint32_t pa)
     j3_flips[0]++;
 }
 
+/* The worker of mali.c shows a picture the moment it is finished, the 60 Hz tick does the rest: one at a time. */
+static uint32_t flip_busy;
+static int flip_lock(uint32_t tries)
+{
+    while (__atomic_exchange_n(&flip_busy, 1u, __ATOMIC_ACQUIRE))
+        if (!--tries)
+            return 0;
+    return 1;
+}
+static void flip_unlock(void) { __atomic_store_n(&flip_busy, 0u, __ATOMIC_RELEASE); }
+
+/* Where the time of a picture goes, only while pictures follow each other within 150 ms.  1/32768 s:
+ * [0] pictures, [1] asked for until drawn, [2] drawn until on the panel, [3] waiting for iOS to ask for the next one */
+volatile uint32_t j3_pace[4];
+extern uintptr_t gpt0;
+static uint32_t pace_ask, pace_drawn, pace_done;
+static uint32_t pace_now(void) { return ~*(volatile uint32_t *)(gpt0 + 0x30u); }
+
+void j3_flip_drawn(void)
+{
+    if (!next_pa || !j3_mali_done(next_seq) || !flip_lock(1u))
+        return;                         /* if the lock is taken, the tick is looking at it right now */
+    if (next_pa && j3_mali_done(next_seq) && !ds.dark) {
+        pace_drawn = pace_now();
+        show_at(next_pa);
+        next_pa = 0;
+    }
+    flip_unlock();
+}
+
 /* 1 = the picture asked for is on the panel, so the swap is complete */
-static int flip_poll(void)
+static int flip_check(void)
 {
     if (next_pa) {
         if (!j3_mali_done(next_seq) && ++next_wait < 30u)
             return 0;                   /* still being drawn */
         if (next_wait >= 30u)
             j3_flips[1]++;
+        pace_drawn = pace_now();
         show_at(next_pa);
         next_pa = 0;
         return !latch_wait;
@@ -241,6 +272,29 @@ static int flip_poll(void)
         latch_wait = 0;
     }
     return 1;
+}
+
+static int flip_poll(void)
+{
+    int r;
+    if (!flip_lock(1u))
+        return 0;
+    r = flip_check();
+    flip_unlock();
+    return r;
+}
+
+static void pace_complete(void)
+{
+    uint32_t now = pace_now(), all = now - pace_done;
+    if (pace_ask && all < 32768u * 150u / 1000u && pace_ask - pace_done < all) {
+        j3_pace[0]++;
+        j3_pace[1] += (int32_t)(pace_drawn - pace_ask) > 0 ? pace_drawn - pace_ask : 0;
+        j3_pace[2] += (int32_t)(pace_drawn - pace_ask) > 0 ? now - pace_drawn : now - pace_ask;
+        j3_pace[3] += pace_ask - pace_done;
+    }
+    pace_done = now;
+    pace_ask = 0;
 }
 
 static uint32_t surface_page(void *surf)
@@ -266,8 +320,11 @@ static void go_dark(void)
         for (i = 0; i < n; i++)
             fb[i] = 0;
         __asm__ volatile("dsb sy" ::: "memory");
+        i = (uint32_t)flip_lock(100000u);
         next_pa = 0;
         show_at(DISP_FB_PA);
+        if (i)
+            flip_unlock();
         ds.dark = 1;
         ds.offs++;
     }
@@ -292,8 +349,10 @@ static int vbl_gated_action(void *owner, void *a0, void *a1, void *a2, void *a3)
 {
     (void)a0; (void)a1; (void)a2; (void)a3;
     uint8_t *s = (uint8_t *)owner;
-    if (flip_poll() && *(void **)(s + 0x918))
+    if (flip_poll() && *(void **)(s + 0x918)) {
+        pace_complete();
         iomfb_swap_complete(owner, 1);
+    }
     iomfb_vbl_notify(owner, FRAME_NS);
     if (*(uint32_t *)(s + 0x92c))
         iomfb_vbl_clients(owner, *(uint32_t *)(s + 0x58),
@@ -320,7 +379,7 @@ static void perf_publish(void)
         return;
     w += PERF_SHARE_OFF / 4u;
     if (!ok) {
-        for (i = 0; i < 29u; i++)
+        for (i = 0; i < 31u; i++)
             if (w[i])
                 return;                 /* in use after all */
         ok = 1;
@@ -334,7 +393,18 @@ static void perf_publish(void)
     for (i = 0; i < 8u; i++)
         w[11u + i] = j3_mali_stat[i];
     for (i = 0; i < 10u; i++)
-        w[19u + i] = j3_mali_perf[i];
+        w[19u + i] = i < 4u ? j3_pace[i] : j3_mali_perf[i];
+    {                                   /* only read: clock source and divider of the RAM controller, its PLL */
+        static uintptr_t ckg, aon;
+        if (!ckg) {
+            ckg = disp_io_map(0x402d0000u, 0x1000u);
+            aon = disp_io_map(0x402e0000u, 0x1000u);
+        }
+        if (ckg && aon) {
+            w[29] = *(volatile uint32_t *)(ckg + 0x58u);
+            w[30] = *(volatile uint32_t *)(aon + 0x4cu);
+        }
+    }
     w[0] = 0x4a335046u;                 /* J3PF */
 }
 
@@ -453,9 +523,11 @@ void exy_clcd_swap_begin(uint8_t *self)
     void *surf0 = s0 ? s0 : (s1 ? s1 : s2);
     uint32_t nz = 0, pa = surf0 ? j3_scan_lookup(surface_page(surf0)) : 0;
     if (pa && dispc) {                  /* drawn by the graphics chip: shown by flip_poll when it is finished */
-        next_pa = pa;
+        pace_ask = pace_drawn = pace_now();
         next_seq = j3_mali_queued();
         next_wait = 0;
+        __asm__ volatile("dmb" ::: "memory");
+        next_pa = pa;                   /* last: the worker may show it from here on */
         flip_poll();                    /* normally finished already: on the panel at the next frame */
         nz = DISP_H;
     } else if (surf0) {

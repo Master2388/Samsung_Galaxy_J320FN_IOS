@@ -280,13 +280,13 @@ static uint32_t run_gp(const uint32_t *r)
     return 0;
 }
 
-/* Clock: 256 MHz first (gpu.c), 384 MHz after four minutes, so that one run measures both.  Only between jobs.
+/* Clock: 256 MHz while starting (gpu.c), 384 MHz after the first job (Run 163: no failures).  Only between jobs.
  * After any failed job back to 256 MHz for good. */
 #define GPU_APB_PA  0x60100000u
 #define CLK_LOW     2u
 #define CLK_HIGH    4u
-#define CLK_WAIT    (240u * 32768u)
-/* for the log: [0..3] at 256 MHz: full-screen jobs, their ticks, other jobs, their ticks; [4..7] the same at 384;
+#define CLK_WAIT    0u
+/* for the log: [4..7] full-screen jobs, their ticks, other jobs, their ticks;
  * [8] clock register, [9] sleeps while waiting for pixels */
 volatile uint32_t j3_mali_perf[10];
 static uintptr_t apb;
@@ -356,12 +356,13 @@ static uint32_t run_pp(const struct pp_submit *p)
     t = ticks() - t0;
     j3_mali_stat[5] += t;
     /* frame[10], [11]: width - 1, height - 1 */
-    i = (clk_high ? 4u : 0u) + ((p->frame[10] + 1u) * (p->frame[11] + 1u) >= 720u * 1280u ? 0u : 2u);
+    i = 4u + ((p->frame[10] + 1u) * (p->frame[11] + 1u) >= 720u * 1280u ? 0u : 2u);
     j3_mali_perf[i]++;
     j3_mali_perf[i + 1u] += t;
     return err;
 }
 
+extern void j3_flip_drawn(void);           /* disp.c */
 static uint32_t run_job(const struct job *j)
 {
     uint32_t err;
@@ -405,6 +406,8 @@ static void worker(void *arg, int r)
         clock_step(last_err);
         mtx_lock(mtx);
         done_seq = j.seq;
+        if (J3_GL >= 2)
+            j3_flip_drawn();
         __asm__ volatile("dsb" ::: "memory");
         status[0] = j.seq;
         wakeup((void *)&done_seq, 0, 0);
