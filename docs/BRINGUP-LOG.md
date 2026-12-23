@@ -4270,9 +4270,9 @@ Result (user report and var180). Storage healthy, no failed drawing jobs:
 - One program first (Maps), with the copying route that `gles_mesa.c` already has for apps; then all apps, with protection against programs that
   crash or misbehave; then drawing straight into the app's surface (selector 10).
 
-## Run 178 (built 23 Dec, not flashed yet): Maps may draw with the graphics chip
+## Run 178 (flashed 23 Dec, result pending): Maps may draw with the graphics chip
 
-Built and tested on the Mac only; nothing below has run on the phone.
+Flashed to KERNEL and SYSTEM and read back correctly at 22:38. Nothing below is confirmed on the phone yet.
 
 - **Access:** the kernel lets Maps use the chip, no other app. Finished pictures go to the app's surface by copying (no selector 10 yet).
 - **Protection of the screen:** an app has at most 3 jobs waiting, a job is stopped after 0.5 s (screen: 2 s), after 3 failed jobs the app gets no
