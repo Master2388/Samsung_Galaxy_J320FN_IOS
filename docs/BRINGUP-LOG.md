@@ -4293,9 +4293,9 @@ Result (user report and var181). Storage healthy, no failed drawing jobs, everyt
 - **Not shown yet:** steady drawing in an app (two pictures only), its speed, and what happens when an app's job fails.
 - Maps takes about 1.3 s to open (2.2 s the first time).
 
-## Run 179 (built 23 Dec, not flashed yet): the graphics chip for all apps, and a cube to test it
+## Run 179 (flashed 23 Dec, result pending): the graphics chip for all apps, and a cube to test it
 
-Built and tested on the Mac only; nothing below has run on the phone.
+Flashed to KERNEL and SYSTEM and read back correctly at 22:49. Nothing below is confirmed on the phone yet.
 
 - **Access:** every program except SpringBoard may draw with the chip, up to six at a time. Limits as in Run 178.
 - **Wipe:** when a program closes its connection, its 56 MiB are cleared (`bzero_phys`, 0x800c0f5c) before the next one gets them. The time in ms is in
