@@ -3698,6 +3698,20 @@ interrupt controller, which reports two. So iOS programs should not pick their o
   charging; `0x0008` no USB. This matches the tester's unplugging. Charger settings unchanged.
 - TWRP is reached by taking the battery out; the button combination does not work from iOS.
 
+## Run 155 (built, UNTESTED): battery level in iOS, restart to TWRP, first GPU test
+
+- KERNEL and SYSTEM. `J3_GPU_TEST=2 J3_BATTERY=1 J3_CPUS=2 J3_MEM=big`. boot.img sha256 `59b02e40...feb8`, rootfs
+  sha256 `14187cd6...e56e`, 47 SYSTEM blocks changed. Probe CDHash `c8f541cc842167f6b0577161440c51c172424b91`,
+  j3touchd `54d6a36d346d3bc07704155076cc9bad0e42972b`; all 17 hashes once.
+- **Battery level:** starts from the voltage, then counts charge in and out (2600 mAh), with a slow pull towards the
+  voltage. Reported through iOS's own `IOPMPowerSource`, with addresses and call order from m0xnu. Never 0 and
+  never "critical", so a wrong reading cannot make iOS shut down. Charging itself is not touched.
+- **Restart to TWRP:** volume down + home for about 3.5 s. j3touchd syncs and calls `reboot(0)`; the kernel leaves
+  Samsung's "recovery" value (`0x12345674` at internal memory `0xf90`) and lets the chip watchdog reset the phone.
+  The phone's own bootloader compares that value with the same pattern. If iOS hangs, the kernel restarts
+  anyway 28 s after the hold began.
+- **GPU test:** see "GPU contact test". Runs 3 minutes after the display starts.
+
 ## Battery gauge and charger, reading only (both work, Run 154)
 
 - `tools/xnushim_j3/battery.c`, built with `J3_BATTERY=1`: reads the SC2723 gauge (PMIC + `0x500`) and the SM5701

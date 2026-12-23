@@ -118,6 +118,8 @@ extern void CFRelease(CFTypeRef);
 extern uint64_t mach_absolute_time(void);
 extern long write(int, const void *, size_t);
 extern int usleep(unsigned);
+extern void sync(void);
+extern int reboot(int);
 extern int setpriority(int, unsigned, int);
 extern uint32_t mach_thread_self(void);
 extern int thread_policy_set(uint32_t, uint32_t, const uint32_t *, uint32_t);
@@ -304,7 +306,7 @@ int main(void)
     struct rep r[RING];
     /* time-constraint thread, in 32.768 kHz ticks: 2 ms of work every 16 ms, within 6 ms */
     static const uint32_t rt[4] = { 524u, 66u, 197u, 1u };
-    uint32_t held = 0, btn_seen = 0, seen = 0, ticks = 0, logged = 0, i, k;
+    uint32_t held = 0, btn_seen = 0, combo = 0, seen = 0, ticks = 0, logged = 0, i, k;
     void *dev, *client = 0;
     int have_seen = 0, rc;
 
@@ -347,6 +349,21 @@ int main(void)
                 }
                 btn_seen = c;
             }
+        }
+        /* Volume down + home for about 3.5 s: a proper restart.  The kernel sees the same hold and
+         * makes it end in TWRP (tools/xnushim_j3/buttons.c). */
+        if (btn[0] != 0x4a33424eu || btn[1] != 9u)
+            combo = 0;
+        else if (!combo)
+            combo = (uint32_t)mach_absolute_time() | 1u;
+        else if ((uint32_t)mach_absolute_time() - combo > 114688u) {
+            LOG("restart to TWRP asked\n");
+            sync();
+            usleep(1000000);
+            sync();
+            rc = reboot(0);
+            LOG("reboot failed %d\n", rc);
+            usleep(30000000);
         }
         seq = sh->h.w[W_SEQ];
         total = sh->h.w[W_REPORTS];

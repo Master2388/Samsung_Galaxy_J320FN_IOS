@@ -23,7 +23,7 @@ void symlink(void){} void gettimeofday(void){} void settimeofday(void){}
 void open(void){} void write(void){} void close(void){} void setsid(void){} void unlink(void){} void dup2(void){}
 void usleep(void){} void snprintf(void){} void strlen(void){} void memset(void){} void memcpy(void){}
 void mach_absolute_time(void){} int mach_task_self_; int bootstrap_port;
-void mach_thread_self(void){} void thread_policy_set(void){} void setpriority(void){}
+void mach_thread_self(void){} void thread_policy_set(void){} void setpriority(void){} void sync(void){} void reboot(void){}
 void bootstrap_look_up(void){} void dlopen(void){} void dlsym(void){}
 __asm__(".align 2\n.globl dyld_stub_binder\ndyld_stub_binder:\n bx lr\n");
 EOF

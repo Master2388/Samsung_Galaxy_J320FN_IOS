@@ -258,9 +258,11 @@ static void wdt_load_ca7(uint32_t ticks)
             break;
 }
 
+volatile uint32_t j3_restarting;     /* set by j3_restart_recovery in buttons.c: stop feeding */
+
 static void wdt_feed(void)
 {
-    if (!wdt_ap)
+    if (!wdt_ap || j3_restarting)
         return;
     /* chip watchdog on ADI (WDT at ADI slave +0x40) */
     uint32_t f = j3_adi_lock();
@@ -669,9 +671,12 @@ void exy_set_utc_time(void *self, uint32_t sec, uint32_t usec)
 /* ---- halt/restart: keep the panic screen visible, feed watchdog ---- */
 extern volatile uint32_t exy_early_len;
 extern void (*volatile exy_panic_snap_fn)(void);
+void (*volatile j3_halt_fn)(void);   /* set by buttons.c */
 int exy_halt_restart(unsigned type)
 {
     (void)type;
+    if (j3_halt_fn)
+        j3_halt_fn();                   /* does not return if a restart to TWRP was asked for */
     {
         const char *m = "\n[j3xnu] halt_restart (panic)\n";
         while (*m)

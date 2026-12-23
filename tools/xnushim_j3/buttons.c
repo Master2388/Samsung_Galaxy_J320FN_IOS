@@ -103,14 +103,63 @@ extern int j3_pmic_write(uint32_t off, uint32_t v);
 #define btn_deadline ((void (*)(uint32_t, uint32_t, uint64_t *))0x8001edbd)
 #define commpage_ptr (*(uint8_t *volatile *)0x80457114)
 
-static uintptr_t kpd;
+/* Volume down + home held for 3 s: restart into TWRP.  j3touchd sees the same hold and asks iOS for a
+ * proper restart, which saves the files first and ends in exy_halt_restart.  If iOS does not get that
+ * far within 25 s, restart anyway. */
+#define COMBO        (BTN_HOME | BTN_VOLDN)
+#define COMBO_HOLD   (3u * 32768u)
+#define COMBO_FORCE  (28u * 32768u)
+
+static uintptr_t kpd, iram;
 static void *btn_tc;
 static struct btn_share *bs;
-static uint32_t keypad_held, eic_held, eic_ok, setup_done;
+static uint32_t keypad_held, eic_held, eic_ok, setup_done, combo_since, combo_on;
+static uint32_t recovery_req;
+extern volatile uint32_t j3_restarting;      /* shim_hw.c */
+extern void (*volatile j3_halt_fn)(void);
+extern uintptr_t gpt0;
 static struct btn_log blog = { 0, 1 };
 
 static inline uint32_t rd(uintptr_t a) { return *(volatile uint32_t *)a; }
 static inline void wr(uintptr_t a, uint32_t v) { *(volatile uint32_t *)a = v; }
+
+/* As Samsung's kernel does for "reboot recovery" (sec-reboot.c, sys_reset.c): leave a note for the
+ * bootloader in internal memory and in the power chip, then let the chip watchdog run out.  The
+ * bootloader of this phone checks the same address for the same pattern. */
+#define INFORM2          0xf8cu
+#define INFORM3          0xf90u
+#define PMIC_RST_MONITOR 0x924u
+#define WDG              0x40u          /* PMIC: +0 low, +4 high, +8 control, +20 lock */
+static void restart_recovery(void)
+{
+    uint32_t v;
+    if (j3_restarting)
+        return;                         /* a second call would restart the countdown */
+    j3_restarting = 1;
+    if (iram) {
+        wr(iram + INFORM2, 0x12345678u);
+        wr(iram + INFORM3, 0x12345674u);
+    }
+    j3_pmic_write(PMIC_RST_MONITOR, 0x20u);
+    if (!j3_pmic_read(PMIC_MOD_EN, &v))
+        j3_pmic_write(PMIC_MOD_EN, v | 1u << 2);
+    if (!j3_pmic_read(PMIC_RTC_EN, &v))
+        j3_pmic_write(PMIC_RTC_EN, v | 1u << 2);
+    j3_pmic_write(WDG + 0x20u, 0xe551u);
+    j3_pmic_write(WDG + 0x08u, 1u << 2);
+    j3_pmic_write(WDG + 0x04u, 0);
+    j3_pmic_write(WDG + 0x00u, 16384u);         /* half a second */
+    j3_pmic_write(WDG + 0x08u, 1u << 1 | 1u << 2 | 1u << 3);    /* count, then reset */
+}
+
+static void on_halt(void)
+{
+    if (!recovery_req)
+        return;
+    restart_recovery();
+    for (;;)
+        ;
+}
 
 static int pmic_set(uint32_t off, uint32_t bits)
 {
@@ -123,6 +172,8 @@ static int pmic_set(uint32_t off, uint32_t bits)
 static void btn_setup(void)
 {
     uintptr_t aon = btn_io_map(AON_APB_PA, 0x3000u);
+    iram = btn_io_map(0, 0x1000u);
+    j3_halt_fn = on_halt;
     kpd = btn_io_map(KPD_PA, 0x1000u);
     if (aon && kpd) {
         wr(aon + 0x1000u + 0x00u, 1u << 8);     /* keypad clock (write-one-to-set) */
@@ -170,6 +221,19 @@ static void btn_step(void *p0, void *p1)
             eic_held = j3_eic_keys(v);
         }
         log_state(&blog, keypad_held | eic_held);
+        if (gpt0) {
+            uint32_t now = ~rd(gpt0 + 0x30u);
+            if (!recovery_req && (keypad_held | eic_held) != COMBO) {
+                combo_on = 0;
+            } else if (!combo_on) {
+                combo_on = 1;
+                combo_since = now;
+            } else if (now - combo_since >= COMBO_FORCE) {
+                restart_recovery();
+            } else if (now - combo_since >= COMBO_HOLD) {
+                recovery_req = 1;
+            }
+        }
         if (blog.changes - 1u != bs->changes) {
             bs->held = keypad_held | eic_held;
             bs->hist = blog.hist;

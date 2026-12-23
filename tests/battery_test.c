@@ -21,6 +21,41 @@ int main(void)
         assert(p >= last && p <= 100);
         last = p;
     }
+    {
+        struct bat_level l = {0};
+        int32_t i, p = 0, q;
+        assert(j3_bat_level(&l, 4000, 0, 5000, 0) == j3_bat_percent(4000, 0));
+        /* 400 mA for one hour (720 polls) takes about 400/2600 = 15 %, whatever the voltage does */
+        struct bat_level d = {0};
+        q = j3_bat_level(&d, 3900, -400, 5000, 0);
+        for (i = 0; i < 720; i++) {
+            int32_t mv = 3900 - i * 110 / 720;
+            p = j3_bat_level(&d, mv, -400, 5000, 0);
+            assert(p <= q && q - p <= 1);
+            q = p;
+        }
+        assert(j3_bat_percent(3900, -400) - p >= 11 && j3_bat_percent(3900, -400) - p <= 26);
+        /* unplugging: Run 154's readings must not make it jump */
+        struct bat_level r = {0};
+        assert(j3_bat_level(&r, 4316, 29, 5000, 0x904) == 100);
+        for (i = 0; i < 24; i++)
+            p = j3_bat_level(&r, 4118, -336, 5000, 0x008);
+        assert(p >= 97 && p <= 100);
+        for (i = 0; i < 24; i++) {      /* USB again: does not fall */
+            q = j3_bat_level(&r, 4314, 89, 5000, 0x804);
+            assert(q >= p);
+            p = q;
+        }
+        /* never 0, never above 100, no overflow */
+        struct bat_level e = {0};
+        for (i = 0; i < 5000; i++) {
+            p = j3_bat_level(&e, 3000, -2000, 20000, 0);
+            assert(p >= 0 && p <= 100 && (i < 1 || p >= 1));
+        }
+        for (i = 0; i < 5000; i++)
+            assert((p = j3_bat_level(&e, 4400, 2000, 20000, 0x804)) >= 1 && p <= 100);
+        assert(p == 100);
+    }
     puts("battery OK");
     return 0;
 }

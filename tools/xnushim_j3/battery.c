@@ -47,6 +47,38 @@ int32_t j3_bat_percent(int32_t mv, int32_t ma)
     return 0;
 }
 
+/* Level for the user, in millionths of a percent: start from the voltage, then count the charge going in
+ * and out, and drift slowly (20 minutes) towards the voltage's opinion.  Never up while unplugged, never
+ * 0, because iOS would shut down on a wrong reading. */
+#define BAT_MAH 2600
+#define ST_VBUS    0x000004u            /* charger status, registers 06-08 */
+#define ST_TOPOFF  0x000100u
+#define ST_DONE    0x000200u
+#define ST_CHGON   0x000800u
+struct bat_level { int32_t micro, shown, started; };
+int32_t j3_bat_level(struct bat_level *l, int32_t mv, int32_t ma, uint32_t ms, uint32_t st)
+{
+    int32_t want = j3_bat_percent(mv, ma) * 1000000, p;
+    int usb = !!(st & ST_VBUS);
+    if (ms > 20000u)
+        ms = 20000u;
+    if (!l->started)
+        l->micro = want;
+    else
+        l->micro += ma * (int32_t)ms / 36 * 10 / BAT_MAH * 100 + (want - l->micro) / 240;
+    if ((usb && st & ST_DONE) || (usb && st & ST_TOPOFF && ma < 100))
+        l->micro = 100000000;
+    if (l->micro > 100000000)
+        l->micro = 100000000;
+    if (l->micro < 1000000)
+        l->micro = 1000000;
+    p = (l->micro + 500000) / 1000000;
+    if (!l->started || (usb ? p > l->shown || p + 2 < l->shown : p < l->shown))
+        l->shown = p;
+    l->started = 1;
+    return l->shown;
+}
+
 /* In the commpage below the touch data; tools/iosbin/j3probe.c logs it.  seq is odd while the
  * kernel is writing.  err: 1 gauge read, 2 gauge switched off, 4 I2C mapping, 8 charger read. */
 #define BAT_SHARE_OFF 0xd00u
@@ -57,7 +89,7 @@ struct bat_share {
     uint32_t raw_v, raw_i, raw_ocv, raw_soc;    /* raw_soc: levels Android saved, UI | raw << 16 */
     uint32_t chg_status;                        /* SM5701 registers 06-08 */
     uint32_t chg_ctl0, chg_ctl1, chg_id;        /* 09-0c, 0d-0e, 15; first register lowest */
-    uint32_t pad;
+    int32_t level;                              /* what iOS is told, 0 = nothing yet */
 };
 _Static_assert(sizeof(struct bat_share) == 0x40u, "commpage layout");
 
@@ -108,6 +140,72 @@ extern uintptr_t gpt0;
                                uint32_t, uint32_t, uint32_t))0x800465e9)
 #define bat_deadline ((void (*)(uint32_t, uint32_t, uint64_t *))0x8001edbd)
 #define commpage_ptr (*(uint8_t *volatile *)0x80457114)
+
+/* iOS's own battery object, IOPMPowerSource.  Addresses for iPhone4,1 13G36 and the order of the calls
+ * from square3ang/m0xnu, tools/xnushim/drivers.c (GPL-3.0).  Reporting only. */
+#define ps_create     ((void *(*)(void))0x8034aa8d)
+#define ps_update     ((void (*)(void *))0x8034ad6d)
+#define ps_external   ((void (*)(void *, int))0x8034ae61)
+#define ps_can_charge ((void (*)(void *, int))0x8034aebd)
+#define ps_installed  ((void (*)(void *, int))0x8034af19)
+#define ps_charging   ((void (*)(void *, int))0x8034af75)
+#define ps_warn       ((void (*)(void *, int))0x8034afd1)
+#define ps_critical   ((void (*)(void *, int))0x8034b02d)
+#define ps_current    ((void (*)(void *, uint32_t))0x8034b089)
+#define ps_max        ((void (*)(void *, uint32_t))0x8034b0dd)
+#define ps_time       ((void (*)(void *, int))0x8034b131)
+#define ps_amps       ((void (*)(void *, int))0x8034b189)
+#define ps_volts      ((void (*)(void *, uint32_t))0x8034b1e1)
+#define ps_adapter    ((void (*)(void *, int))0x8034b291)
+#define ps_prop       ((void (*)(void *, const void *, void *))0x8034ae1d)
+#define svc_attach    ((int (*)(void *, void *))0x803326dd)
+#define svc_register  ((void (*)(void *, uint32_t))0x80333001)
+#define os_symbol     ((void *(*)(const char *))0x8031be39)
+#define OS_TRUE       (*(void *const *)0x80458660)
+#define OS_FALSE      (*(void *const *)0x80458664)
+extern void *volatile j3_display_service;       /* disp.c: the parent */
+static struct bat_level level;
+static void *ps;
+static uint32_t ps_state, last_tick;
+
+static void tell_ios(int32_t pct, int32_t mv, int32_t ma, uint32_t st)
+{
+    int usb = !!(st & ST_VBUS), chg = usb && (st & ST_CHGON) && pct < 100;
+    void *full;
+    if (!ps_state) {
+        if (!j3_display_service)
+            return;
+        ps_state = 2;                           /* one attempt */
+        ps = ps_create();
+        if (!ps || !svc_attach(ps, j3_display_service))
+            return;
+        ps_state = 1;
+    } else if (ps_state == 2) {
+        return;
+    }
+    ps_installed(ps, 1);
+    ps_max(ps, 100u);
+    ps_current(ps, (uint32_t)pct);
+    ps_volts(ps, (uint32_t)mv);
+    ps_amps(ps, ma);
+    ps_external(ps, usb);
+    ps_can_charge(ps, usb);
+    ps_charging(ps, chg);
+    ps_warn(ps, !usb && pct <= 15);
+    ps_critical(ps, 0);                         /* never let iOS shut down on this yet */
+    ps_time(ps, chg ? 60 : pct * 5);
+    ps_adapter(ps, usb ? 500 : 0);
+    full = os_symbol("FullyCharged");
+    if (full) {
+        ps_prop(ps, full, usb && pct >= 100 ? OS_TRUE : OS_FALSE);
+        (*(void (**)(void *))(*(uintptr_t *)full + 0x14u))(full);       /* release */
+    }
+    ps_update(ps);
+    if (ps_state == 1) {
+        ps_state = 3;
+        svc_register(ps, 0);
+    }
+}
 
 static uintptr_t i2c2;
 static void *bat_tc;
@@ -224,10 +322,18 @@ static void bat_poll(void)
         bt->chg_ctl1 = c1;
         bt->chg_id = id;
     }
+    /* The gauge needs a few seconds after it is switched on. */
+    if (!err && bt->polls >= 3u && bt->mv > 3000 && bt->mv < 4500) {
+        uint32_t now = ticks(), dt = now - last_tick;
+        bt->level = j3_bat_level(&level, bt->mv, bt->ma, dt < 655360u ? dt * 125u / 4096u : 20000u, st);
+        last_tick = now;
+    }
     bt->err = err;
     bt->polls++;
     __asm__ volatile("dmb" ::: "memory");
     bt->seq++;
+    if (!err && bt->level)
+        tell_ios(bt->level, bt->mv, bt->ma, st);
 }
 
 static void bat_step(void *p0, void *p1)

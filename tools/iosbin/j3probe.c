@@ -1028,8 +1028,8 @@ static void log_battery(void)
     const volatile unsigned *w = (const volatile unsigned *)0xffff4d00u;
     unsigned i;
     if (w[0] != 0x4a334254u || (w[1] & 1)) return;
-    wstr("[J3B] err,polls,mv,ma,pct,rawv,rawi,ocv,soc,chgst,ctl0,ctl1,id");
-    for (i = 2; i < 15; i++) { wstr(" "); whex(w[i]); }
+    wstr("[J3B] err,polls,mv,ma,pct,rawv,rawi,ocv,soc,chgst,ctl0,ctl1,id,level");
+    for (i = 2; i < 16; i++) { wstr(" "); whex(w[i]); }
     wraw("\n", 1);
 }
 
