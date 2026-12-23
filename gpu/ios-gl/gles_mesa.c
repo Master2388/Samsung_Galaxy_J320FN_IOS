@@ -2771,7 +2771,9 @@ static uint8_t swiz_presentRenderbuffer(void *self, void *cmd, uint32_t target)
                 }
             }
         }
+        uint32_t at0 = now_ms(), at1, at2;
         flush_current_fbo_iosurf('P');
+        at1 = now_ms();
         if (nb && nb->win) {
             uint32_t ts0 = want_log ? now_ms() : 0u;
             uint32_t cur_seq = mali_get_last_enq_seq();
@@ -2795,7 +2797,7 @@ static uint8_t swiz_presentRenderbuffer(void *self, void *cmd, uint32_t target)
                 mali_wait_seq(cur_seq);
                 nb->prev_seq = 0u;
             }
-            uint32_t ts1 = want_log ? now_ms() : 0u;
+            uint32_t ts1 = at2 = now_ms();
             /* Bump IOSurface seed cleanly (zero CPU writes) so backboardd always sees the new GPU frame. */
             unsigned iu = 9u;
             if (cur_surf) {
@@ -2814,6 +2816,17 @@ static uint8_t swiz_presentRenderbuffer(void *self, void *cmd, uint32_t target)
             }
             if (swap_rc == 1)
                 nb->need_begin = 1;
+            {   /* an app's speed, every 60 pictures: all, drawing and copying, waiting for the chip, handing over */
+                static uint32_t n, t0, a, b, d;
+                uint32_t t = now_ms();
+                if (!n)
+                    t0 = at0;
+                a += at1 - at0; b += at2 - at1; d += t - at2;
+                if (++n == 60u) {
+                    kperf_log("[APP] 60 pictures in %u ms: draw+copy %u, wait %u, hand over %u\n", t - t0, a, b, d);
+                    n = a = b = d = 0;
+                }
+            }
             if (want_log) {
                 g_nws_log++;
                 kperf_log("[GL] nw_swap#%u rc=%d beg_s=%p beg=%u w=%u sw=%u iu=%u\n",

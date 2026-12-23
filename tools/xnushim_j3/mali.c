@@ -651,7 +651,9 @@ static int allowed(void)
 #if J3_GL >= 2
     if (is_named("backboardd", 11u))
         return 1;
-    if (is_named("Maps", 5u))           /* Run 178: the first app that may draw with the chip */
+    if (is_named("j3gltest", 9u))       /* draws on the screen by itself */
+        return 0;
+    if (!is_named("SpringBoard", 12u))  /* every other program: draws into its own memory only */
         return 3;
 #else
     if (is_named("j3gltest", 9u))
@@ -671,6 +673,17 @@ int exy_mali_uc_start(void *self, void *provider)
     /* Apple's clientClose ends the connection only if this is set (0x80de0ba4); without it exy_mali_uc_stop never ran. */
     *(void **)((uint8_t *)self + 0x90) = provider;
     return 1;
+}
+
+/* Nobody may read what the last program left behind. Page by page: each one is mapped with interrupts off. */
+#define bzero_phys        ((void (*)(uint64_t, uint32_t))0x800c0f5d)
+#define WIPING ((void *)1)
+static void wipe(int s)
+{
+    uint32_t pa = POOL_PA + (uint32_t)s * APP_POOL, end = pa + part_len(s), t = ticks();
+    for (; pa < end; pa += 0x1000u)
+        bzero_phys(pa, 0x1000u);
+    j3_mali_stat[7] = (j3_mali_stat[7] & 0xffffu) | ((ticks() - t) >> 5) << 16;    /* about ms, for the log */
 }
 
 /* which part of the pool; with the lock held */
@@ -710,6 +723,12 @@ void exy_mali_uc_stop(void *self, void *provider)
         s = slot_of(self, 0);
         if (s >= 0) {
             wait_seq(enq_seq);
+            if (J3_GL >= 2 && s) {      /* not with the lock: the screen goes on meanwhile */
+                client[s].uc = WIPING;
+                mtx_unlock(mtx);
+                wipe(s);
+                mtx_lock(mtx);
+            }
             client[s].uc = 0;           /* its page tables stay for the next owner */
             if (J3_GL >= 2 && !s) {
                 uint32_t i;
