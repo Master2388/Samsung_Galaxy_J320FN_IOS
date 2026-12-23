@@ -3669,7 +3669,7 @@ interrupt controller, which reports two. So iOS programs should not pick their o
   (checked in var156). Setup set it for the language change in Run 148, and only a finished Setup clears it. While
   it is set, `_transitionToBootDestination:` does not lock. The logs agree: no lock request in Runs 150 and 152.
 
-## Run 154 (built, UNTESTED): lock screen, double press, gauge on
+## Run 154: lock screen, app switcher and battery gauge work
 
 - KERNEL and SYSTEM, options as Run 153. boot.img sha256 `657ded68...1a5f`, rootfs sha256 `c79879dd...170d`, 98 SYSTEM
   blocks changed. Probe CDHash `62b55654df78b1213f55b1b20ff6ddf1f7149dc8`, j3touchd
@@ -3682,7 +3682,23 @@ interrupt controller, which reports two. So iOS programs should not pick their o
 - Gauge: sets PMIC `0x800` bit 8 and `0x808` bits 6-7, as Samsung's `sprdfgu_hw_init`. Nothing is written to the
   charger.
 
-## Battery gauge and charger, reading only (charger works, gauge UNTESTED)
+- **Result (tester):** the lock screen appears at startup, looks right, and slide to unlock worked first time. The
+  app switcher opens on a double press. No freeze. The recorded part of the run is about 5 minutes.
+- **From the logs (var157):** the leftover setting was 1, then 0 after our change, and it is gone from the saved
+  settings. iOS then asked for the lock screen itself (source 7); that took about 3 s. `TRANSITION_BOOT` at 58 s,
+  against 59 s in Run 153, so start-up is not noticeably slower.
+- **iOS now handles home presses itself:** single, double and held presses all came from iOS and our fallback
+  never ran. So the missing lock and unlock at startup probably also caused the ignored presses since Run 149;
+  that link is not proven.
+- **Gauge works:** err 0 in all 8 samples. On USB 4314-4316 mV, +29 to +89 mA; unplugged 4185 falling to 4103 mV,
+  -306 to -449 mA. The level Android saved is 100.
+- **Our percentage is rough:** 96 to 90 within two minutes unplugged, then 100 again on USB. It is worked out from
+  voltage alone, so it needs smoothing or charge counting before it is shown.
+- **Charger status decoded** (registers 06-08): `0x0904` USB present, charging, nearly full; `0x0804` USB present,
+  charging; `0x0008` no USB. This matches the tester's unplugging. Charger settings unchanged.
+- TWRP is reached by taking the battery out; the button combination does not work from iOS.
+
+## Battery gauge and charger, reading only (both work, Run 154)
 
 - `tools/xnushim_j3/battery.c`, built with `J3_BATTERY=1`: reads the SC2723 gauge (PMIC + `0x500`) and the SM5701
   charger (I2C2 `0x70700000`, address `0x49`) every 5 s. Only switches the gauge on (Run 154). Results: commpage
