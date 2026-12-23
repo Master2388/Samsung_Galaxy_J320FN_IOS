@@ -69,6 +69,8 @@ int main(void)
         uint32_t p[25], rx[256], n = 8, k, cut;
         uint8_t *b = (uint8_t *)rx;
         struct wcn_seen s;
+        assert(wcn_free(0) == 0 && wcn_free(1) == 1 && wcn_free(3) == 2 && wcn_free(7) == -1);
+        assert(wcn_free(0xf8) == 0 && wcn_free(0xff) == -1 && wcn_free(-1) == -1);
         assert(wcn_msg(p, MSG_OPEN, open, 8, 7) == 76);
         assert(p[0] == 0x004c0100u && p[1] == 0x00081600u && p[15] == 7 && p[16] == p[1] && !memcmp(&p[17], open, 8));
         assert(wcn_msg(p, MSG_CLOSE, open, 1, 0) == 72 && p[18] == 0);

@@ -495,10 +495,10 @@ static uint32_t send_msg(uint32_t cmd, const uint8_t *d, uint32_t n)
 {
     volatile uint32_t *dma = (volatile uint32_t *)DMA_PA;
     uint32_t p[(MSG_HEAD + 36u) / 4u], i, k, len;
-    int v = 0;
-    for (i = 0; i < 300u; i++) {        /* one of the three channels to the chip must be free */
-        v = reg(0, 0, 0x840u, 0);
-        if (v >= 0 && v != 0xff && v & 7)
+    int c = -1;
+    for (i = 0; i < 300u; i++) {
+        c = wcn_free(reg(0, 0, 0x840u, 0));
+        if (c >= 0)
             break;
         iosleep(2);
     }
@@ -507,7 +507,7 @@ static uint32_t send_msg(uint32_t cmd, const uint8_t *d, uint32_t n)
     len = wcn_msg(p, cmd, d, n, sent++);
     for (k = 0; k < MSG_TX / 4u; k++)
         dma[k] = k < len / 4u ? p[k] : 0;
-    return sd_move(1, v & 1 ? 0u : v & 2 ? 1u : 2u, MSG_TX) ? 91u : 0;
+    return sd_move(1, (uint32_t)c, MSG_TX) ? 91u : 0;
 }
 
 /* read what the chip has until *what is set or the time is over */
@@ -553,12 +553,14 @@ static uint32_t scan(void)
     uintptr_t b = gpio + RST_BANK;
     uint32_t e, i;
     w[6] = 0;
-    ready_arm();                        /* wake line high (GPIO 133, bit 5); the chip answers on GPIO 97 */
-    wr(b, rd(b) | 0x20u);
-    wr(b + 4u, rd(b + 4u) | 0x20u);
-    wr(b + 8u, rd(b + 8u) | 0x20u);
-    i = ready_wait(3300u);
-    ready_done();
+    for (e = i = 0; !i && e < 5u; e++) {        /* wake line (GPIO 133, bit 5) low, then high; the chip answers on GPIO 97 */
+        wr(b, rd(b) & ~0x20u);
+        iosleep(20);
+        ready_arm();
+        wr(b, rd(b) | 0x20u);
+        i = ready_wait(3300u);
+        ready_done();
+    }
     w[6] = i ? 1u : 0;                  /* go on without it: the chip has only just started */
     step(18);
     if ((e = send_msg(MSG_OPEN, open, sizeof(open))))
@@ -752,6 +754,9 @@ static uint32_t try_it(void)
     step(3);
 
     reset_pin(0);
+    wr(gpio + RST_BANK, rd(gpio + RST_BANK) & ~0x20u);          /* wake line low, as Samsung's driver starts */
+    wr(gpio + RST_BANK + 4u, rd(gpio + RST_BANK + 4u) | 0x20u);
+    wr(gpio + RST_BANK + 8u, rd(gpio + RST_BANK + 8u) | 0x20u);
     if (((vol & 0x3ffu) < VDDCON_1V6 || (vol & 0x3ffu) > VDDCON_TWRP) && j3_pmic_write(PMIC_VDDCON, (vol & ~0x3ffu) | VDDCON_1V6))
         err = 5u;
     if (!err && (j3_pmic_read(PMIC_PD, &pd) || j3_pmic_write(PMIC_PD, pd & ~VDDCON_PD)))

@@ -4533,9 +4533,9 @@ Wi-Fi part 4c. Still no network.
 - 0 of 80,987 drawing jobs failed; storage healthy. One of the waits for the panel took 88 ms (15.5 ms was the longest in Run 186). It came more than
   one log interval after the Wi-Fi test had ended, so not from that; the cause is not known.
 
-## Run 190 (flashed 24 Dec, KERNEL only, started 01:24:50, result pending): first scan for Wi-Fi networks from iOS's kernel
+## Run 190 (booted 24 Dec 01:24:50, KERNEL only): the scan was never asked for, my mistake
 
-**Untested until it has booted.** Wi-Fi part 4d. Still nothing in Settings.
+Wi-Fi part 4d. Still nothing in Settings.
 
 - **After Run 189's steps:** wake line (GPIO 133) high, "open" as a station, scan of channels 1 to 13, up to 10 s of listening, "close", everything off.
 - **`tools/xnushim_j3/wcn_msg.h`** (new): the main firmware's messages, after Samsung's `sc2331` driver: 1024-byte pieces to channels 0 to 2 with a
@@ -4551,3 +4551,22 @@ Wi-Fi part 4c. Still no network.
   `60` no answer to "open", `61` scan not finished, `62` no network heard.
 - **Only KERNEL changes.** Build options as in Run 187.
 - boot.img sha256 `16f33ac94c1a0c3132682f634c58f1531ea7cdc46ce750768d6c9ccf49ac2bfa`. All host tests pass.
+
+**Result: no scan. `[J3W] 00175a12 00233102 00380201 ecf78800 00000000 00000000 00730dd7`: stopped at step 18 with error `5a`, "no free channel".**
+
+- **Cause (proven from the source):** in register `0x840` a set bit means *busy* (`sdio_dev_chn_idle`, `check_valid_chn`). The driver took it for *free*, so
+  three free channels looked like none. "Open" was never sent; the run says nothing about the radio or the message layout.
+- **The supply check passed**, so `vddwifipa` was off and set to about 3.3 V, and was switched on. Both supplies read as off again afterwards.
+- **No answer to the wake line** within 0.1 s. Guess: the line may have been high before, so that the chip saw no change.
+- Firmware started as in Run 189 (ready after 56 ms, with the sleeping wait). 0 of 198,661 drawing jobs failed; storage healthy.
+
+## Run 191: the scan again, with the channel bits the right way round (built, not flashed yet)
+
+**Untested until it has booted.** As Run 190, with two changes in `wifi.c` and `wcn_msg.h`:
+
+- a channel is free when its bit is 0 (`wcn_free`, now with a test);
+- the wake line is low before the chip gets power, and goes low and high up to five times until the chip answers. Without an answer the driver goes on
+  and the log says so.
+- Checked again in Samsung's driver: its "decode" functions before sending and after receiving only look at the data.
+- **Only KERNEL changes.** Expected and errors as in Run 190.
+- boot.img sha256 `ce482c4bdf1ec54db0f765c23d3677c30ea0176f31c34fdc5afce9df55489ab5`. All host tests pass.

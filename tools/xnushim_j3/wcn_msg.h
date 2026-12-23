@@ -25,6 +25,14 @@ static uint32_t wcn_msg(uint32_t *p, uint32_t cmd, const uint8_t *d, uint32_t n,
     return len;
 }
 
+/* first free channel to the chip, 0 to 2, from register 0x840 (a set bit = busy); -1 = none, or the register was not read */
+static int wcn_free(int v)
+{
+    if (v < 0 || v == 0xff)
+        return -1;
+    return !(v & 1) ? 0 : !(v & 2) ? 1 : !(v & 4) ? 2 : -1;
+}
+
 /* what came back; only numbers leave the kernel, no names or addresses of networks */
 struct wcn_seen {
     uint32_t messages, frames, nets, channels;  /* channels: bit n = something heard on channel n */
