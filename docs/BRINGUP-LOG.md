@@ -3783,18 +3783,38 @@ Result (var160, photo IMG_1267):
   are not allowed in `com.apple.jetsamproperties.N94.plist` (known since Run 142), and `com.j3.gltest` was not.
 - So nothing is known yet about the library, OpenGL, or drawing through the new service.
 
-## Run 158 (built, UNTESTED): Run 157 with the test program allowed
+## Run 158: Mesa starts and clears a picture on the Mali, then the test program crashes (var161)
 
 - SYSTEM only: `com.j3.gltest` added with `tools/iosbin/allow_daemon.py`. KERNEL is unchanged. Rootfs sha256
   `b6022354...30a2`.
+- Proven: the test program starts, opens the kernel service, maps its 56 MiB (0 errors in the memory check), iOS's
+  OpenGLES loads our bundle, a context is made (`Mali400`, `OpenGL ES 2.0 Mesa 27.0.0-devel`), and a clear is right at both
+  checked points: 1 job, 0 failed, no page faults. Touch and iOS stayed normal.
+- The bottom line stayed on `GL 4 shaders`. Process lists show `j3gltest` before that and never after: it crashed, it did
+  not hang.
+- Not known: where. The first C++ code in the bundle runs in this step (a guess at the cause, nothing more).
+- TWRP shows the power chip's clock at 2015-01-01 10:34: it was reset, so it does not hold the real time.
 
-## Real date and time (code ready, UNTESTED, not in any flashed build)
+## Run 159 (built, UNTESTED): the test reports crashes, real clock
+
+- `j3gltest` catches crashes and steps over a minute: `GL n CRASH signal s` or `GL n SLOW` on the bottom line, and
+  registers and call stack in `J3GL.log`. Look addresses up in `out/ios-gl/bundle.unstripped`.
+- Mesa's C++ is built with `-fno-exceptions`, so it no longer needs iOS's SjLj support. Precaution, not a proven fix.
+- KERNEL has the clock below. boot.img sha256 `684e1651...d7b2`, rootfs `c9d0625e...d911`.
+
+## Real date and time (UNTESTED, in Run 159)
 
 - `tools/xnushim_j3/rtc.c` reads the power chip's clock (PMIC + `0x80`: seconds, minutes, hours, days since
   2015-01-01) when iOS asks for the time during start-up, instead of a fixed date in 2016. Reading only.
 - If the clock was reset or makes no sense, iOS starts from 2026-12-23. `tests/rtc_test.c` covers both cases.
-- Not known: whether the clock holds the right time, since the battery has been out many times. TWRP can show
-  it (`/sys/class/rtc/rtc0`). Time changes made in iOS are not written back yet.
+- The clock was reset (2015 in TWRP, `/sys/class/rtc/rtc0`), so it has to be set once from TWRP. Time changes made in iOS are not written back yet.
+
+## Flashlight and NFC: what the Samsung sources say (nothing tried)
+
+- Flashlight: SM5701, the charger chip already read on I2C2 address `0x49`; enable GPIO 54, torch GPIO 156
+  (`sprd-scx35l_sharkls_j3xnlte_rev05.dts`, `leds-sm5701.c`). Torch current steps of 10 mA from 10 to 320 mA.
+- NFC: PN547 on I2C3 (`0x70800000`) address `0x2b`, interrupt GPIO 51, enable GPIO 85, firmware GPIO 89, clock
+  request GPIO 96, supply GPIO 87.
 
 ## Battery gauge and charger, reading only (both work, Run 154)
 

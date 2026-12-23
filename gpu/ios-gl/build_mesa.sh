@@ -7,7 +7,8 @@
 #     -Dgles2=enabled -Dllvm=disabled -Dshader-cache=disabled -Dlibunwind=disabled
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-meson configure out/mesa-ios9 -Dshader-cache=disabled -Dlibunwind=disabled
+meson configure out/mesa-ios9 -Dshader-cache=disabled -Dlibunwind=disabled \
+  -Dcpp_args='-fno-stack-protector -fno-exceptions'
 exec nice ninja -k 0 -j "${JOBS:-3}" -C out/mesa-ios9 \
   src/gallium/drivers/lima/liblima.a src/panfrost/shared/libpanfrost_shared.a \
   src/gallium/auxiliary/libgallium.a src/mesa/libmesa.a src/mesa/glapi/shared-glapi/libglapi.a \

@@ -18,6 +18,14 @@ extern const char *dlerror(void);
 extern int open(const char *p, int f, ...), close(int fd), fsync(int fd), usleep(uint32_t us);
 extern long write(int fd, const void *b, size_t n);
 extern uint64_t mach_absolute_time(void);
+extern unsigned alarm(unsigned s);
+extern void _exit(int c);
+struct sigact { void (*fn)(int, void *, void *); uint32_t mask; int flags; };
+extern int sigaction(int sig, const struct sigact *a, struct sigact *old);
+struct altstack { void *sp; size_t size; int flags; };
+extern int sigaltstack(const struct altstack *a, struct altstack *old);
+struct dlinfo { const char *file; void *base; const char *name; void *addr; };
+extern int dladdr(const void *a, struct dlinfo *i);
 extern uint32_t mach_task_self_;
 extern const uint32_t kIOMasterPortDefault;
 extern void *IOServiceMatching(const char *n);
@@ -32,7 +40,6 @@ extern int IOConnectCallStructMethod(uint32_t c, uint32_t s, const void *i, size
 #define SECONDS(t) ((uint32_t)((t) >> 15))           /* the clock runs at 32768 Hz */
 
 static int logfd = -1;
-static uint32_t conn;
 static void say(const char *s)
 {
     write(logfd, s, strlen(s));
@@ -40,10 +47,63 @@ static void say(const char *s)
     fsync(logfd);
 }
 #define SAY(...) do { char b_[200]; snprintf(b_, sizeof(b_), __VA_ARGS__); say(b_); } while (0)
+/* A crash, or a step that takes more than a minute: where was the program? */
+static volatile int step;
+static uint32_t conn;
+static void place(const char *what, uint32_t a)
+{
+    struct dlinfo d = {0};
+    const char *n = "?", *p;
+    if (dladdr((void *)(uintptr_t)a, &d) && d.file)
+        for (n = p = d.file; *p; p++)
+            if (*p == '/')
+                n = p + 1;
+    SAY("  %s %08x = %s + %x (%s)", what, a, n, d.base ? a - (uint32_t)(uintptr_t)d.base : 0, d.name ? d.name : "");
+}
+static void trouble(int sig, void *info, void *uc)
+{
+    static int looks;
+    /* ucontext: pointer to the registers at +28: fault status and address, then r0-r12, sp, lr, pc */
+    const uint32_t *m = *(const uint32_t **)((char *)uc + 28), *r = m + 3, *f = (const uint32_t *)(uintptr_t)r[7];
+    char b[48];
+    size_t z = 0;
+    (void)info;
+    SAY("%s: signal %d in step %d, fault address %08x status %x, look %d",
+        sig == 14 ? "SLOW" : "CRASH", sig, step, m[2], m[1], ++looks);
+    snprintf(b, sizeof(b), "GL %d %s %d", step, sig == 14 ? "SLOW" : "CRASH signal", sig == 14 ? looks : sig);
+    IOConnectCallStructMethod(conn, 6, b, strlen(b) + 1, NULL, &z);
+    for (int i = 0; i < 13; i += 4)
+        SAY("  r%d: %08x %08x %08x %08x", i, r[i], i < 12 ? r[i + 1] : r[13], i < 12 ? r[i + 2] : r[14], i < 12 ? r[i + 3] : r[15]);
+    place("pc", r[15]);
+    place("lr", r[14]);
+    for (int i = 0; i < 24 && (uintptr_t)f > r[13] && (uintptr_t)f < r[13] + 0x100000 && !((uintptr_t)f & 3); i++) {
+        const uint32_t *next = (const uint32_t *)(uintptr_t)f[0];
+        place("from", f[1]);
+        if (next <= f)
+            break;
+        f = next;
+    }
+    if (sig != 14 || looks >= 5)
+        _exit(2);
+    alarm(60);
+}
+static void watch(void)
+{
+    static const int sigs[] = { 4, 5, 6, 8, 10, 11, 12, 14 };
+    static char room[65536] __attribute__((aligned(16)));
+    struct altstack st = { room, sizeof(room), 0 };     /* also works when the stack itself is the problem */
+    struct sigact a = { trouble, 0, 0x41 };     /* SA_SIGINFO | SA_ONSTACK */
+    sigaltstack(&st, NULL);
+    for (unsigned i = 0; i < sizeof(sigs) / sizeof(sigs[0]); i++)
+        sigaction(sigs[i], &a, NULL);
+}
 /* also on the bottom line of the screen */
 static void show(const char *s)
 {
     size_t z = 0;
+    if (s[3] >= '1' && s[3] <= '9')
+        step = s[3] - '0';
+    alarm(step < 9 ? 60 : 0);
     say(s);
     IOConnectCallStructMethod(conn, 6, s, strlen(s) + 1, NULL, &z);
 }
@@ -159,7 +219,9 @@ static GLuint shader(GLenum type, const char *src)
 {
     GLuint s = glCreateShader(type);
     GLint ok = 0;
+    SAY("shader object %u", s);
     glShaderSource(s, 1, &src, NULL);
+    say("compile");
     glCompileShader(s);
     glGetShaderiv(s, 0x8b81, &ok);
     SAY("shader %x compiled=%d", type, ok);
@@ -260,6 +322,7 @@ static int run(void)
                         "void main() { v = t; gl_Position = m * vec4(p, 1.0); }");
     fs = shader(0x8b30, "precision mediump float; uniform sampler2D s; uniform vec4 c; varying vec2 v;"
                         "void main() { gl_FragColor = texture2D(s, v) * c; }");
+    say("link");
     pr = glCreateProgram();
     glAttachShader(pr, vs); glAttachShader(pr, fs);
     glBindAttribLocation(pr, 0, "p"); glBindAttribLocation(pr, 1, "t");
@@ -406,7 +469,9 @@ int main(void)
     if (kr)
         return 1;
     px = malloc(W * H * 4);
+    watch();
     kr = run();
+    alarm(0);
     SAY("result %d, wrong %d", kr, bad);
     if (kr) {
         counters();

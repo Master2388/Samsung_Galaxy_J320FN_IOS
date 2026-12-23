@@ -125,10 +125,11 @@ Working: Home Screen and several apps, starting from eMMC without a host, two CP
 only), and a first GPU triangle (Run 156). iOS does not use the GPU yet.
 
 * Mali-400 MP2 GPU driver + Mesa Lima GLES bundle (adapt m0xnu's Mali-400
-  MP4 work: PP count 2 vs 4, same job/MMU architecture). Kernel service and library built (Run 157); not yet
-  shown to draw through OpenGL.
+  MP4 work: PP count 2 vs 4, same job/MMU architecture). Kernel service and library built; OpenGL starts and
+  clears a picture (Run 158), shaders crash.
 * Wi-Fi (SDIO Marlin), audio (SPRD codec/ADI), charging control (SM5701),
-  RTC, sensors.
+  real clock, sensors.
+* Flashlight (SM5701) and waking the screen, so that the power button, auto-lock and home button work as they should.
 * Done: Home Screen, apps, stable boot from eMMC without a host.
 
 ## M6 — Camera, mobile network and the remaining hardware (**future plans, not started**)
@@ -142,6 +143,7 @@ assumes that every goal here can be reached; nothing has been tried on the phone
 | Camera: video | the above, plus hardware video encoding and decoding | a driver for a second undocumented block |
 | Calls, SMS, mobile data | starting the Spreadtrum modem with the phone's own firmware, and a translator between it and iOS's `CommCenter` | the hardest part: iOS only knows Apple's Qualcomm modem protocol. The modem's 67.5 MiB of memory at `0x89600000` is used by iOS today and must be given back |
 | Bluetooth, GPS | firmware and drivers for the Marlin chip shared with Wi-Fi (GPS may be separate, not checked) | needs Wi-Fi from M5 first |
+| NFC | a driver for the PN547 chip, and something in iOS that uses it | iOS 9 on the iPhone 4s has no NFC, so reading tags needs our own service and app |
 | Cores 3 and 4 | work outside the iOS scheduler, which is built for two cores | finding work that gains from it |
 | Sleep, more battery life | cold display start (M1b), power states | waking the screen again |
 

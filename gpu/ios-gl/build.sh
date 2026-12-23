@@ -52,6 +52,7 @@ stub objc /usr/lib/libobjc.A.dylib $(pick '^(objc_|sel_|class_|method_)')
 stub cxx /usr/lib/libc++.1.dylib $(pick '^_Z')
 ld "${LF[@]}" -bundle -undefined dynamic_lookup -dead_strip -o $B/Mali400GLDriverEX "${OBJ[@]}" "${LIB[@]}" \
   $STUB/{System,IOKit,IOSurface,CoreFoundation,objc,cxx}.dylib
+cp $B/Mali400GLDriverEX $OUT/bundle.unstripped    # to look up addresses from j3gltest's log
 strip -x $B/Mali400GLDriverEX
 python3 tools/codesign.py $B/Mali400GLDriverEX --ident com.exy.Mali400GLDriverEX > $OUT/bundle.cdhash
 cp $D/Info.plist $B/Info.plist
