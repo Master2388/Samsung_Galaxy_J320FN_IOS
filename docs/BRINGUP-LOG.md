@@ -4155,7 +4155,7 @@ Result (user report and var175). Storage healthy, no failed drawing jobs:
   Programs see whole seconds too (`gettimeofday`, noted earlier). Apple's timers that use dates may fire up to a second off.
   Whether this slows launches or drawing is a guess.
 
-## Run 173 (built and tested on the Mac, not flashed): kernel clock fix, look at the cores during launches
+## Run 173 (booted 23 Dec 20:00, clock fixed; launches are held up by busy cores; stopwatch digits flicker)
 
 - `taps.S`, `mkxnu_j3.py`: when the kernel's divide routine divides a number below 32768 by 0, it answers `ticks * 15625 >> 9`. All 110 places
   found that turn ticks into microseconds with this value go through it. Run in an ARM emulator on the finished kernel: 406 times exact (0 before),
@@ -4164,3 +4164,27 @@ Result (user report and var175). Storage healthy, no failed drawing jobs:
 - `emmc.c`, `j3probe.c`: every 2 ms, is each core idle, in a program or in the kernel; during a launch also the address it is at (`[J3L]` lines).
 - `j3probe.c`: `CLOCK us=` shows whether programs now see microseconds. The `cpu=` numbers of the graphics driver should work too.
 - Setting the time still drops the fraction of a second (it multiplies by the same 0); at most one second off, as before.
+
+Result (user report and var176). Storage healthy, no failed drawing jobs:
+
+- **Clock fixed:** programs see microseconds (`CLOCK us=` differs in every line), and the `cpu=` numbers work.
+- **The cores are busy during launches, not waiting.** 1,900 looks during 7 launches: idle 19 %, programs 34 %, kernel 46 %.
+- **Much of the kernel's share is our own drivers waiting in tight loops**, found by comparing the addresses with this build's code:
+
+| Where | Share of both cores' time in the launches |
+|---|---|
+| `mali.c` worker, asking the graphics chip whether it has finished | about 17 % (a third of one core) |
+| `emmc.c`, waiting for the storage chip | about 8 % |
+| `touch.c`, waiting for the touch chip | about 2 % |
+
+  The graphics wait (`SPIN`, up to 12 ms) dates from when sleeps came 4 to 24 ms late; since Run 168 they are 0.3 to 1.9 ms late. How much
+  faster launches get without it is not known: one busy core is enough to hold a launch up.
+- **Drawing thread:** about 7 to 9 ms of processor time per picture while swiping, at 45 to 59 pictures a second in the last stretch.
+- **Stopwatch:** the digits flicker back to older ones, but Lap shows the right time (user), so counting is right and the picture is wrong.
+  Cause not known. Before this run the clock only had whole seconds, so it may be older. Suspects: a picture buffer with old content in a
+  part that was not redrawn, or an old version of the app's own picture of the digits.
+
+## Next (not built): sleep while the chips work
+
+- `mali.c`: sleep for most of the time the last job of that size took, and only watch closely at the end. The same for touch, and for storage
+  if its callers may sleep.
