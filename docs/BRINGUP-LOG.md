@@ -3587,7 +3587,48 @@ Guesses: nothing else uses the added memory; the modem's processor stays out of 
   without a WFI nothing should trigger it, so it stays as it is.
 - Storage: transfers are serialized by a mutex. The writes from the debug FIQ, which skip it, are disabled;
   only a panic still uses that path.
-- To check: `[J3C]` ncpus 2, step 4, `fiq1` rising; time to the home screen; swipe speed.
+- **Result:** text looked normal, then the Apple logo stayed still until the phone was restarted about 8
+  minutes in. No SpringBoard, ps or `[J3C]` lines were written.
+- **From var154:** iOS mounted `/var` and started its services. The last change on storage is about 45 s
+  after boot (lockdownd and containermanagerd files). iOS normally writes its changes out regularly, so
+  it stopped at about that time or soon after. TWRP's `last_kmsg` only holds the bootloader's log.
+- So the ACTLR.SMP patch did not cure the freeze. It stays in, because the reasoning for it still holds.
+
+Checked and found right for two cores: page tables and normal memory are shareable (PRRR/NMRR, TTBR and
+section bits), TLB flushes are the inner-shareable kind, and the maximum core count comes from the emulated
+interrupt controller, which reports two. So iOS programs should not pick their one-core code paths.
+
+**Suspect: core 1's own timer.**
+- Our code opened APTIMER0's bus clock but not its 32 kHz clock (`REG_AON_APB_APB_RTC_EB` bit 5). Test code in
+  Samsung's `pm-scx35.c` opens both. How the bootloader leaves the bit is not known yet.
+- Samsung's timer driver waits for the timer's busy bit before each new load. Ours did not.
+- No run has ever shown that this timer fires.
+- Run 151 sent core 1 a sample FIQ every 250 ms, which also makes it check its timers. That stopped when the
+  UI took over the screen, which is where the run froze. Run 145 did not have it and froze earlier.
+- All of this fits a timer that is dead or loses loads. None of it proves it.
+
+## Run 152 (built, UNTESTED): core 1's timer clock
+
+- KERNEL only, `J3_CPUS=2 J3_MEM=big`, rootfs unchanged from Run 150. boot.img sha256 `00adb6a5...5e44`. All 17
+  hashes once.
+- Opens the 32 kHz clock, waits (bounded) for the busy bit on core 1's timer, and keeps the 250 ms sample FIQ
+  going after the UI starts, as a safety net.
+- Status line: core 0 PC, core 1 PC, core 1 mode bits, step, all FIQs on core 1, timer interrupts on core 1.
+  With two cores it is also drawn over the UI when the picture has not changed for 20 s.
+- `[J3C]` with this kernel: `rst` = core 1 timer interrupts, `pd` = 32 kHz clock gates before our change
+  (bit 5 clear = the timer had no clock).
+- The debug sampler's 1 ms window at 108-125 s is off with two cores.
+
+## Battery gauge and charger, reading only (UNTESTED, off in all flashed builds)
+
+- `tools/xnushim_j3/battery.c`, built with `J3_BATTERY=1`: reads the SC2723 gauge (PMIC + `0x500`) and the SM5701
+  charger (I2C2 `0x70700000`, address `0x49`) every 5 s. Writes no register in either chip. Results: commpage
+  + `0xd00`, logged as `[J3B]` by the probe. It stays off if that space is not empty.
+- Calibration (one point, 2926 at 4.2 V) comes from the boot log of TWRP's Samsung kernel. Our sums give the
+  same 697 steps per volt and 2774 per ampere as that kernel.
+- Charger settings in TWRP at start-up: battery voltage limit `0x1a` = 4337.5 mV, charge current `0x23` = 975 mA,
+  input limit 500 mA, automatic stop on. What they are while iOS runs is not known.
+- Needed before iOS may control charging: battery temperature, and Samsung's hot and cold limits.
 
 ## Changes for the second core after Run 145 (UNTESTED)
 
