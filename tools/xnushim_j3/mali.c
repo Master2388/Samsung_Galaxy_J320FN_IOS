@@ -1,0 +1,673 @@
+/*
+ * Mali-400 MP2 service for iOS programs (J3_GL=1): takes drawing jobs from the OpenGL ES driver in
+ * gpu/ios-gl and runs them one after the other on a kernel thread.
+ *
+ * Adapted from tools/xnushim/gpu.c and gpu/mali400/mali400.c in square3ang/m0xnu (GPL-3.0 and GPL-2.0),
+ * changed for two pixel processors, this phone's memory, power and 32.768 kHz timer.  Same command
+ * numbers and structures, so the user-space side stays the same.
+ *
+ * The service appears only after the contact test (gpu.c), three minutes after the display starts, and
+ * only to /usr/libexec/j3gltest: iOS itself keeps drawing with the CPU.
+ */
+#include <stdint.h>
+
+#define PPS          2u
+/* RAM above the framebuffer and Samsung's overlay area.  XNU never uses it: its memory ends at
+ * 0x9eb00000.  0x9fe00000 belongs to the storage driver. */
+#define POOL_PA      0xa0000000u
+#define POOL_LEN     0x1c000000u         /* 448 MiB */
+#define WORK_PA      0xbc000000u         /* page tables */
+#define STATUS_PA    0xbc200000u         /* one page: number of the last finished job */
+#define RAM_END      0xe0000000u
+#define POOL_VA      0x04000000u         /* where the chip sees the pool */
+#define PT_NUM       144u
+#define WORK_LEN     ((1u + PT_NUM) * 0x1000u)
+#define APP_POOL     0x03800000u         /* 56 MiB for each program */
+#define CLIENTS      (POOL_LEN / APP_POOL)
+#define PAGE_FLAGS   0x18fu              /* present, readable, writable, cached for reading */
+_Static_assert(STATUS_PA + 0x1000u <= RAM_END && WORK_PA + WORK_LEN <= STATUS_PA, "work area");
+_Static_assert(POOL_PA + POOL_LEN <= WORK_PA && CLIENTS == 8u, "pool");
+_Static_assert((POOL_LEN >> 22) <= PT_NUM, "page tables for the whole pool");
+
+struct pp_submit { uint32_t num_pp, plbu[4], stack[4], frame[23], wb[36]; };
+struct gpp_submit { uint32_t gp[6]; struct pp_submit pp; };
+
+/* ---- checks without hardware, also used by tests/mali_test.c ---- */
+/* Is [pa, pa + len) whole pages inside this program's memory? */
+int j3_mali_range_ok(uint32_t pa, uint32_t len, uint32_t base, uint32_t size)
+{
+    return len && !((pa | len) & 0xfffu) && pa >= base && pa - base < size && len <= size - (pa - base);
+}
+
+/* Fill page tables for [va, va + len) -> pa.  tab: directory, then PT_NUM tables. */
+int j3_mali_map(volatile uint32_t *tab, uint32_t tab_pa, uint32_t *used, uint32_t va, uint32_t pa, uint32_t len)
+{
+    uint32_t o;
+    if ((va | pa | len) & 0xfffu || !len || va + (len - 1u) < va || pa + (len - 1u) < pa)
+        return -1;
+    for (o = 0; o < len; o += 0x1000u) {
+        uint32_t a = va + o, d = tab[a >> 22];
+        if (!(d & 1u)) {
+            if (*used >= PT_NUM)
+                return -1;
+            d = (tab_pa + 0x1000u * (1u + (*used)++)) | 1u;
+            tab[a >> 22] = d;
+        }
+        tab[((d & ~0xfffu) - tab_pa) / 4u + (a >> 12 & 0x3ffu)] = (pa + o) | PAGE_FLAGS;
+    }
+    return 0;
+}
+
+/* A job may only be started on processors that exist, and only write inside its program's memory.
+ * wb: three outputs of 12 words; [0] = type (0 = off), [1] = address. */
+int j3_mali_job_ok(const struct pp_submit *p, uint32_t base_va, uint32_t size)
+{
+    uint32_t i;
+    if (!p->num_pp || p->num_pp > PPS)
+        return 0;
+    for (i = 0; i < 3u; i++)
+        if (p->wb[i * 12u] && p->wb[i * 12u + 1u] - base_va >= size)
+            return 0;
+    for (i = 0; i < p->num_pp; i++)
+        if (p->plbu[i] - base_va >= size)
+            return 0;
+    return 1;
+}
+
+#ifndef J3_HOST_TEST
+uint32_t j3_mali_publish(void);
+#ifndef J3_GL
+uint32_t j3_mali_publish(void) { return 0; }
+#else
+#define GPU_PA      0x60000000u
+#define M_L2        0x1000u
+#define M_MMU(i)    (0x3000u + 0x1000u * (i))   /* 0 = geometry, 1 and 2 = pixel processors */
+#define M_PP(i)     (0x8000u + 0x2000u * (i))
+#define PP_STATUS   0x1008u
+#define PP_CTRL     0x100cu
+#define PP_RAW      0x1020u
+#define PP_CLEAR    0x1024u
+#define PP_MASK     0x1028u
+#define PP_LIMIT    0x1088u
+#define PP_ERRORS   0x0f18u
+#define GP_CMD      0x20u
+#define GP_RAW      0x24u
+#define GP_CLEAR    0x28u
+#define GP_MASK     0x2cu
+#define GP_ERRORS   0x706e44u
+#define MS(n)       ((n) * 32768u / 1000u + 1u)
+
+#define ml_io_map         ((uintptr_t (*)(uintptr_t, uint32_t))0x800c0bf5)
+#define ioservice_start    ((int  (*)(void *, void *))0x80332405)
+#define ioservice_stop     ((void (*)(void *, void *))0x80332409)
+#define ioservice_register ((void (*)(void *, uint32_t))0x80333001)
+#define ioreg_set_prop_str ((int  (*)(void *, const char *, const char *))0x8032e299)
+#define iomem_with_phys    ((void *(*)(uint32_t, uint32_t, uint32_t))0x8035a161)
+#define iolock_alloc       ((void *(*)(void))0x8032969d)
+#define iolock_mach        ((void *(*)(void *))0x80329749)
+#define mtx_lock           ((void (*)(void *))0x800c2ae9)
+#define mtx_unlock         ((void (*)(void *))0x800c2b79)
+#define mtx_sleep          ((int (*)(void *, uint32_t, void *, uint32_t))0x80026db9)
+#define wakeup             ((int (*)(void *, int, int))0x8002ca11)
+#define iosleep            ((void (*)(uint32_t))0x80328fd1)
+#define thread_start       ((int (*)(void (*)(void *, int), void *, void **))0x80042c15)
+#define proc_selfname      ((void (*)(char *, int))0x802a7451)
+
+#define KR_OK        0u
+#define KR_NO_MEMORY 0xe00002bdu
+#define KR_BAD_ARG   0xe00002c2u
+#define KR_UNSUPP    0xe00002c7u
+#define KR_IO        0xe00002cau
+#define KIO_INOUT    3u
+#define KIO_WCOMB    0x400u             /* write combining: the chip sees what the CPU writes */
+
+struct ext_args {
+    uint32_t version, selector, async_port;
+    uint64_t *async_ref;
+    uint32_t async_ref_cnt;
+    const uint64_t *scalar_in;
+    uint32_t scalar_in_cnt;
+    const void *struct_in;
+    uint32_t struct_in_cnt;
+    void *struct_in_desc;
+    uint64_t *scalar_out;
+    uint32_t scalar_out_cnt;
+    void *struct_out;
+    uint32_t struct_out_cnt;
+};
+
+extern uintptr_t gpt0;
+extern volatile uint32_t j3_gpu_line;
+extern void j3_status_line(const char *s);
+
+static uintptr_t gpu;
+static volatile uint32_t *tab, *status;
+static uint32_t pt_used;
+static void *mtx, *service;
+static volatile uint32_t ready, hidden = 1;
+static struct { void *uc; uint32_t mapped; } client[CLIENTS];
+
+/* jobs waiting for the worker */
+#define QLEN 16u
+struct job { uint32_t kind, seq; struct gpp_submit r; };    /* kind: 1 geometry, 2 pixels, 3 both */
+static struct job queue[QLEN];
+static volatile uint32_t q_head, q_tail, busy, done_seq, enq_seq, worker_on, last_err;
+/* counters for the log: jobs, failed, last error, last status, geometry ticks, pixel ticks, fault address */
+volatile uint32_t j3_mali_stat[8];
+
+static inline uint32_t rd(uintptr_t a) { return *(volatile uint32_t *)a; }
+static inline void wr(uintptr_t a, uint32_t v)
+{
+    *(volatile uint32_t *)a = v;
+    __asm__ volatile("dsb" ::: "memory");
+}
+static inline uint32_t ticks(void) { return ~rd(gpt0 + 0x30u); }
+
+/* Spin for a short while, then let other threads run between looks. */
+static int wait_reg(uintptr_t a, uint32_t mask, uint32_t want, uint32_t limit)
+{
+    uint32_t t0 = ticks(), t;
+    for (;;) {
+        t = ticks() - t0;
+        if ((rd(a) & mask) == want)
+            return 0;
+        if (t >= limit)
+            return -1;
+        if (t > MS(4))
+            iosleep(1);
+    }
+}
+
+static int l2_clear(void)
+{
+    wr(gpu + M_L2 + 0x10u, 1u);
+    return wait_reg(gpu + M_L2 + 0x08u, 1u, 0, MS(10));
+}
+
+static int mmu_on(uint32_t i)
+{
+    uintptr_t m = gpu + M_MMU(i);
+    wr(m + 8u, 6u);
+    if (wait_reg(m, ~0u, 0, MS(10)))
+        return -1;
+    wr(m + 0x1cu, 0);
+    wr(m, WORK_PA);
+    wr(m + 8u, 4u);
+    wr(m + 8u, 0);
+    return wait_reg(m + 4u, 1u, 1u, MS(10));
+}
+
+static int pp_reset(uint32_t i)
+{
+    uintptr_t p = gpu + M_PP(i);
+    uint32_t t0;
+    wr(p + PP_LIMIT, 0xc0ffe000u);
+    wr(p + PP_MASK, 0);
+    wr(p + PP_CTRL, 1u);
+    if (wait_reg(p + PP_STATUS, 1u << 4, 1u << 4, MS(10)))
+        return -1;
+    wr(p + PP_CTRL, 1u << 5);
+    t0 = ticks();
+    do {
+        wr(p + PP_LIMIT, 0xc01a0000u);
+        if (ticks() - t0 > MS(10))
+            return -1;
+    } while (rd(p + PP_LIMIT) != 0xc01a0000u);
+    wr(p + PP_LIMIT, 0);
+    wr(p + PP_CLEAR, 0x1fffu);
+    return 0;
+}
+
+static int gp_reset(void)
+{
+    wr(gpu + GP_MASK, 0);
+    wr(gpu + GP_CLEAR, 1u << 19);
+    wr(gpu + GP_CMD, 1u << 10);
+    if (wait_reg(gpu + GP_RAW, 1u << 19, 1u << 19, MS(10)))
+        return -1;
+    wr(gpu + GP_CLEAR, 0x7fffffu);
+    return 0;
+}
+
+/* After an error: what went wrong, then put that part back into a known state. */
+static uint32_t fail(uint32_t code, uint32_t mmu, uint32_t raw)
+{
+    j3_mali_stat[1]++;
+    j3_mali_stat[2] = code;
+    j3_mali_stat[3] = raw;
+    j3_mali_stat[6] = rd(gpu + M_MMU(mmu) + 0x10u);
+    if (rd(gpu + M_MMU(mmu) + 0x14u) & 3u)
+        mmu_on(mmu);
+    if (mmu)
+        pp_reset(mmu - 1u);
+    else
+        gp_reset();
+    return code;
+}
+
+static uint32_t run_gp(const uint32_t *r)
+{
+    uint32_t cmd = (r[0] != r[1] ? 1u : 0u) | (r[2] != r[3] ? 2u : 0u), i, raw, t0, t;
+    if (!cmd)
+        return 0;
+    if (gp_reset())
+        return fail(0x90u, 0, 0);
+    for (i = 0; i < 6u; i++)
+        wr(gpu + 4u * i, r[i]);
+    wr(gpu + GP_CMD, 1u << 4);
+    wr(gpu + GP_CMD, cmd);
+    t0 = ticks();
+    for (;;) {
+        t = ticks() - t0;
+        raw = rd(gpu + GP_RAW);
+        if (raw & GP_ERRORS)
+            return fail(0x93u, 0, raw);
+        if ((raw & cmd) == cmd)
+            break;
+        if (t > MS(2000))
+            return fail(0x92u, 0, raw);
+        if (t > MS(8))
+            iosleep(1);
+    }
+    wr(gpu + GP_CLEAR, 0x7fffffu);
+    j3_mali_stat[4] += t;
+    return 0;
+}
+
+static uint32_t run_pp(const struct pp_submit *p)
+{
+    uint32_t i, j, raw, t0, t, left = 0, err = 0;
+    for (i = 0; i < p->num_pp; i++)
+        if (pp_reset(i))
+            return fail(0x40u + i, 1u + i, 0);
+    for (i = 0; i < p->num_pp; i++) {
+        uintptr_t b = gpu + M_PP(i);
+        for (j = 0; j < 23u; j++)
+            wr(b + 4u * j, j == 0 ? p->plbu[i] : j == 12u ? p->stack[i] : p->frame[j]);
+        for (j = 0; j < 36u; j++)
+            wr(b + 0x100u * (1u + j / 12u) + 4u * (j % 12u), p->wb[j]);
+        wr(b + PP_CLEAR, 0x1fffu);
+        wr(b + PP_CTRL, 1u << 6);
+        left |= 1u << i;
+    }
+    t0 = ticks();
+    while (left) {
+        t = ticks() - t0;
+        for (i = 0; i < p->num_pp; i++) {
+            if (!(left & 1u << i))
+                continue;
+            raw = rd(gpu + M_PP(i) + PP_RAW);
+            if (raw & PP_ERRORS)
+                err = fail(0xb0u + i, 1u + i, raw);
+            else if (!(raw & 1u) && t > MS(2000))
+                err = fail(0xa0u + i, 1u + i, raw);
+            else if (!(raw & 1u))
+                continue;
+            wr(gpu + M_PP(i) + PP_CLEAR, 0x1fffu);
+            left &= ~(1u << i);
+        }
+        if (left && t > MS(8))
+            iosleep(1);
+    }
+    j3_mali_stat[5] += ticks() - t0;
+    return err;
+}
+
+static uint32_t run_job(const struct job *j)
+{
+    uint32_t err;
+    __asm__ volatile("dsb" ::: "memory");
+    j3_mali_stat[0]++;
+    if (l2_clear())
+        return fail(0x20u, 0, 0);
+    if (j->kind & 1u) {
+        err = run_gp(j->r.gp);
+        if (err)
+            return err;
+        if (j->kind & 2u && l2_clear())
+            return fail(0x20u, 0, 0);
+    }
+    return j->kind & 2u ? run_pp(&j->r.pp) : 0;
+}
+
+static void copy_words(void *d, const void *s, uint32_t n)
+{
+    uint32_t i;
+    for (i = 0; i < n / 4u; i++)
+        ((uint32_t *)d)[i] = ((const uint32_t *)s)[i];
+}
+
+static void worker(void *arg, int r)
+{
+    static struct job j;
+    (void)arg; (void)r;
+    mtx_lock(mtx);
+    for (;;) {
+        while (q_head == q_tail) {
+            busy = 0;
+            wakeup((void *)&done_seq, 0, 0);
+            mtx_sleep(mtx, 0, (void *)&q_head, 0);
+        }
+        busy = 1;
+        copy_words(&j, &queue[q_tail % QLEN], sizeof(j));
+        q_tail++;
+        mtx_unlock(mtx);
+        last_err = run_job(&j);
+        mtx_lock(mtx);
+        done_seq = j.seq;
+        __asm__ volatile("dsb" ::: "memory");
+        status[0] = j.seq;
+        wakeup((void *)&done_seq, 0, 0);
+    }
+}
+
+/* with the lock held */
+static uint32_t put_job(uint32_t kind, const uint32_t *gp, const struct pp_submit *pp)
+{
+    struct job *j;
+    while (q_head - q_tail >= QLEN)
+        mtx_sleep(mtx, 0, (void *)&done_seq, 0);
+    j = &queue[q_head % QLEN];
+    if (!++enq_seq)
+        enq_seq = 1;
+    j->kind = kind;
+    j->seq = enq_seq;
+    if (gp)
+        copy_words(j->r.gp, gp, sizeof(j->r.gp));
+    if (pp)
+        copy_words(&j->r.pp, pp, sizeof(j->r.pp));
+    busy = 1;
+    __asm__ volatile("dsb" ::: "memory");   /* this core's write-combined data, before the other core starts it */
+    q_head++;
+    wakeup((void *)&q_head, 0, 0);
+    return enq_seq;
+}
+
+static void wait_seq(uint32_t seq)
+{
+    while ((int32_t)(done_seq - seq) < 0 && (busy || q_head != q_tail))
+        mtx_sleep(mtx, 0, (void *)&done_seq, 0);
+}
+
+/* gpu.c has powered and identified the chip. */
+static int mali_init(void)
+{
+    uint32_t i;
+    void *th = 0, *l;
+    if (ready)
+        return 0;
+    gpu = ml_io_map(GPU_PA, 0x10000u);
+    tab = (volatile uint32_t *)ml_io_map(WORK_PA, WORK_LEN);
+    status = (volatile uint32_t *)ml_io_map(STATUS_PA, 0x1000u);
+    l = mtx ? 0 : iolock_alloc();
+    if (l)
+        mtx = iolock_mach(l);
+    if (!gpu || !tab || !status || !mtx)
+        return -1;
+    for (i = 0; i < WORK_LEN / 4u; i++)
+        tab[i] = 0;
+    status[0] = 0;
+    if (l2_clear())
+        return -2;
+    wr(gpu + M_L2 + 0x1cu, 3u);
+    wr(gpu + M_L2 + 0x18u, 0x1cu);
+    for (i = 0; i < 1u + PPS; i++)
+        if (mmu_on(i))
+            return -3;
+    for (i = 0; i < PPS; i++)
+        if (pp_reset(i))
+            return -4;
+    if (!worker_on) {
+        if (thread_start(worker, 0, &th))
+            return -5;
+        worker_on = 1;
+    }
+    ready = 1;
+    return 0;
+}
+
+/* ---- IOKit side: these replace methods of Apple's SGXDriver543 and its user client ---- */
+int exy_sgx_start(void *self, void *provider)
+{
+    if (!ioservice_start(self, provider))
+        return 0;
+    ioreg_set_prop_str(self, "IOUserClientClass", "IMGSGXSharedUserClient");
+    service = self;                     /* not announced yet: see j3_mali_publish */
+    return 1;
+}
+
+/* From gpu.c when the contact test has passed.  0 or 0x3xx. */
+uint32_t j3_mali_publish(void)
+{
+    int e = service ? mali_init() : -9;
+    j3_mali_stat[7] = 0x100u | ((uint32_t)-e & 0xffu);
+    if (!e && hidden) {
+        hidden = 0;
+        ioservice_register(service, 0);
+    }
+    return e ? 0x300u | (uint32_t)-e : 0;
+}
+
+static int allowed(void)
+{
+    static const char want[] = "j3gltest";
+    char n[20];
+    uint32_t i;
+    for (i = 0; i < sizeof(n); i++)
+        n[i] = 0;
+    proc_selfname(n, sizeof(n));
+    for (i = 0; i < sizeof(want); i++)
+        if (n[i] != want[i])
+            return 0;
+    return 1;
+}
+
+int exy_mali_uc_start(void *self, void *provider)
+{
+    if (!ready || !allowed())
+        return 0;
+    return ioservice_start(self, provider);
+}
+
+/* which part of the pool; with the lock held */
+static int slot_of(void *uc, int make)
+{
+    uint32_t i;
+    for (i = 0; i < CLIENTS; i++)
+        if (client[i].uc == uc)
+            return (int)i;
+    for (i = 0; make && i < CLIENTS; i++)
+        if (!client[i].uc) {
+            client[i].uc = uc;
+            return (int)i;
+        }
+    return -1;
+}
+
+void exy_mali_uc_stop(void *self, void *provider)
+{
+    int s;
+    if (ready) {
+        mtx_lock(mtx);
+        s = slot_of(self, 0);
+        if (s >= 0) {
+            wait_seq(enq_seq);
+            client[s].uc = 0;           /* its page tables stay for the next owner */
+        }
+        mtx_unlock(mtx);
+    }
+    ioservice_stop(self, provider);
+}
+
+/* Copy a picture from the program's memory to the bottom of the screen, above the text line. */
+static uint32_t show(uint32_t pa, uint32_t w, uint32_t h, uint32_t base)
+{
+    volatile uint32_t *fb = (volatile uint32_t *)0x9eb74000u;
+    static uint32_t *src;
+    static uint32_t src_pa;
+    uint32_t x, y;
+    if (!w || !h || w > 720u || h > 400u || !j3_mali_range_ok(pa, (w * h * 4u + 0xfffu) & ~0xfffu, base, APP_POOL))
+        return KR_BAD_ARG;
+    if (src_pa != pa) {                 /* the test keeps to one buffer */
+        if (src)
+            return KR_BAD_ARG;
+        src = (uint32_t *)ml_io_map(pa, 720u * 400u * 4u);
+        if (!src)
+            return KR_IO;
+        src_pa = pa;
+    }
+    j3_gpu_line = 1246u - h;
+    for (y = 0; y < h; y++)
+        for (x = 0; x < w; x++)
+            fb[(1246u - h + y) * 720u + (720u - w) / 2u + x] = src[y * w + x];
+    return KR_OK;
+}
+
+uint32_t exy_mali_external_method(void *self, uint32_t sel, struct ext_args *a, void *d, void *t, void *r)
+{
+    uint32_t base, va, ret = KR_OK, seq = 0;
+    int s;
+    (void)d; (void)t; (void)r;
+    if (!a || !ready)
+        return a ? KR_IO : KR_BAD_ARG;
+    mtx_lock(mtx);
+    s = slot_of(self, 1);
+    if (s < 0) {
+        mtx_unlock(mtx);
+        return KR_NO_MEMORY;
+    }
+    base = POOL_PA + (uint32_t)s * APP_POOL;
+    va = POOL_VA + (uint32_t)s * APP_POOL;
+    switch (sel) {
+    case 0:                             /* what is there */
+        if (!a->scalar_out || a->scalar_out_cnt < 4u) {
+            ret = KR_BAD_ARG;
+            break;
+        }
+        a->scalar_out[0] = 0x400u;
+        a->scalar_out[1] = PPS;
+        a->scalar_out[2] = base;
+        a->scalar_out[3] = APP_POOL;
+        a->scalar_out_cnt = 4;
+        break;
+    case 2: {                           /* map (va, pa, size): only its own memory, at its fixed place */
+        uint32_t i;
+        if (!a->scalar_in || a->scalar_in_cnt < 3u ||
+            !j3_mali_range_ok((uint32_t)a->scalar_in[1], (uint32_t)a->scalar_in[2], base, APP_POOL) ||
+            (uint32_t)a->scalar_in[0] != va + ((uint32_t)a->scalar_in[1] - base)) {
+            ret = KR_BAD_ARG;
+            break;
+        }
+        wait_seq(enq_seq);
+        if (j3_mali_map(tab, WORK_PA, &pt_used, (uint32_t)a->scalar_in[0], (uint32_t)a->scalar_in[1],
+                        (uint32_t)a->scalar_in[2])) {
+            ret = KR_IO;
+            break;
+        }
+        for (i = 0; i < 1u + PPS; i++)
+            wr(gpu + M_MMU(i) + 8u, 4u);
+        ret = l2_clear() ? KR_IO : KR_OK;
+        break;
+    }
+    case 3:                             /* geometry only, wait for it */
+        if (!a->struct_in || a->struct_in_cnt != 24u) {
+            ret = KR_BAD_ARG;
+            break;
+        }
+        seq = put_job(1u, a->struct_in, 0);
+        wait_seq(seq);
+        ret = last_err ? KR_IO : KR_OK;
+        break;
+    case 4:                             /* pixels only */
+        if (!a->struct_in || a->struct_in_cnt != sizeof(struct pp_submit) ||
+            !j3_mali_job_ok(a->struct_in, va, APP_POOL)) {
+            ret = KR_BAD_ARG;
+            break;
+        }
+        seq = put_job(2u, 0, a->struct_in);
+        break;
+    case 8: {                           /* geometry, then pixels */
+        const struct gpp_submit *q = a->struct_in;
+        if (!q || a->struct_in_cnt != sizeof(*q) || !j3_mali_job_ok(&q->pp, va, APP_POOL)) {
+            ret = KR_BAD_ARG;
+            break;
+        }
+        seq = put_job(3u, q->gp, &q->pp);
+        break;
+    }
+    case 6:                             /* text for the bottom line of the screen */
+        if (a->struct_in && a->struct_in_cnt > 1u && a->struct_in_cnt <= 160u) {
+            char b[44];
+            uint32_t i;
+            for (i = 0; i < sizeof(b) - 1u && i < a->struct_in_cnt && ((const char *)a->struct_in)[i] >= ' '; i++)
+                b[i] = ((const char *)a->struct_in)[i];
+            b[i] = 0;
+            if (!j3_gpu_line)
+                j3_gpu_line = 1248u;
+            j3_status_line(b);
+        }
+        break;
+    case 9:                             /* wait until everything is finished */
+        wait_seq(enq_seq);
+        ret = last_err ? KR_IO : KR_OK;
+        break;
+    case 20:                            /* wait for one job */
+        if (!a->scalar_in || !a->scalar_in_cnt)
+            ret = KR_BAD_ARG;
+        else if ((int32_t)((uint32_t)a->scalar_in[0] - enq_seq) <= 0)
+            wait_seq((uint32_t)a->scalar_in[0]);
+        break;
+    case 40:                            /* j3: show (pa, w, h) on the screen; w = 0 gives the screen back */
+        if (!a->scalar_in || a->scalar_in_cnt < 3u)
+            ret = KR_BAD_ARG;
+        else if (!a->scalar_in[1])
+            j3_gpu_line = 0;
+        else
+            ret = show((uint32_t)a->scalar_in[0], (uint32_t)a->scalar_in[1], (uint32_t)a->scalar_in[2], base);
+        break;
+    case 41: {                          /* j3: counters */
+        uint32_t i;
+        if (!a->struct_out || a->struct_out_cnt < sizeof(j3_mali_stat)) {
+            ret = KR_BAD_ARG;
+            break;
+        }
+        for (i = 0; i < 8u; i++)
+            ((uint32_t *)a->struct_out)[i] = j3_mali_stat[i];
+        a->struct_out_cnt = sizeof(j3_mali_stat);
+        break;
+    }
+    default:
+        ret = KR_UNSUPP;
+    }
+    if (ret == KR_OK && seq && sel != 3u && a->struct_out && a->struct_out_cnt >= 8u) {
+        ((uint32_t *)a->struct_out)[0] = seq;
+        ((uint32_t *)a->struct_out)[1] = done_seq;
+        a->struct_out_cnt = 8u;
+    }
+    mtx_unlock(mtx);
+    return ret;
+}
+
+/* Memory for the program: 0 = its part of the pool, 2 = the page with the last finished job. */
+uint32_t exy_mali_client_memory(void *self, uint32_t type, uint32_t *options, void **memory)
+{
+    uint32_t pa, len;
+    int s;
+    if (!memory || !ready || (type != 0 && type != 2u))
+        return KR_BAD_ARG;
+    mtx_lock(mtx);
+    s = slot_of(self, 1);
+    mtx_unlock(mtx);
+    if (s < 0)
+        return KR_NO_MEMORY;
+    pa = type ? STATUS_PA : POOL_PA + (uint32_t)s * APP_POOL;
+    len = type ? 0x1000u : APP_POOL;
+    *memory = iomem_with_phys(pa, len, KIO_INOUT);
+    if (!*memory)
+        return KR_IO;
+    if (options)
+        *options = KIO_WCOMB;
+    return KR_OK;
+}
+#endif
+#endif

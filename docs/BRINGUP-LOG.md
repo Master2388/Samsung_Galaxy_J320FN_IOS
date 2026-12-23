@@ -3750,7 +3750,30 @@ Result (var159; the user did not see the picture on the screen):
 - Not covered: textures, blending, depth, interrupts, larger pictures, and iOS using the chip.
 - **Not seen:** the picture and result line on the screen. They stay for only a minute, so they were probably
   missed; that they appeared is not proven. To do: keep the result up longer.
-- **Restart hold:** j3touchd logged the request. How the phone came up is not recorded here yet.
+- **Proven, restart hold:** volume up + home restarts straight into TWRP (user). Whether the note for the bootloader
+  or the still-held buttons did it is not known.
+
+## Run 157 (built, UNTESTED): OpenGL ES on the GPU, in a test program only
+
+- KERNEL and SYSTEM. `J3_GL=1 J3_GPU_TEST=1 J3_BATTERY=1 J3_CPUS=2 J3_MEM=big`. boot.img sha256 `0c4e44ae...28c5`,
+  rootfs sha256 `68ea396c...dc37`. 6811 SYSTEM blocks changed. Probe and j3touchd unchanged.
+- **Kernel service (`tools/xnushim_j3/mali.c`, from m0xnu's `gpu.c` and `mali400.c`):** three minutes after the
+  display starts, when the contact test has passed, it offers the GPU through Apple's `SGXDriver543` class. Two
+  pixel processors, polling, jobs run in order on a kernel thread. Each program gets 56 MiB of the 448 MiB at
+  `0xa0000000`, RAM that iOS does not use. Only `j3gltest` may open it; iOS still draws with the CPU.
+- **Library:** Mesa 2860cb49 with m0xnu's lima patch and iOS glue, built on the Mac (`gpu/ios-gl`), installed as
+  `Mali400GLDriverEX.bundle`. All 239 functions it needs exist in this iOS version (checked in the dyld cache).
+- **Test (`gpu/ios-gl/j3gltest.c`):** through iOS's own OpenGLES.framework: clear, shaders compiled on the phone,
+  texture, blending, depth, 60 full-screen frames of four see-through layers, then a turning cube at the bottom
+  of the screen for two minutes. Log: `/var/mobile/Library/Logs/J3GL.log`, each step written before it runs.
+- `com.j3.gltest.plist` reuses the disabled `com.apple.OTACrashCopier.plist` file, so that root owns it.
+- Removed from SYSTEM to make room: `/usr/standalone/update/Trek.Release.bbfw`, the iPhone 4S modem firmware.
+- Trust cache: 20 hashes, each once. j3gltest `5b82870bf98f2585f3beab367f1cb2478b666445`, bundle
+  `68e0fdc40305f920e290acc459352238a0d1ed09`.
+- Proven on the Mac only: page tables reach the pool and nothing else; jobs for missing processors or with output
+  outside the program's memory are refused (`tests/mali_test.c`).
+- Guesses: libGFXShared loads our bundle; memory mapped write-combined reaches the GPU in time on two cores;
+  the slowest GPU clock (153.6 MHz) is enough to be useful.
 
 ## Battery gauge and charger, reading only (both work, Run 154)
 

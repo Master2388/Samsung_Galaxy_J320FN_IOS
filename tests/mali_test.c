@@ -1,0 +1,54 @@
+/* Host test for the checks in tools/xnushim_j3/mali.c. */
+#define J3_HOST_TEST
+#include "../tools/xnushim_j3/mali.c"
+#include <assert.h>
+#include <stdio.h>
+#include <stdlib.h>
+static uint32_t *t;
+static uint32_t walk(uint32_t va)
+{
+    uint32_t d = t[va >> 22];
+    if (!(d & 1)) return 0;
+    assert((d & ~0xfffu) > WORK_PA && (d & ~0xfffu) < WORK_PA + WORK_LEN);
+    return t[((d & ~0xfffu) - WORK_PA) / 4 + (va >> 12 & 0x3ff)];
+}
+int main(void)
+{
+    uint32_t used = 0, s, n = 0, b = POOL_PA + APP_POOL;
+    struct pp_submit p = {0};
+    uint64_t va;
+    t = calloc(1, WORK_LEN);
+    for (s = 0; s < CLIENTS; s++)
+        assert(!j3_mali_map(t, WORK_PA, &used, POOL_VA + s * APP_POOL, POOL_PA + s * APP_POOL, APP_POOL));
+    assert(used == POOL_LEN >> 22 && used <= PT_NUM);
+    for (va = 0; va < 1ull << 32; va += 0x1000) {       /* the chip reaches the pool and nothing else */
+        uint32_t e = walk((uint32_t)va);
+        if (!e) continue;
+        assert((e & ~0xfffu) == POOL_PA + ((uint32_t)va - POOL_VA) && (e & 0xfff) == PAGE_FLAGS);
+        assert((e & ~0xfffu) >= POOL_PA && (e & ~0xfffu) < POOL_PA + POOL_LEN);
+        n++;
+    }
+    assert(n == POOL_LEN >> 12);
+    s = used;                                           /* mapping again takes no new tables */
+    assert(!j3_mali_map(t, WORK_PA, &used, POOL_VA, POOL_PA, APP_POOL) && used == s);
+    assert(j3_mali_map(t, WORK_PA, &used, 0x1001, POOL_PA, 0x1000) && j3_mali_map(t, WORK_PA, &used, 0, POOL_PA, 0));
+    assert(j3_mali_map(t, WORK_PA, &used, 0xfffff000u, POOL_PA, 0x2000));
+    used = PT_NUM;
+    assert(j3_mali_map(t, WORK_PA, &used, 0xc0000000u, POOL_PA, 0x1000) && used == PT_NUM);
+    /* memory of one program only */
+    assert(j3_mali_range_ok(b, APP_POOL, b, APP_POOL) && j3_mali_range_ok(b + 0x1000, 0x1000, b, APP_POOL));
+    assert(!j3_mali_range_ok(b - 0x1000, 0x1000, b, APP_POOL) && !j3_mali_range_ok(b, APP_POOL + 0x1000, b, APP_POOL));
+    assert(!j3_mali_range_ok(b + APP_POOL, 0x1000, b, APP_POOL) && !j3_mali_range_ok(b + 0x1000, 0xfffff000u, b, APP_POOL));
+    assert(!j3_mali_range_ok(b, 0, b, APP_POOL) && !j3_mali_range_ok(b + 4, 0x1000, b, APP_POOL));
+    /* jobs */
+    b = POOL_VA + APP_POOL;
+    assert(!j3_mali_job_ok(&p, b, APP_POOL));
+    p.num_pp = 2; p.plbu[0] = b; p.plbu[1] = b + 0x100; p.wb[0] = 2; p.wb[1] = b + 0x1000;
+    assert(j3_mali_job_ok(&p, b, APP_POOL));
+    p.num_pp = 4; assert(!j3_mali_job_ok(&p, b, APP_POOL)); p.num_pp = 2;
+    p.wb[1] = b - 0x1000; assert(!j3_mali_job_ok(&p, b, APP_POOL)); p.wb[1] = b;
+    p.wb[12] = 1; p.wb[13] = b + APP_POOL; assert(!j3_mali_job_ok(&p, b, APP_POOL)); p.wb[13] = b;
+    p.plbu[1] = 0; assert(!j3_mali_job_ok(&p, b, APP_POOL));
+    puts("mali OK");
+    return 0;
+}

@@ -1,0 +1,20 @@
+[binaries]
+c = '@ROOT@/gpu/ios-gl/toolchain/ios9-cc'
+cpp = '@ROOT@/gpu/ios-gl/toolchain/ios9-cxx'
+objc = '@ROOT@/gpu/ios-gl/toolchain/ios9-cc'
+ar = '/usr/bin/ar'
+strip = '/usr/bin/strip'
+pkg-config = 'pkg-config'
+
+[built-in options]
+c_args = ['-fno-stack-protector']
+cpp_args = ['-fno-stack-protector']
+
+[properties]
+pkg_config_libdir = '@ROOT@/out/ios-gl/pkgconfig'
+
+[host_machine]
+system = 'darwin'
+cpu_family = 'arm'
+cpu = 'armv7'
+endian = 'little'

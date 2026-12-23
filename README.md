@@ -155,6 +155,8 @@ tests/test_tools.py        host unit tests
 * [square3ang/m0xnu](https://github.com/square3ang/m0xnu) — iOS 9.3.5 on
   Exynos 4412; patched kernelcache/shim architecture, Mali-400 and
   userspace patterns, and the 8×8 font table lineage (GPL-3.0).
+* [Mesa](https://www.mesa3d.org/) — the lima OpenGL ES driver, built for iOS
+  with m0xnu's patch and glue code (`gpu/ios-gl`; Mesa is MIT-licensed).
 * [Maziek123/ios-xnu-combo](https://github.com/Maziek123/ios-xnu-combo) —
   complete iOS 12 + XNU port on OnePlus 2.
 * [oosexgang/hakios-xnu-kernel](https://github.com/oosexgang/hakios-xnu-kernel),

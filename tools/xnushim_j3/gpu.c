@@ -96,6 +96,7 @@ static inline void wr(uintptr_t a, uint32_t v)
 }
 
 extern void j3_status_line(const char *s);
+extern uint32_t j3_mali_publish(void);      /* mali.c */
 static char *put_hex(char *p, uint32_t v, int digits)
 {
     while (digits--)
@@ -373,12 +374,14 @@ static void gpu_step(void *p0, void *p1)
 {
     uint8_t *cp = commpage_ptr;
     volatile struct gpu_share *g = (volatile struct gpu_share *)(cp + GPU_SHARE_OFF);
+    static uint8_t ran;
     char b[40], *p = b;
     (void)p0; (void)p1;
-    if (j3_gpu_line) {                              /* second call: give the line back */
+    if (ran) {                                      /* second call: give the line back */
         j3_gpu_line = 0;
         return;
     }
+    ran = 1;
     if (!cp)
         return;
     j3_gpu_line = 1248u;
@@ -393,6 +396,10 @@ static void gpu_step(void *p0, void *p1)
     if (!g->err)
         g->err = gpu_triangle(g);
 #endif
+#ifdef J3_GL
+    if (!g->err)
+        g->err = j3_mali_publish();     /* 0x3xx: the service did not start */
+#endif
     *p++ = 'G'; *p++ = 'P'; *p++ = 'U'; *p++ = ' ';
     p = put_hex(p, g->step, 2);
     *p++ = g->err ? 'E' : 'O'; *p++ = g->err ? 'R' : 'K'; *p++ = ' ';
@@ -401,7 +408,11 @@ static void gpu_step(void *p0, void *p1)
     p = put_hex(p, g->pixel, 8);
     *p = 0;
     j3_status_line(b);
+#ifdef J3_GL
+    gpu_after(g->err ? 60u : 600u);     /* the test program normally gives the line back itself */
+#else
     gpu_after(60u);
+#endif
 }
 
 /* One attempt, three minutes after the display starts, when the home screen is up. */

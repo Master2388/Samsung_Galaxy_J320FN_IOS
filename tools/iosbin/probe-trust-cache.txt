@@ -25,3 +25,7 @@ a884c943e9723e97fea7f09e6977aca6c814143a
 d063ea8c0900c7fbdb923e42c758563f3d0a6f5c
 # libj3probe.dylib (Run155: battery level in the log)
 c8f541cc842167f6b0577161440c51c172424b91
+# /usr/libexec/j3gltest (Run157: OpenGL ES test)
+5b82870bf98f2585f3beab367f1cb2478b666445
+# Mali400GLDriverEX.bundle (Run157: Mesa lima for iOS)
+68e0fdc40305f920e290acc459352238a0d1ed09

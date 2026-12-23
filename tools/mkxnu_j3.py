@@ -170,7 +170,9 @@ for _c in range(4):
                "function-enable_core"):
         DT_RENAME[(f"cpu{_c}", _p)] = "x-" + _p
 
-ARM_IO_KEEP = {"aic", "uart0", "clcd"}
+# J3_GL=1: offer the graphics chip to programs through Apple's SGXDriver543 (tools/xnushim_j3/mali.c).
+J3_GL = os.environ.get("J3_GL") == "1"
+ARM_IO_KEEP = {"aic", "uart0", "clcd"} | ({"sgx"} if J3_GL else set())
 TOP_OFF = {"buttons", "dock", "charger", "baseband", "backlight", "sacm"}
 
 
@@ -618,13 +620,16 @@ def build_shim(text_va, data_va):
         cflags.append("-DJ3_GPU_TEST=" + os.environ["J3_GPU_TEST"])
     if os.environ.get("J3_BATTERY") == "1":
         cflags.append("-DJ3_BATTERY")
+    if J3_GL:
+        assert os.environ.get("J3_GPU_TEST") in ("1", "2", "3"), "J3_GL needs J3_GPU_TEST: it powers the chip"
+        cflags.append("-DJ3_GL")
     with tempfile.TemporaryDirectory() as d:
         elf = os.path.join(d, "shim.elf")
         objs = []
-        for src in ("shim.c", "fb.c", "font8x8.c", "shim_hw.c", "emmc.c", "aks.c", "disp.c", "touch.c", "buttons.c", "battery.c", "gpu.c", "smp.c", "diag.c"):
+        for src in ("shim.c", "fb.c", "font8x8.c", "shim_hw.c", "emmc.c", "aks.c", "disp.c", "touch.c", "buttons.c", "battery.c", "gpu.c", "mali.c", "smp.c", "diag.c"):
             obj = os.path.join(d, src[:-2] + ".o")
             subprocess.run([CC, *cflags, "-c", "-o", obj, f"{SHIM_DIR}/{src}"], check=True)
-            if src in ("emmc.c", "aks.c", "disp.c", "touch.c", "buttons.c", "battery.c", "gpu.c", "smp.c", "diag.c"):
+            if src in ("emmc.c", "aks.c", "disp.c", "touch.c", "buttons.c", "battery.c", "gpu.c", "mali.c", "smp.c", "diag.c"):
                 subprocess.run([CROSS + "objcopy", "--prefix-alloc-sections=.drv", obj], check=True)
             objs.append(obj)
         # Everything executable must live in the kernel __TEXT padding:
@@ -782,6 +787,25 @@ def build(cmdline, emmc_root=False, emmc_var=False, trust_cache=()):
                 (278, syms["exy_clcd_s278"]),
                 (312, syms["exy_clcd_noop"])):
             struct.pack_into("<I", img, clcd_vt + slot * 4, val)
+    if J3_GL:
+        # Same slots as m0xnu's --gpu: Apple's driver object stays, its hardware code is never called.
+        old, new = b"IMGSGX543GLDriver", b"Mali400GLDriverEX"
+        assert len(old) == len(new) and img.count(old, info_lo, info_lo + PRELINK_INFO_SIZE) == 1
+        o = img.index(old, info_lo, info_lo + PRELINK_INFO_SIZE)
+        img[o:o + len(old)] = new
+        sgx_vt, uc_vt = 0x80e012b8, 0x80e01cc4
+        for vt, slot, orig, val in (
+                (sgx_vt, 90, 0x80df1651, syms["exy_sgx_start"]),
+                (sgx_vt, 91, 0x80df26f5, 0x80332409),      # IOService::stop
+                (sgx_vt, 146, 0x80df51b1, 0x803397c1),     # IOService::newUserClient
+                (uc_vt, 90, 0x80de0a35, syms["exy_mali_uc_start"]),
+                (uc_vt, 91, 0x80de0b09, syms["exy_mali_uc_stop"]),
+                (uc_vt, 208, 0x80de128d, syms["exy_mali_external_method"]),
+                (uc_vt, 218, 0x8036e199, syms["exy_mali_client_memory"])):
+            assert val & 1, "must be Thumb"
+            o = vt - start + slot * 4
+            assert struct.unpack_from("<I", img, o)[0] == orig, f"graphics vtable {vt:#x} slot {slot}"
+            struct.pack_into("<I", img, o, val)
     # Resolve original Thumb BL targets of the checkpoint sites from the
     # untouched kernel bytes, then assemble all entry/MMU/checkpoint stubs.
     resolved = []

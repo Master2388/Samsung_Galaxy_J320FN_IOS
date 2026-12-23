@@ -1,0 +1,29 @@
+#!/usr/bin/env python3
+"""armv7 iOS 9 compiler wrapper for the Mac's own clang and ld (C and C++).
+
+Same job and flags as gpu/ios-gl/toolchain/ios9-cc in square3ang/m0xnu (GPL-3.0), which targets Linux.
+Headers come from the installed macOS SDK."""
+import os, subprocess, sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+STUB = os.path.join(ROOT, "out/ios-gl/stubs")
+prog = os.path.basename(sys.argv[0])
+cxx = "cxx" in prog
+compiler = "/usr/bin/clang++" if cxx else "/usr/bin/clang"
+args = sys.argv[1:]
+SDK = "/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk"
+flags = ["--target=armv7-apple-ios9.0", "-mcpu=cortex-a7", "-mfpu=neon", "-mthumb",
+         "-isysroot", SDK, "-Wno-incompatible-sysroot",
+         "-isystem", os.path.join(ROOT, "gpu/ios-gl/toolchain/drm/include"),
+         "-isystem", os.path.join(ROOT, "out/mesa-lima/include/drm-uapi")]
+# Meson finds these because undefined symbols are allowed when linking; iOS 9 does not have them.
+undef = ["-U" + m for m in (
+    "HAVE_SECURE_GETENV HAS_SCHED_GETAFFINITY HAVE_MALLINFO2 HAVE_DL_ITERATE_PHDR HAVE_POSIX_FALLOCATE "
+    "HAVE_RANDOM_R HAVE_QSORT_S HAVE_FMEMOPEN HAVE_ENDIAN_H HAVE_CET_H HAVE_ZLIB HAVE_COMPRESSION "
+    "USE_LIBELF HAVE___BUILTIN_ADD_OVERFLOW_P HAVE___BUILTIN_SUB_OVERFLOW_P HAVE_TIMESPEC_GET").split()]
+if any(a in ("--version", "-v", "-dM", "-E") for a in args) and "-c" not in args and "-o" not in args:
+    sys.exit(subprocess.call([compiler, "--target=armv7-apple-ios9.0", *args]))
+if any(a in ("-c", "-E", "-S") for a in args):
+    sys.exit(subprocess.call([compiler, *flags, *args, *undef]))
+sys.exit(subprocess.call([compiler, *flags, *args, "-nostdlib", "-L" + STUB,
+                          os.path.join(STUB, "libSystem.B.dylib"), "-Wl,-undefined,dynamic_lookup"]))
