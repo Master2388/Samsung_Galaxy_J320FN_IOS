@@ -3827,7 +3827,11 @@ Result (var160, photo IMG_1267):
 - **Power button works, screen goes off.** But the bottom strip (test text and the dock behind it) stayed
   lit: while the test runs that strip is its own, and `go_dark` left it alone. Fixed for the next build: off now means
   the whole screen, and neither the test nor the debug line (which returns after 20 s without a new frame) may draw.
-- Home button wake and flashlight: not reported yet.
+  After the test had closed, the dock went dark too.
+- **Flashlight works**, from Control Center on the lock screen: the first driver that writes to the SM5701.
+- Control Center opens by an edge swipe on the lock screen but not on the home screen. Touches do reach row 1271 of
+  1280, so it is not the touch range; cause unknown.
+- Home button wake and automatic lock: not reported yet.
 
 ## Bigger storage: 1 GiB to 4.9 GiB (built, NOT on the phone)
 

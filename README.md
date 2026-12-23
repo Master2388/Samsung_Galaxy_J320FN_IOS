@@ -14,7 +14,8 @@ analysis and differences from those Qualcomm/Exynos ports.
   <img src="docs/img/lock-run159.jpg" width="260" alt="The iOS 9 lock screen on a Samsung Galaxy J3">
   <img src="docs/img/home-run159.jpg" width="260" alt="The iOS 9 home screen on a Samsung Galaxy J3">
   <img src="docs/img/hello-run141.jpg" width="260" alt="iOS 9 Setup's Hello screen on a Samsung Galaxy J3">
-  <br><em>iOS 9.3.5 on the SM-J320FN: lock screen and home screen (Run 159, 23 December 2026) and Setup (Run 141, 22 December 2026). Photos cropped, straightened and brightness adjusted.</em>
+  <img src="docs/img/gpu-run160.gif" width="260" alt="A 3D cube drawn by the phone's graphics chip over the iOS home screen">
+  <br><em>iOS 9.3.5 on the SM-J320FN: lock screen and home screen (Run 159, 23 December 2026) Setup (Run 141, 22 December 2026), and a cube drawn by the Mali-400 graphics chip in a test program (Run 160, 23 December 2026). Photos cropped, straightened and brightness adjusted; clip cropped.</em>
 </p>
 
 ## Current status
@@ -26,8 +27,8 @@ analysis and differences from those Qualcomm/Exynos ports.
 | M1b cold DSI panel init (if bootloader hand-off is not enough) | not needed so far: the bootloader hand-off works |
 | M2 SPRD sdhost eMMC driver, partition/rootfs layout | **validated on SM-J320FN** (Runs 3–5): CID/CSD/EXT_CSD, 7456 MB eMMC, full 27-partition GPT map, 24 MHz SDR12, CMD18 multi-block reads, KERNEL header + ext4 SYSTEM superblock verified, CMD24 write + non-destructive CACHE save/restore PASS |
 | M3 patched iOS 9.3.5 iPhone4,1 kernelcache + SC9830 shim boots | **done (Run 149)**. **M3a done** (`docs/M3A-FIRMWARE.md`); **M3b done (Run 24)**: XNU boots with console, timers/FIQ, IOKit kexts (corecrypto POST, AppleKeyStore, AIC, AppleS5L8940XIO, AppleFSCompression) and waits for HFS root media (`docs/M3B-XNU-SHIM.md`, `docs/BRINGUP-LOG.md`); **M3c done (Run 26)**: eMMC md0 rootfs + md1 /private/var mounted, launchd runs; **M3d done (Run 149)**: iOS starts through to the Home Screen, 1 to 2 minutes after a reboot. Setup and activation are skipped (`docs/BRINGUP-LOG.md`) |
-| M4 framebuffer/HID/storage + launchd/backboardd/Lock Screen | **done (Run 154)**: display, eMMC storage, touch, home and volume buttons, launchd, backboardd and the Lock Screen all work. Left over: the power button is read but switched off in iOS, because the screen cannot be woken again yet |
-| M5 SpringBoard/Home Screen, Mali-400 MP2 GPU (Mesa Lima), daily drivers | **in progress**: Home Screen and several apps work (Run 149 on), two CPU cores (Run 152), real battery level and charging symbol (Run 155), and the GPU drew its first triangle in a private test (Run 156). The date and time come from the phone's own clock (Run 159). iOS is still slow because it does not use the GPU yet. To do: GPU driver for iOS, Wi-Fi, audio, flashlight, sleep/wake |
+| M4 framebuffer/HID/storage + launchd/backboardd/Lock Screen | **done (Run 154)**: display, eMMC storage, touch, home and volume buttons, launchd, backboardd and the Lock Screen all work. The power button switches the screen off and on (Run 160) |
+| M5 SpringBoard/Home Screen, Mali-400 MP2 GPU (Mesa Lima), daily drivers | **in progress**: Home Screen and several apps work (Run 149 on), two CPU cores (Run 152), real battery level and charging symbol (Run 155), the flashlight, and OpenGL ES on the GPU in a test program (Run 160). The date and time come from the phone's own clock (Run 159). iOS is still slow because it does not use the GPU yet. To do: iOS itself on the GPU, Wi-Fi, audio, real sleep |
 | M6 Camera, mobile network and the remaining hardware | **future plans, not started**: rear and front camera, video, calls, SMS and mobile data, Bluetooth, GPS, NFC, cores 3 and 4 (`docs/MILESTONES.md`) |
 
 There is **no UART cable** requirement: M1 uses the AMOLED as its console,
@@ -50,7 +51,7 @@ supply your own legal iOS 9.3.5 IPSW and stock firmware/backups.
 |---|---|
 | Lock Screen, Home Screen, app switcher, search, keyboard | Graphics chip for iOS itself: everything is still drawn by the CPU, so swiping is slow |
 | Settings, Calculator, Clock, Calendar, Health | Notes stays black, Camera does not start |
-| Touch, Home and volume buttons | Power button, sleep and wake, automatic lock |
+| Touch, Home, volume and power buttons, screen off and on, flashlight | Real sleep (the screen only goes black for now), automatic lock |
 | Two CPU cores, 491 MiB of RAM for iOS | Cores 3 and 4 |
 | eMMC storage | Wi-Fi, Bluetooth, mobile network, sound, sensors |
 | Battery level and charging symbol | Charging control |
