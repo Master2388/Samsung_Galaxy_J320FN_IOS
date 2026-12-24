@@ -145,7 +145,7 @@ apps that use OpenGL on the graphics chip (Runs 178 to 186), Settings > About (R
   | Names (`mDNSResponder`) and `networkd`; Weather and Stocks load data | done (Run 204) |
   | Tick and address in Settings, Safari opens web pages | done (Run 205) |
   | Connection that lasts with much data | done (Run 206) |
-  | Map tiles: Maps draws streets, the graphics driver lets shaders read the picture | worked in Run 207, no streets in Runs 208 and 209 |
+  | Map tiles: Maps draws streets, the graphics driver lets shaders read the picture | works for some tiles (Runs 207, 210); many stay empty, probably those over Apple's limit of 500 KB |
   | Graphics chip restarts itself after a hang (Run 208: opening a place in Maps froze the screen) | the screen goes on after a failure (Run 209); why drawing a place page fails is open |
   | Wi-Fi without lost packets | first run without losses (Run 208), a longer test is still to come |
   | Map tiles appear quickly | next: find out what they wait for |

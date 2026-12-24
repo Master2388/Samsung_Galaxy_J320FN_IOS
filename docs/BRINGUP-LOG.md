@@ -4969,9 +4969,7 @@ in all logs up to Run 209 means nothing. None of the 145 Maps shaders that compi
 Still a guess: that the changed `geod` of Run 208 keeps the streets away. Between Run 207 and Run 208 only `geod`, `libj3wifid.dylib` and the
 Wi-Fi driver changed.
 
-## Run 210 (flashed 24 Dec, KERNEL and SYSTEM, started 16:12:15, result pending): Apple's own `geod` again, and where the chip wants to write
-
-**Untested until it has booted.**
+## Run 210 (flashed 24 Dec, KERNEL and SYSTEM, started 16:12:15; some tiles, many empty): Apple's own `geod` again, and where the chip wants to write
 
 - `geod` is Apple's file again, byte for byte. If the streets come back, the change of Run 208 was the cause. The Wi-Fi changes stay.
   Its old log `j3geod.log` is still in the `GeoServices` folder on the phone.
@@ -4981,3 +4979,34 @@ Wi-Fi driver changed.
 - The system image differs from Run 209 in two files. 30 hashes, all host tests pass.
 - KERNEL sha256 `681831b8d47557c3f8acb1b29c7f49ab5ea640abb72274a8eaad3b4a64038f73`, SYSTEM sha256
   `56035c044881c623d139e700062bd40b3b30e7ef47becd8fefca906424198bfd`.
+
+**Result (pull 213).** Still no streets in cities. Zooming out brought one tile with roads. With the whole world in view three quarters were
+drawn, with borders and names; the north-eastern quarter stayed an empty grid. Switching to Satellite ended Maps. The screen never froze.
+
+Proven:
+
+- **The changed `geod` was not the cause:** Apple's own file was back and the streets were still missing.
+- **For the world view three base tiles were saved, the largest with 106 KB; the fourth is not on the phone.** No base tile was saved for the cities.
+- **Apple's GeoServices refuses a map tile of more than 512,000 bytes** ("too big to parse", check at `0x2640ea0e` in the shared cache).
+- **Where the chip wrote:** `0x46cd3c40`, in the part of the memory for apps' finished pictures: `0xd3c40` bytes, about 301 lines, into a picture.
+- The restart of the whole chip was not needed. Maps ended by itself ("crash") when switching to Satellite; why is not in the log.
+
+Still a guess:
+
+- That the missing tiles are over that limit. It fits (the empty quarter has by far the most borders and names; Run 209 loaded much more than it
+  saved), but no log has shown their size yet. Then Run 207 only looked right because a place with smaller tiles was in view.
+- That the write past the end comes from blocks: the chip writes 16 lines at a time, and our driver only gave it the picture's own lines. 1280
+  is a multiple of 16, the heights of the place page (280 to 364) mostly are not.
+
+## Run 211 (built 24 Dec, KERNEL and SYSTEM, not flashed yet): large map tiles, and pictures whose height is not a multiple of 16
+
+**Untested until it has booted.**
+
+- **Map tiles up to 4 MB:** `libj3wifid.dylib` is now loaded by Maps and `geod` and takes the same steps as Apple's code for tiles over the
+  limit. Its log has only their sizes and number, not which tiles.
+- **Graphics:** an app's picture is only shared with the chip if whole blocks of 16 lines fit into its memory, otherwise it is copied. The kernel
+  refuses a job that would write past the end; `tests/mali_test.c` checks this.
+- Maps now writes why it ends, as Safari and Notes do since Run 207.
+- The system image differs from Run 210 in four files. 32 hashes, all host tests pass; the tile part has no host test.
+- KERNEL sha256 `7b5b7c5874a8928a523391bb4057996f4f73c723a1dfbaa751046c37426f28b1`, SYSTEM sha256
+  `f3b21e3a41a6d3924a91a8ae78fb2fbb202cb31eadf95b52b849797f41b2a9cd`.

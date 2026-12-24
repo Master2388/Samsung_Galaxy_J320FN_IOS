@@ -100,6 +100,8 @@ int main(void)
         q.wb[1] = lo + 2880u; assert(!j3_mali_out_in(&q, 0, lo, len)); q.wb[1] = lo + len; assert(!j3_mali_out_in(&q, 0, lo, len));
         q.wb[1] = lo; q.frame[11] = 1280; assert(!j3_mali_out_in(&q, 0, lo, len)); q.frame[11] = 0xffffffffu; assert(!j3_mali_out_in(&q, 0, lo, len));
         q.frame[11] = 1279; q.frame[10] = 720; assert(!j3_mali_out_in(&q, 0, lo, len));
+        q.frame[10] = 719; q.frame[11] = 279;           /* 280 lines: the chip writes 288 */
+        assert(!j3_mali_out_in(&q, 0, lo, 280u * 2880u) && !j3_mali_out_in(&q, 0, lo, 288u * 2880u - 1u) && j3_mali_out_in(&q, 0, lo, 288u * 2880u));
     }
     puts("mali OK");
     return 0;

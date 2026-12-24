@@ -96,7 +96,7 @@ int j3_mali_share_init(volatile uint32_t *tab, uint32_t tab_pa, uint32_t *used)
     return 0;
 }
 
-/* Does output i stay inside [lo, lo + len), every line of it?  Only plain colour pictures, line after line:
+/* Does output i stay inside [lo, lo + len), every line of it, up to a whole block of 16?  Only plain colour pictures, line after line:
  * [0] type 2, [2] format 3 (8 bits each of red, green, blue, alpha), [3] no averaging, [4] layout 0, [5] line length in 8 bytes, [7] [8] one sample. */
 int j3_mali_out_in(const struct pp_submit *p, uint32_t i, uint32_t lo, uint32_t len)
 {
@@ -105,6 +105,7 @@ int j3_mali_out_in(const struct pp_submit *p, uint32_t i, uint32_t lo, uint32_t 
     if (w[0] != 2u || w[2] != 3u || w[3] || w[4] || (w[7] & ~1u) || w[8] || (w[1] & 7u) || !lines || lines > 4096u || !width || width > 4096u ||
         w[5] > 0x2000u || w[5] * 8u < width * 4u || w[1] < lo || w[1] - lo >= len)
         return 0;
+    lines = (lines + 15u) & ~15u;       /* the chip writes whole blocks of 16 lines (Run 210: past the end of a picture of 300) */
     return lines * w[5] * 8u <= len - (w[1] - lo);
 }
 

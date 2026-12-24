@@ -161,6 +161,7 @@ extern size_t IOSurfaceGetPlaneCount(void *surf);
 extern uint32_t IOSurfaceGetSeed(void *surf);
 extern size_t IOSurfaceGetWidth(void *surf);
 extern size_t IOSurfaceGetHeight(void *surf);
+extern size_t IOSurfaceGetAllocSize(void *surf);
 extern void  *CFRetain(void *cf);
 extern void   CFRelease(void *cf);
 
@@ -2838,7 +2839,10 @@ static uint32_t map_iosurf_zc_va(void *surf, uint32_t w, uint32_t h, uint32_t *o
     if (IOSurfaceLock(surf, 0, NULL) == 0) {
         uintptr_t ubase = (uintptr_t)IOSurfaceGetBaseAddress(surf);
         size_t bpr = IOSurfaceGetBytesPerRow(surf);
-        size_t sz = ((size_t)h * bpr + 0xfffu) & ~0xfffu;
+        /* the chip writes whole blocks of 16 lines: the rest of the last one must belong to the picture too (Run 210) */
+        size_t whole = (((size_t)h + 15u) & ~(size_t)15u) * bpr, sz = (whole + 0xfffu) & ~0xfffu;
+        if ((w & 15u) || ((h & 15u) && IOSurfaceGetAllocSize(surf) < sz))
+            sz = 0;                                         /* copied instead */
         if (ubase && (ubase & 0xfffu) == 0u && bpr >= (size_t)w * 4u &&
             (bpr & 7u) == 0u && sz > 0u && sz <= MALI_ZC_MAX_BYTES) {
             (void)((volatile uint8_t *)ubase)[0];           /* the kernel compares these two pages */

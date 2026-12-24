@@ -7,6 +7,7 @@
  * Since Run 205 Safari and Notes load it too: no connecting to those services, at most 2 s of waiting for accountsd, and the log.
  * Since Run 206 also accountsd, which was busy all the time in Run 205: only the hooks against connecting, and the log.
  * Since Run 208 also geod, which fetches the map tiles: every second for three minutes, with the Wi-Fi and storage counters.
+ * Since Run 211 also Maps; in Maps and geod map tiles over 500 KB are no longer thrown away (big_tile).
  * Since Run 207 it also writes why Safari or Notes ends: the uncaught exception's name and reason, or the signal, with addresses.
  * Also writes where the threads are to /var/log/j3wifid.log (Settings: /var/mobile/Library/Logs/j3settings.log), every 10 s for five minutes: addresses only, no names. */
 typedef signed char BOOL;
@@ -16,6 +17,7 @@ extern Class objc_getClass(const char *);
 extern SEL sel_registerName(const char *);
 extern Method class_getInstanceMethod(Class, SEL);
 extern IMP method_setImplementation(Method, IMP);
+extern IMP method_getImplementation(Method);
 extern Class object_getClass(void *);
 extern int open(const char *, int, ...);
 extern long write(int, const void *, unsigned long);
@@ -43,7 +45,7 @@ static void hex(unsigned v)
 }
 
 static unsigned skipped[4];
-static int is_app, is_accounts, is_geo;        /* Safari or Notes; accountsd; geod */
+static int is_app, is_accounts, is_geo, is_maps;        /* Safari or Notes; accountsd; geod */
 static void no_mc(id self, SEL cmd) { (void)self; (void)cmd; skipped[0]++; }
 static void no_mc_pub(id self, SEL cmd) { (void)self; (void)cmd; skipped[1]++; }
 static void no_ids(id self, SEL cmd, BOOL launch, id services, id commands, unsigned caps)
@@ -74,6 +76,51 @@ static void accounts_hook(void)
     method_setImplementation(m, (IMP)ac_wait);
     done = 1;
     put("hook accounts\n");
+}
+
+/* GeoServices refuses a map tile of more than 512000 bytes ("too big to parse"); today's tiles of big cities can be larger.
+ * For those the steps of -[GEOVectorTile initWithVMP4:localizationData:tileKey:] after its check, in the same order.  Only sizes go
+ * to the log, not which tile. */
+#define TILE_MAX 0x400000u
+static unsigned long (*tile_init)(id, SEL, id, id, const void *);
+static unsigned big_tiles;
+extern void objc_msgSend(void);
+static unsigned long ask(id o, const char *sel) { return ((unsigned long (*)(id, SEL))objc_msgSend)(o, sel_registerName(sel)); }
+static id big_tile(id self, SEL cmd, id data, id names, const void *key)
+{
+    static const char *const steps[3] = { "_attachRoadPoints", "_findJunctions", "_findOverpasses" };
+    unsigned n = (unsigned)ask(data, "length") + (unsigned)ask(names, "length"), i;
+    const char *b;
+    id t;
+    if (n <= 512000u || n > TILE_MAX)
+        return (id)tile_init(self, cmd, data, names, key);
+    b = (const char *)ask(data, "bytes");
+    if (!b || ask(data, "length") < 4 || b[0] != 'V' || b[1] != 'M' || b[2] != 'P' || b[3] != '4')
+        return (id)tile_init(self, cmd, data, names, key);
+    __sync_fetch_and_add(&big_tiles, 1);
+    put("big tile"); hex(n); put("\n");
+    t = ((id (*)(id, SEL, id, id, const void *))objc_msgSend)(self, sel_registerName("_initWithVMP4:localizationData:tileKey:"), data, names, key);
+    for (i = 0; t && i < 3; i++)
+        if (!((unsigned)ask(t, steps[i]) & 0xffu) && i) {
+            put("big tile: step"); hex(i); put(" failed\n");
+            ask(t, "release");
+            return 0;
+        }
+    if (t)
+        ask(t, "_trimWhitespace");
+    return t;
+}
+static void tile_hook(void)
+{
+    static int done;
+    Class c = done ? 0 : objc_getClass("GEOVectorTile");
+    Method m = c ? class_getInstanceMethod(c, sel_registerName("initWithVMP4:localizationData:tileKey:")) : 0;
+    if (!m || !class_getInstanceMethod(c, sel_registerName("_initWithVMP4:localizationData:tileKey:")))
+        return;
+    done = 1;
+    *(IMP *)&tile_init = method_getImplementation(m);
+    method_setImplementation(m, (IMP)big_tile);
+    put("hook tiles\n");
 }
 
 static void hooks(void)
@@ -485,6 +532,10 @@ static void *watch(void *arg)
             accounts_hook();
             ends_hook();
         }
+        if (is_geo || is_maps) {
+            tile_hook();
+            put("big tiles so far"); hex(big_tiles); put("\n");
+        }
         put("time"); hex(t); put(" threads");
         if (p_threads(mach_task_self_, &list, &count))
             count = 0;
@@ -522,6 +573,7 @@ __attribute__((constructor)) static void start(void)
         n = pn ? pn() : 0;
         is_accounts = n && same(n, "accountsd");
         is_geo = n && same(n, "geod");
+        is_maps = n && same(n, "Maps");     /* also is_app */
         is_app = n && !is_accounts && !is_geo && !same(n, "wifid") && !same(n, "Preferences");
         if (is_accounts)
             out = open("/var/mobile/Library/Logs/j3accountsd.log", 0x0209, 0644);
@@ -546,6 +598,8 @@ __attribute__((constructor)) static void start(void)
         out = open("/var/mobile/Library/Logs/j3settings.log", 0x0209, 0644);
     put("program starts\n");
     hooks();
+    if (is_geo || is_maps)
+        tile_hook();
     if (is_app) {
         *(void **)&p_sem_wait = dlsym(d, "dispatch_semaphore_wait");
         *(void **)&p_time = dlsym(d, "dispatch_time");
