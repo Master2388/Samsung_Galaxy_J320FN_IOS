@@ -4744,5 +4744,13 @@ iOS's own Wi-Fi service runs on this phone for the first time.
 - **Proven (log, var203):** the password was saved and read back (`keychain` results 0; "not found", -25300, before it was saved), so **the guess of Run 199 was wrong**. The answers from memory were never needed. "Lock state" is 3, no passcode, without our help.
 - **Proven:** both tries ended in `wifid` with "Failed to associate: -3900", before any join request (20) to our driver. 7 scans, 13 networks in the last one, no driver error; 23,163 GPU jobs, 0 failed; storage: 0 errors.
 - Read from `wifid`'s code: after reading the password it goes through the login types that the network offers (`IE_KEY_RSN_AUTHSELS`) and takes only 1 (WPA2 with a server) and 2 (WPA2 with a password), and 3 to 6 only under conditions. If nothing is left, the result is -3900.
-- **Very likely, not proven:** the test network offers only WPA3 (type 8) or another newer type. iOS 9 does not know WPA3, so an iPhone 4s could not join it either. The offered types are not logged yet.
-- **Next:** the same build with a network that is set to WPA2.
+- The test network was a phone's hotspot set to "WPA2/WPA3 Personal" (user). **Cause, read from the code:** when `wifid` prepares the request, it takes the offered type with the highest number (`0xa1240`), also one above 6 that it does not know. With WPA3 that is 8, and the result is -3900. The offered types themselves were not logged, so this is still to be confirmed by Run 201.
+
+## Run 201 (built 24 Dec, KERNEL only): iOS is shown only login types that it knows
+
+**Untested until it has booted.**
+
+- `wcn_ap.h`, `wcn_known_logins()`: if a network offers WPA2 (types 1 or 2), all other login types are left out of the copy that iOS gets. Networks without WPA2 stay as they are, and iOS refuses them. The driver keeps the original.
+- Tests: a mixed WPA2/WPA3 network, WPA2 alone, only new types, and 200,000 damaged ones with the address checks. All host tests pass.
+- SYSTEM is unchanged (Run 200). The keychain works, so the password memory in `libj3wifid.dylib` can go in a later build. boot.img sha256 `5c66af639a24d7047a17ca308ffb3258bcb3ce7ca2e4db79da196a31396e2b83`.
+- **Expected:** a join request (20) reaches the driver, step 40 or 41 in word 5 of `[J3W]`, and "unable to join" after a few seconds, because the key exchange is not there yet.

@@ -178,6 +178,7 @@ static int get_80211(struct a80211req *r)
         unlock();
         if (!i)
             return 5;                   /* what wifid takes as the end of the list */
+        a.ie_len = (uint16_t)wcn_known_logins(a.ies, a.ie_len);
         given++;
         return give_ap(r->data, &a);
     }

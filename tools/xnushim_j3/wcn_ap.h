@@ -83,3 +83,44 @@ static void wcn_ap_drop(struct wcn_aps *l)
         }
     l->n = k;
 }
+
+/* iOS 9 takes the login type with the highest number, also one that it does not know.  On a network with WPA2 and WPA3 that is
+ * WPA3 (8), and it gives up (Run 200).  So it is shown only types 1 and 2 (WPA2) if the network has one of them.
+ * Changes the parts in place and returns their new length; a network without WPA2 stays as it is. */
+static uint32_t wcn_known_logins(uint8_t *ie, uint32_t n)
+{
+    uint32_t o, end, at, cnt, k, i, keep, cut;
+    for (o = 0; o + 2u <= n; o = end) {
+        end = o + 2u + ie[o + 1u];
+        if (end > n)
+            break;
+        if (ie[o] != 48u || end < o + 10u)
+            continue;
+        at = o + 10u + 4u * (ie[o + 8u] | (uint32_t)ie[o + 9u] << 8);       /* behind the ciphers */
+        if (at + 2u > end)
+            continue;
+        cnt = ie[at] | (uint32_t)ie[at + 1u] << 8;
+        if (cnt > (end - at - 2u) / 4u)
+            continue;
+        at += 2u;
+        for (k = keep = 0; k < cnt; k++) {
+            const uint8_t *t = ie + at + 4u * k;
+            if (t[0] || t[1] != 0x0fu || t[2] != 0xacu || t[3] - 1u > 1u)
+                continue;
+            for (i = 0; i < 4u; i++)
+                ie[at + 4u * keep + i] = t[i];
+            keep++;
+        }
+        if (!keep || keep == cnt)
+            continue;
+        cut = 4u * (cnt - keep);
+        for (i = at + 4u * keep; i + cut < n; i++)
+            ie[i] = ie[i + cut];
+        ie[at - 2u] = (uint8_t)keep;
+        ie[at - 1u] = 0;
+        ie[o + 1u] = (uint8_t)(ie[o + 1u] - cut);
+        n -= cut;
+        end -= cut;
+    }
+    return n;
+}

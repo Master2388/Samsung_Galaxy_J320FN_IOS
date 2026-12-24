@@ -257,6 +257,32 @@ int main(void)
             free(c);
         }
     }
+    {   /* only login types that iOS 9 knows */
+        static const uint8_t two[] = { 0, 2, 'a', 'b', 48, 28, 1, 0, 0, 15, 0xac, 4, 1, 0, 0, 15, 0xac, 4, 3, 0, 0, 15, 0xac, 2, 0, 15, 0xac, 6,
+                                       0, 15, 0xac, 8, 0x80, 0, 50, 1, 9 };         /* WPA2 and WPA3, as a phone's hotspot sends it */
+        static const uint8_t one[] = { 0, 2, 'a', 'b', 48, 20, 1, 0, 0, 15, 0xac, 4, 1, 0, 0, 15, 0xac, 4, 1, 0, 0, 15, 0xac, 2, 0x80, 0, 50, 1, 9 };
+        uint8_t b[sizeof(two)], *c;
+        uint32_t n, i, k;
+        memcpy(b, two, sizeof(two));
+        n = wcn_known_logins(b, sizeof(two));
+        assert(n == sizeof(one) && !memcmp(b, one, n));
+        assert(wcn_known_logins(b, n) == n && !memcmp(b, one, n));                  /* WPA2 alone: unchanged */
+        memcpy(b, two, sizeof(two));
+        b[23] = 8; b[27] = 9;                                                       /* only new types: unchanged */
+        assert(wcn_known_logins(b, sizeof(two)) == sizeof(two) && b[23] == 8 && b[18] == 3);
+        memcpy(b, two, sizeof(two));
+        b[23] = 8; b[31] = 2;                                                       /* the known one last */
+        assert(wcn_known_logins(b, sizeof(two)) == sizeof(one) && !memcmp(b, one, sizeof(one)));
+        for (i = 0; i < 200000; i++) {
+            n = (uint32_t)rand() % (sizeof(two) + 1);
+            c = malloc(n ? n : 1);
+            memcpy(c, two, n);
+            for (k = 0; k < 3 && n; k++)
+                c[(uint32_t)rand() % n] = (uint8_t)(rand() % 3 ? rand() % 9 : rand());
+            assert(wcn_known_logins(c, n) <= n);
+            free(c);
+        }
+    }
     puts("wcn OK");
     return 0;
 }
