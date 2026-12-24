@@ -43,7 +43,9 @@ e06787160a6d808194f3ebba59c194135ec15282
 1da923a12ee41556c4ea4109da840b8e6265de0b
 # /Applications/MobileNotes.app/MobileNotes (Run205: Apple's, loads libj3wifid.dylib)
 b365bcfc9c8428ad7c01bac5b4478ee82e21d691
-# /usr/lib/libj3wifid.dylib (Run207: also why Safari or Notes ends)
-f408bc19a93982d213eb3d1b39659f5cba377687
+# /usr/lib/libj3wifid.dylib (Run208: also for geod, Wi-Fi traffic and storage counters)
+d0004f73ea4ca473f9f9d6f8df73c456dc17b66d
 # /System/Library/Frameworks/Accounts.framework/accountsd (Run206: Apple's, loads libj3wifid.dylib)
 26bf7185724612989a4b65363736a1638602fef0
+# /System/Library/PrivateFrameworks/GeoServices.framework/geod (Run208: Apple's, loads libj3wifid.dylib)
+0f7322f07ce03694021a19cc9ff41626c574b639

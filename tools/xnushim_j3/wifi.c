@@ -506,6 +506,24 @@ static uint32_t join_step, join_info;   /* for w[5] */
 #include "wifi_net.h"
 
 static uint32_t full_max, scan_near;    /* longest time without a free channel, ms; a search in the last 10 to 15 s */
+
+#define TRAFFIC_OFF 0xca0u              /* 16 words in front of WIFI_SHARE_OFF */
+static void show_traffic(void)
+{
+    volatile uint32_t *o = (volatile uint32_t *)(commpage_ptr + TRAFFIC_OFF);
+    static uint32_t ok;
+    uint32_t i;
+    if (!commpage_ptr)
+        return;
+    for (i = 0; !ok && i < 16u; i++)
+        if (o[i])
+            return;                     /* in use after all */
+    ok = 1;
+    for (i = 1; i < 16u; i++)
+        o[i] = ((const uint32_t *)&tr)[i];
+    o[0] = 0x4a335754u;                 /* J3WT */
+}
+
 static uint32_t in_a_row, running, scans, faults, wakes, unasked, asked, when, scan_t0;
 static void show_seen(void)
 {
@@ -625,7 +643,8 @@ static uint32_t send_frame(const uint8_t *f, uint32_t n)
     return e;
 }
 
-/* iOS's frames to the chip; 0 = go on.  At most 8 in a row, and after the first only while the chip has nothing for us.  It
+/* iOS's frames to the chip; 0 = go on.  At most 8 in a row, and after the first only while the chip has nothing for us or 8
+ * are waiting: one block from the chip can bring many frames, and iOS answers every second one (Run 207 lost 42).  It
  * never waits for a free channel: until Run 205 it did, 0.6 s for each frame and without reading, and with much data the chip
  * then lost the network. */
 static uint32_t send_waiting(void)
@@ -635,7 +654,7 @@ static uint32_t send_waiting(void)
     int c, v;
     for (i = 0; i < 8u && tx->tail != tx->head; i++) {
         uint32_t t = tx->tail % TX_SLOTS;
-        if (i && rd(gpio + RST_BANK) & DATA_BIT)
+        if (i && rd(gpio + RST_BANK) & DATA_BIT && tx->head - tx->tail < 8u)
             break;
         n = tx->slot[t].len;
         if (!n)
@@ -661,13 +680,19 @@ static uint32_t send_waiting(void)
                     return 0;           /* the frame stays where it is */
                 full = 0;
                 tx_lost++;              /* too old by now */
+                tr.tx_bad++;
             } else {
                 full = 0;
                 kinds |= wcn_kind(tx->slot[t].f, n) & 1u;
+                ms = ticks();
                 e = put_block((uint32_t)c, tx->block, wcn_data(tx->block, tx->slot[t].f, n, sent++, sent_data));
-                if (e)
+                tr.send_ticks += ticks() - ms;
+                if (e) {
                     tx_lost++;
-                else {
+                    tr.tx_bad++;
+                } else {
+                    tr.tx_bytes += n;
+                    tr.tx_small += n < 100u;
                     sent_data++;
                     tx_all++;
                     in_a_row = 0;
@@ -687,7 +712,7 @@ static uint32_t send_waiting(void)
 /* one block from the chip, if it has one; 0 = taken, 1 = nothing or not readable just now, else the chip does not answer */
 static uint32_t take(void)
 {
-    uint32_t c;
+    uint32_t c, t0 = ticks(), had = rx_all;
     int32_t len;
     int v;
     (void)wake(0);
@@ -716,6 +741,12 @@ static uint32_t take(void)
         lock();
         wcn_take(&seen, (const volatile uint32_t *)DMA_PA, (uint32_t)len);
         unlock();
+        if (rx_all != had) {
+            tr.blocks++;
+            tr.read_ticks += ticks() - t0;
+            if (rx_all - had > tr.most)
+                tr.most = rx_all - had;
+        }
     } else
         w[6] |= 0x100u << c;            /* the firmware's own log and the like: not looked at */
     if (!faults && scan_t0)
@@ -1030,7 +1061,7 @@ static uint32_t run(void)
 {
     static const uint32_t never;
     uint8_t open[8] = { 1, 0 };         /* station, address */
-    uint32_t e, i, shown = ticks();
+    uint32_t e, i, shown = ticks(), told = shown;
     for (i = 0; i < 6u; i++)
         open[2 + i] = mac[i];
     wr(gpio + RST_BANK + 4u, rd(gpio + RST_BANK + 4u) | DATA_BIT);      /* readable */
@@ -1083,6 +1114,10 @@ static uint32_t run(void)
             e = send_waiting();
         if (e)
             return e;
+        if (ticks() - told > 500u * 33u) {
+            told = ticks();
+            show_traffic();
+        }
         if (ticks() - shown > 5000u * 33u) {
             shown = ticks();
             if (scan_near)

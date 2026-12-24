@@ -72,7 +72,13 @@ static uint32_t linked_once;
 
 /* Frames from iOS until the driver's thread sends them.  Any thread may put one in: it takes the next place, fills it and
  * sets len last. */
-#define TX_SLOTS 128u                   /* a power of two */
+#define TX_SLOTS 256u                   /* a power of two */
+
+/* Since Run 208, how the traffic goes; for libj3wifid.dylib's log, commpage + 0xca0 (wifi.c).  Numbers only. */
+static struct traffic {
+    uint32_t magic, tx_bytes, rx_bytes, tx_waits, tx_full, tx_bad, rx_nomem, rx_big;    /* waits for a place; lost: no place, send error or too old, no memory, too long */
+    uint32_t deepest, blocks, most, tx_small, rx_small, rx_group, read_ticks, send_ticks;  /* most frames waiting; blocks read, most frames in one; below 100 bytes; to all; 1/32768 s */
+} tr;
 struct tx_ring {
     volatile uint32_t head, tail;
     struct { volatile uint32_t len; uint8_t f[NET_MAX + 2u]; } slot[TX_SLOTS];
@@ -411,7 +417,7 @@ static int en0_ioctl(void *ifp, uint32_t cmd, void *data)
 
 static int en0_output(void *ifp, void *m)
 {
-    uint32_t n, h;
+    uint32_t n, h, tries = 0;
     if (!m)
         return 0;
     n = mbuf_len(m);
@@ -420,14 +426,24 @@ static int en0_output(void *ifp, void *m)
         return 0;
     }
     bpf_out(ifp, 1, m, 0, 0);
-    do {
+    for (;;) {
         h = tx->head;
-        if (h - tx->tail >= TX_SLOTS) {
+        if (h - tx->tail >= TX_SLOTS) { /* let iOS wait for a moment: a lost frame costs far more */
+            if (tries++ < 10u && link_up) {
+                __sync_fetch_and_add(&tr.tx_waits, 1u);
+                iosleep(2);
+                continue;
+            }
             tx_lost++;
+            __sync_fetch_and_add(&tr.tx_full, 1u);
             mbuf_free(m);
             return 0;
         }
-    } while (!__sync_bool_compare_and_swap(&tx->head, h, h + 1u));
+        if (__sync_bool_compare_and_swap(&tx->head, h, h + 1u))
+            break;
+    }
+    if (h + 1u - tx->tail > tr.deepest)
+        tr.deepest = h + 1u - tx->tail;
     h %= TX_SLOTS;
     if (mbuf_copy(m, 0, n, tx->slot[h].f))
         n = 1;                          /* nothing to send, but the place has to be given back */
@@ -440,21 +456,35 @@ static int en0_output(void *ifp, void *m)
 /* a frame from the chip for iOS */
 static void en0_input(const volatile uint32_t *p, uint32_t o, uint32_t n)
 {
-    unsigned parts = 1;
+    unsigned parts = 1, tries = 0;
     uint8_t *d;
     void *m = 0;
     if (!link_up || !en0)
         return;
-    if (n > NET_MAX || mbuf_alloc(1, n + 2u, &parts, &m) || !m) {
+    if (n > NET_MAX) {
         rx_lost++;
+        tr.rx_big++;
         return;
     }
+    while (mbuf_alloc(1, n + 2u, &parts, &m) || !m) {
+        m = 0;
+        parts = 1;
+        if (tries++ == 3u) {
+            rx_lost++;
+            tr.rx_nomem++;
+            return;
+        }
+        iosleep(1);
+    }
+    tr.rx_bytes += n;
+    tr.rx_small += n < 100u;
     d = mbuf_data(m) + 2;               /* so that the IP head behind the 14 bytes is at a whole word */
     wcn_copy(d, p, o, n);
     if (wcn_same(d + 6, mac, 6)) {      /* our own broadcast, sent round by the network */
         mbuf_free(m);
         return;
     }
+    tr.rx_group += d[0] & 1u;
     kinds |= wcn_kind(d, n);
     if (mbuf_setdata(m, d, n)) {
         rx_lost++;

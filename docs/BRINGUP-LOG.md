@@ -4900,3 +4900,20 @@ Checks on the Mac, with the driver's own compiler built for the Mac:
 - The system image differs from Run 206 in three files only. 30 hashes, all host tests pass.
 - KERNEL sha256 `74d5f30a6d62d85b9477e3592394bf1569fd03fe960f080950f47edb446bbe36`, SYSTEM sha256
   `ebf2fa28385b05a36cb36e80056ef1fcbe20b0ecb811678aec45ec0bfd63314b`.
+
+## Run 208 (built 24 Dec, KERNEL and SYSTEM, not flashed yet): fewer lost Wi-Fi packets, and what slow map tiles wait for
+
+**Untested until it has booted.**
+
+- **Likely cause of the 42 lost packets (from reading the code, not measured):** one block from the chip can bring many packets, and
+  iOS answers about every second one. The driver sent only one waiting packet for each block it read, so the queue could fill up.
+- **Driver:** with 8 or more packets waiting it now sends up to 8 in a row, also while the chip has data. The queue holds 256
+  packets instead of 128. When it is full, iOS waits up to 20 ms before a packet is thrown away. A received packet for which there
+  is no memory gets three more tries.
+- **Counters** (commpage + `0xca0`, numbers only): bytes, packets lost by cause, longest queue, packets in a block, small packets, time
+  spent reading and sending.
+- **`geod`**, which fetches the tiles, loads `libj3wifid.dylib`: every second for three minutes where its busy threads are, with the
+  Wi-Fi and storage counters, in `Library/Caches/GeoServices/j3geod.log`. Addresses and numbers only, no places.
+- The system image differs from Run 207 in two files. 31 hashes, all host tests pass. There is no host test for the waiting itself.
+- KERNEL sha256 `b45df4f30e75888fc1b28dcbcd0f88a40556f89d9c3203e60d3247fcde3d4f14`, SYSTEM sha256
+  `a189db89f01ec49dce639c1e1db5790f05dd93d65d8c443d1c5b1d88bbc1cdcb`.

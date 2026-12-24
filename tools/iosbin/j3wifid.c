@@ -6,6 +6,7 @@
  * Since Run 200 also: Wi-Fi passwords in memory when the keychain fails, and why a join ends (wifipass.h).
  * Since Run 205 Safari and Notes load it too: no connecting to those services, at most 2 s of waiting for accountsd, and the log.
  * Since Run 206 also accountsd, which was busy all the time in Run 205: only the hooks against connecting, and the log.
+ * Since Run 208 also geod, which fetches the map tiles: every second for three minutes, with the Wi-Fi and storage counters.
  * Since Run 207 it also writes why Safari or Notes ends: the uncaught exception's name and reason, or the signal, with addresses.
  * Also writes where the threads are to /var/log/j3wifid.log (Settings: /var/mobile/Library/Logs/j3settings.log), every 10 s for five minutes: addresses only, no names. */
 typedef signed char BOOL;
@@ -42,7 +43,7 @@ static void hex(unsigned v)
 }
 
 static unsigned skipped[4];
-static int is_app, is_accounts;        /* Safari or Notes; accountsd */
+static int is_app, is_accounts, is_geo;        /* Safari or Notes; accountsd; geod */
 static void no_mc(id self, SEL cmd) { (void)self; (void)cmd; skipped[0]++; }
 static void no_mc_pub(id self, SEL cmd) { (void)self; (void)cmd; skipped[1]++; }
 static void no_ids(id self, SEL cmd, BOOL launch, id services, id commands, unsigned caps)
@@ -459,13 +460,26 @@ static void ends_start(void)
     put("ends hook"); hex(p_on_exc && p_get_exc); hex(p_sigaction != 0); put("\n");
 }
 
+static void counters(void)             /* numbers from our kernel part: wifi.c show_traffic(), emmc.c */
+{
+    const volatile unsigned *t = (const volatile unsigned *)0xffff4ca0ul, *d = (const volatile unsigned *)0xffff4fb0ul;
+    unsigned i;
+    put("traffic");
+    for (i = 1; t[0] == 0x4a335754u && i < 16; i++)
+        hex(t[i]);
+    put(" storage");
+    for (i = 0; i < 4; i++)
+        hex(d[i]);
+    put("\n");
+}
+
 static void *watch(void *arg)
 {
     unsigned t, i, self = p_self();
     (void)arg;
-    for (t = 0; t < 30; t++) {
+    for (t = 0; t < (is_geo ? 180u : 30u); t++) {
         unsigned *list = 0, count = 0;
-        usleep(t ? 10000000 : 3000000);
+        usleep(is_geo ? 1000000 : t ? 10000000 : 3000000);
         hooks();
         if (is_app) {
             accounts_hook();
@@ -479,6 +493,8 @@ static void *watch(void *arg)
             hex(skipped[i]);
         put(" accounts"); hex(waits[0]); hex(waits[1]);
         put("\n");
+        if (is_geo || is_app)
+            counters();
         for (i = 0; i < count; i++) {
             int info[10];
             unsigned ic = 10;
@@ -505,9 +521,12 @@ __attribute__((constructor)) static void start(void)
         *(void **)&dir = dlsym(d, "mkdir");
         n = pn ? pn() : 0;
         is_accounts = n && same(n, "accountsd");
-        is_app = n && !is_accounts && !same(n, "wifid") && !same(n, "Preferences");
+        is_geo = n && same(n, "geod");
+        is_app = n && !is_accounts && !is_geo && !same(n, "wifid") && !same(n, "Preferences");
         if (is_accounts)
             out = open("/var/mobile/Library/Logs/j3accountsd.log", 0x0209, 0644);
+        if (is_geo)                                     /* the folder that it writes the tiles to */
+            out = open("/var/mobile/Library/Caches/GeoServices/j3geod.log", 0x0209, 0644);
         if (is_app && env && dir) {                     /* the app's own folder; the sandbox allows nothing else */
             char p[300];
             unsigned k = 0, i;
@@ -531,7 +550,7 @@ __attribute__((constructor)) static void start(void)
         *(void **)&p_sem_wait = dlsym(d, "dispatch_semaphore_wait");
         *(void **)&p_time = dlsym(d, "dispatch_time");
         accounts_hook();
-    } else if (!is_accounts)
+    } else if (!is_accounts && !is_geo)
         pass_start();
     *(void **)&p_threads = dlsym(d, "task_threads");
     *(void **)&p_info = dlsym(d, "thread_info");
