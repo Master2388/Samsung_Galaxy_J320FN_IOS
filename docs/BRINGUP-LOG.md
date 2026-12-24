@@ -5414,7 +5414,7 @@ Both only while the screen is black, and both end with the first picture after t
   anew each time, so the smallest value (10 ticks) never runs out. The first swipe came at 89 s. That fits the stutter of the first swipe (likely, not proven), and means
   that start-up itself still runs with late timers.
 
-## Run 226 (built 25 Dec, KERNEL only, not flashed): timers on time during start-up, slower debug timer
+## Run 226 (flashed 25 Dec, KERNEL only, started 01:14:04, result pending): timers on time during start-up, slower debug timer
 
 - `rest.h`: idle cores rest from 5 s after the display started (was 150 s). Timers are only on time once they do (Run 225).
 - `emmc.c`: once the cores rest, the debug timer runs every 25 ms with the screen on too, instead of every 2 ms. If the rest is refused, it stays at 2 ms.
