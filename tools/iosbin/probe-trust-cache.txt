@@ -31,8 +31,8 @@ f3aef2965aa300c433c398fd7a3763d484268f5b
 5b1ce40d23bde82cc3809a8093d43b338cf084f9
 # /Applications/Tips.app/Tips (Run181: the turning cube, tools/cube)
 09345eccadefda8657fe925557945906bfe57f0e
-# /usr/lib/libj3wifid.dylib (Run197: no reconnect loops in wifid and Settings)
-57db018090b366443154b7794df34db15307c958
+# /usr/lib/libj3wifid.dylib (Run200: also Wi-Fi passwords in memory when the keychain fails)
+e06787160a6d808194f3ebba59c194135ec15282
 # /usr/sbin/wifid (Run195: Apple's, loads libj3wifid.dylib)
 0686e1e84624c9e549f003ca914e8a3f40e125d5
 # /Applications/Preferences.app/Preferences (Run197: Apple's, loads libj3wifid.dylib)

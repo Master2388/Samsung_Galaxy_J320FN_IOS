@@ -3,6 +3,7 @@
  * again and again without a pause: in Run 194 wifid used most of a core for that, was ended after about a minute, and never
  * asked our driver anything.  Same cure as for SpringBoard since Run 138 (j3probe.c): do not connect.
  * Settings did the same from its Wi-Fi page on in Run 196: one core busy until the phone was switched off.
+ * Since Run 200 also: Wi-Fi passwords in memory when the keychain fails, and why a join ends (wifipass.h).
  * Also writes where the threads are to /var/log/j3wifid.log (Settings: /var/mobile/Library/Logs/j3settings.log), every 10 s for five minutes: addresses only, no names. */
 typedef signed char BOOL;
 typedef void *id, *SEL, *Class, *Method;
@@ -65,6 +66,265 @@ static void hooks(void)
             put("hook"); hex(i); put("\n");
         }
     }
+}
+
+#include "wifipass.h"
+typedef const void *CF;
+static struct passes known;
+static int busy, mail = -1, in_wifid;
+static unsigned lines, exe_lo, exe_hi;
+static CF *k_acc, *k_data, *k_rdata, *k_rattr, *k_yes;
+static CF (*cf_get)(CF, CF), (*cf_data)(CF, const u8 *, long);
+static BOOL (*cf_text)(CF, char *, long, unsigned);
+static long (*cf_len)(CF);
+static const u8 *(*cf_ptr)(CF);
+static int (*r_add)(CF, CF *), (*r_upd)(CF, CF), (*r_copy)(CF, CF *), (*r_del)(CF), (*r_lock)(CF), (*r_ioctl)(int, unsigned long, void *);
+static int (*n_socket)(int, int, int), (*n_bind)(int, const void *, unsigned), (*n_fcntl)(int, int, ...), (*n_chmod)(const char *, unsigned),
+    (*n_chown)(const char *, unsigned, unsigned), (*n_unlink)(const char *), (*n_close)(int), *(*n_errno)(void);
+static long (*n_send)(int, const void *, unsigned long, int, const void *, unsigned), (*n_recv)(int, void *, unsigned long, int, void *, unsigned *);
+
+static void lock(void) { while (__sync_lock_test_and_set(&busy, 1)) usleep(100); }
+static void unlock(void) { __sync_lock_release(&busy); }
+static int may(void) { return __sync_fetch_and_add(&lines, 1) < 600; }          /* the log stays small */
+
+/* "keychain", which call, its result, 1 = answered from memory */
+static void say(unsigned what, int e, unsigned mem)
+{
+    if (may()) {
+        put("keychain"); hex(what); hex((unsigned)e); hex(mem); put("\n");
+    }
+}
+
+struct sun { u8 len, family; char path[104]; };
+static const char *const box[2] = { "/var/run/j3wifi.sock", "/var/log/j3wifi.sock" };
+static unsigned sun_set(struct sun *a, const char *p)
+{
+    unsigned i;
+    for (i = 0; i < sizeof(*a); i++)
+        ((volatile u8 *)a)[i] = 0;
+    a->family = 1;
+    for (i = 0; p[i]; i++)
+        a->path[i] = p[i];
+    a->len = (u8)(i + 3);
+    return i + 3;
+}
+static void mail_open(void)             /* wifid */
+{
+    struct sun a;
+    unsigned i, n;
+    int s = n_socket(1, 2, 0);
+    for (i = 0; s >= 0 && i < 2; i++) {
+        n = sun_set(&a, box[i]);
+        n_unlink(box[i]);
+        if (!n_bind(s, &a, n)) {
+            int e = n_chown(box[i], 501, 501) | n_chmod(box[i], 0600) | n_fcntl(s, 4, 4);       /* do not wait */
+            mail = s;
+            put("mailbox"); hex(i); hex((unsigned)e); put("\n");
+            return;
+        }
+    }
+    put("no mailbox\n");
+}
+static void mail_read(void)
+{
+    u8 m[MAIL_MAX + 1];
+    long n;
+    unsigned i;
+    for (i = 0; mail >= 0 && i < 32 && (n = n_recv(mail, m, sizeof(m), 0, 0, 0)) > 0; i++)
+        mail_take(&known, m, (unsigned)n);
+    for (i = 0; i < sizeof(m); i++)
+        ((volatile u8 *)m)[i] = 0;
+}
+static void mail_send(const u8 *acc, unsigned n, const u8 *key, unsigned kn)    /* Settings */
+{
+    struct sun a;
+    u8 m[MAIL_MAX];
+    unsigned i, l = mail_pack(m, acc, n, key, kn), al;
+    int s = l ? n_socket(1, 2, 0) : -1;
+    long ok = -1;
+    for (i = 0; s >= 0 && i < 2 && ok < 0; i++) {
+        al = sun_set(&a, box[i]);
+        ok = n_send(s, m, l, 0, &a, al);
+    }
+    if (s >= 0)
+        n_close(s);
+    for (i = 0; i < sizeof(m); i++)
+        ((volatile u8 *)m)[i] = 0;
+    if (may()) {
+        put(ok > 0 ? "handed to wifid\n" : "not handed to wifid\n");
+    }
+}
+
+static unsigned name_of(CF q, char *b)
+{
+    CF a = q ? cf_get(q, *k_acc) : 0;
+    unsigned n = 0;
+    if (!a || !cf_text(a, b, ACC_MAX, 0x08000100u))
+        return 0;
+    while (b[n])
+        n++;
+    return n;
+}
+static void keep(CF q, CF d)            /* d = 0: forget */
+{
+    char b[ACC_MAX];
+    unsigned n = name_of(q, b);
+    long k = d ? cf_len(d) : 0;
+    const u8 *p = d ? cf_ptr(d) : 0;
+    if (!n || k < 0 || k > (long)KEY_MAX || (d && !k))
+        return;
+    lock();
+    mail_read();
+    pass_put(&known, (const u8 *)b, n, p, (unsigned)k);
+    unlock();
+    if (!in_wifid)
+        mail_send((const u8 *)b, n, p, (unsigned)k);
+}
+static int my_add(CF q, CF *res)
+{
+    int e = r_add(q, res);
+    CF d = q ? cf_get(q, *k_data) : 0;
+    if (d)
+        keep(q, d);
+    say(1, e, e && d);
+    return d ? 0 : e;
+}
+static int my_upd(CF q, CF v)
+{
+    int e = r_upd(q, v);
+    CF d = v ? cf_get(v, *k_data) : 0;
+    if (d)
+        keep(q, d);
+    say(2, e, e && d);
+    return d ? 0 : e;
+}
+static int my_del(CF q)
+{
+    int e = r_del(q);
+    keep(q, 0);
+    say(4, e, 0);
+    return e;
+}
+static int my_copy(CF q, CF *res)
+{
+    int e = r_copy(q, res);
+    unsigned mem = 0, n;
+    char b[ACC_MAX];
+    if ((e || (res && !*res)) && q && res && cf_get(q, *k_rdata) == *k_yes && cf_get(q, *k_rattr) != *k_yes && (n = name_of(q, b))) {
+        struct pass *p;
+        lock();
+        mail_read();
+        p = pass_find(&known, (const u8 *)b, n);
+        if (p && (*res = cf_data(0, p->key, p->key_len)))
+            mem = 1;
+        unlock();
+    }
+    say(3, e, mem);
+    return mem ? 0 : e;
+}
+/* 1 = locked, and then nothing is read before the first unlocking; this port has no passcode, which is 3 */
+static int my_lock(CF o)
+{
+    static int last = -99;
+    int v = r_lock(o);
+    if (v != last && may()) {
+        put("lock state"); hex((unsigned)v); put("\n");
+    }
+    last = v;
+    return v == 1 ? 3 : v;
+}
+static int my_ioctl(int fd, unsigned long rq, void *a)
+{
+    int e = r_ioctl(fd, rq, a), no = e ? *n_errno() : 0;
+    const unsigned *w = a;
+    if (rq == 0x802069c8ul && (e || w[4] == 20 || w[4] == 22) && may()) {       /* requests that change something */
+        put("driver"); hex(w[4]); hex(w[6]); hex((unsigned)e); hex((unsigned)no); put("\n");
+    }
+    if (e)
+        *n_errno() = no;
+    return e;
+}
+static const char *own_text(const char *s)
+{
+    return (unsigned)(unsigned long)s >= exe_lo && (unsigned)(unsigned long)s < exe_hi ? s : 0;
+}
+static void my_log(int on, int level, CF fmt, ...)      /* wifid's own errors */
+{
+    char f[200], o[260];
+    __builtin_va_list ap;
+    (void)on; (void)level;
+    static unsigned said;               /* counted apart, so that they cannot push out the other lines */
+    if (!fmt || !cf_text(fmt, f, sizeof(f), 0x08000100u) || __sync_fetch_and_add(&said, 1) > 600)
+        return;
+    __builtin_va_start(ap, fmt);
+    show(o, sizeof(o), f, ap, own_text);
+    __builtin_va_end(ap);
+    put("says "); put(o);
+}
+
+static unsigned addr(void *p) { return (unsigned)(unsigned long)p; }
+static void new_image(unsigned head, long slide)
+{
+    const struct lead w[7] = {
+        { "_SecItemAdd", addr((void *)my_add) }, { "_SecItemUpdate", addr((void *)my_upd) }, { "_SecItemCopyMatching", addr((void *)my_copy) },
+        { "_SecItemDelete", addr((void *)my_del) }, { "_MKBGetDeviceLockState", r_lock ? addr((void *)my_lock) : 0 },
+        { "_ioctl", in_wifid ? addr((void *)my_ioctl) : 0 }, { "_SCLog", in_wifid ? addr((void *)my_log) : 0 } };
+    static const char want[] = "/MobileWiFi";
+    static unsigned first;
+    const unsigned *c = (const unsigned *)(unsigned long)(head + 28);
+    unsigned i, ok = 0;
+    (void)slide;
+    if (in_wifid && (!first || first == head)) {        /* the program itself comes first */
+        first = head;
+        ok = 1;
+    }
+    for (i = 0; !ok && i < ((const unsigned *)(unsigned long)head)[4]; i++, c += c[1] / 4)
+        if (c[0] == 13) {                               /* a library's own name */
+            const char *n = (const char *)c + c[2];
+            unsigned l = 0;
+            while (n[l])
+                l++;
+            ok = l >= sizeof(want) && same(n + l - (sizeof(want) - 1), want);
+        }
+    if (ok) {
+        i = lead(head, w, 7);
+        put("led to us"); hex(i); put("\n");
+    }
+}
+
+static void pass_start(void)
+{
+    void *d = (void *)-2;
+    const char *(*name)(unsigned);
+    unsigned (*header)(unsigned);
+    void (*watch_images)(void (*)(unsigned, long));
+    const char *n;
+    unsigned i, l = 0, bad = 0;
+    const struct { void *to; const char *name; } g[] = {
+        { &k_acc, "kSecAttrAccount" }, { &k_data, "kSecValueData" }, { &k_rdata, "kSecReturnData" }, { &k_rattr, "kSecReturnAttributes" },
+        { &k_yes, "kCFBooleanTrue" }, { &cf_get, "CFDictionaryGetValue" }, { &cf_data, "CFDataCreate" }, { &cf_text, "CFStringGetCString" },
+        { &cf_len, "CFDataGetLength" }, { &cf_ptr, "CFDataGetBytePtr" }, { &r_add, "SecItemAdd" }, { &r_upd, "SecItemUpdate" },
+        { &r_copy, "SecItemCopyMatching" }, { &r_del, "SecItemDelete" }, { &r_ioctl, "ioctl" }, { &n_socket, "socket" }, { &n_bind, "bind" },
+        { &n_fcntl, "fcntl" }, { &n_chmod, "chmod" }, { &n_chown, "chown" }, { &n_unlink, "unlink" }, { &n_close, "close" }, { &n_errno, "__error" },
+        { &n_send, "sendto" }, { &n_recv, "recvfrom" }, { &name, "_dyld_get_image_name" }, { &header, "_dyld_get_image_header" },
+        { &watch_images, "_dyld_register_func_for_add_image" } };
+    for (i = 0; i < sizeof(g) / sizeof(g[0]); i++)
+        if (!(*(void **)g[i].to = dlsym(d, g[i].name))) {
+            put("missing "); put(g[i].name); put("\n");
+            bad = 1;
+        }
+    if (bad)
+        return;                         /* everything stays as Apple made it */
+    *(void **)&r_lock = dlsym(d, "MKBGetDeviceLockState");
+    n = name(0);
+    while (n && n[l])
+        l++;
+    in_wifid = l > 6 && same(n + l - 6, "/wifid");
+    exe_lo = header(0);
+    exe_hi = exe_lo + 0x10e000;         /* wifid's code and texts */
+    if (in_wifid)
+        mail_open();
+    watch_images(new_image);
 }
 
 static int (*p_threads)(unsigned, unsigned **, unsigned *), (*p_info)(unsigned, int, int *, unsigned *),
@@ -134,6 +394,7 @@ __attribute__((constructor)) static void start(void)
         out = open("/var/mobile/Library/Logs/j3settings.log", 0x0209, 0644);
     put("program starts\n");
     hooks();
+    pass_start();
     *(void **)&p_threads = dlsym(d, "task_threads");
     *(void **)&p_info = dlsym(d, "thread_info");
     *(void **)&p_state = dlsym(d, "thread_get_state");

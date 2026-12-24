@@ -4730,3 +4730,15 @@ iOS's own Wi-Fi service runs on this phone for the first time.
 - iOS wrote its Wi-Fi settings file at 12:20, but the keychain database still has its dates from August 2016. `wifid` saves a new password there (`SecItemAdd`) before it joins.
 - Checked in `wifid`'s code: name length at 12, key at 72, key length 32 at 60, flag 8 for WPA2 with a password, and the ability bits that we report allow WPA2. These are no longer guesses.
 - **Still a guess:** that the join stops because the password cannot be saved or read back. The error code is not logged anywhere yet. The keychain did accept a key in Run 90.
+
+## Run 200 (built 24 Dec, KERNEL and SYSTEM): Wi-Fi password in memory when the keychain fails, and a log of why a join ends
+
+**Untested until it has booted.**
+
+- How iOS passes the password on (read from its code): Settings saves it in the keychain (`SecItemAdd` in the MobileWiFi library), `wifid` reads it from there. Both programs still have Apple's permissions for the keychain, so our signing is not the cause.
+- `wifipass.h` (new, in `libj3wifid.dylib`): the calls to the keychain in `wifid` and MobileWiFi go through our library. The real keychain is always asked first. Settings also hands the password to `wifid` over a local socket (`/var/run/j3wifi.sock`, only for the user `mobile` and root), and `wifid` uses it when the keychain gives nothing. It stays in memory only: after a restart it has to be typed again.
+- "Locked" is answered as "no passcode": with "locked" iOS does not read any Wi-Fi password before the first unlocking, and this port has no passcode.
+- New in `/var/log/j3wifid.log` and `j3settings.log`: `keychain` call (1 add, 2 update, 3 read, 4 delete), its result, 1 = answered from memory; `lock state`; `driver` request, length, result, error; `says` = `wifid`'s own error texts with numbers. Names of networks are shown as `@`. Passwords, their lengths and names are never written.
+- Tests: the password store, 200,000 damaged messages, the log texts, and the redirection on Apple's own `wifid` and MobileWiFi (on the Mac): all four keychain calls and the lock check are led to us. All host tests pass.
+- SYSTEM: one file changed. KERNEL: only the new fingerprint of the library; the join code is that of Run 199. boot.img sha256 `cc8cdaad050599441c79293562ec8a96957d3c4de4cbe6566d5389fb5b3715c5`.
+- **Expected:** still "unable to join" (the key exchange is not there yet), but after a few seconds, with step 40 or 41 in word 5 of `[J3W]`.
