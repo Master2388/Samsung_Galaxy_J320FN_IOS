@@ -37,6 +37,180 @@ index d94ce9f..40fbe83 100644
        return 0;
     default:
        fprintf(stderr, "Unknown DRM_IOCTL_LIMA_GET_PARAM %d\n", gp->param);
+diff --git a/src/gallium/drivers/lima/ir/lima_ir.h b/src/gallium/drivers/lima/ir/lima_ir.h
+index 4538946..a8c9d7a 100644
+--- a/src/gallium/drivers/lima/ir/lima_ir.h
++++ b/src/gallium/drivers/lima/ir/lima_ir.h
+@@ -35,8 +35,10 @@
+          printf("gpir: " __VA_ARGS__); \
+    } while (0)
+ 
++void kperf_log(const char *fmt, ...);
++
+ #define gpir_error(...) \
+-   fprintf(stderr, "gpir: " __VA_ARGS__)
++   kperf_log("gpir: " __VA_ARGS__)
+ 
+ #define ppir_debug(...)                \
+    do {                                \
+@@ -45,7 +47,7 @@
+    } while (0)
+ 
+ #define ppir_error(...) \
+-   fprintf(stderr, "ppir: " __VA_ARGS__)
++   kperf_log("ppir: " __VA_ARGS__)
+ 
+ 
+ struct ra_regs;
+diff --git a/src/gallium/drivers/lima/ir/lima_nir_lower_framebuffer.c b/src/gallium/drivers/lima/ir/lima_nir_lower_framebuffer.c
+index 8b2087c..7aa2807 100644
+--- a/src/gallium/drivers/lima/ir/lima_nir_lower_framebuffer.c
++++ b/src/gallium/drivers/lima/ir/lima_nir_lower_framebuffer.c
+@@ -30,6 +30,22 @@ lima_nir_lower_framebuffer_impl(nir_builder *b, nir_intrinsic_instr *intr, void
+ {
+    enum pipe_format color_format = *((enum pipe_format *)data);
+ 
++   /* The chip can only read all four colour channels at once */
++   if (intr->intrinsic == nir_intrinsic_load_output) {
++      unsigned n = intr->def.num_components;
++      unsigned first = nir_intrinsic_component(intr);
++
++      if (n == 4 && first == 0)
++         return false;
++
++      b->cursor = nir_after_instr(&intr->instr);
++      intr->num_components = intr->def.num_components = 4;
++      nir_intrinsic_set_component(intr, 0);
++      nir_def *part = nir_channels(b, &intr->def, BITFIELD_RANGE(first, n));
++      nir_def_rewrite_uses_after(&intr->def, part);
++      return true;
++   }
++
+    if (intr->intrinsic != nir_intrinsic_store_output)
+       return false;
+ 
+diff --git a/src/gallium/drivers/lima/ir/pp/codegen.c b/src/gallium/drivers/lima/ir/pp/codegen.c
+index dd04c4b..c9cc787 100644
+--- a/src/gallium/drivers/lima/ir/pp/codegen.c
++++ b/src/gallium/drivers/lima/ir/pp/codegen.c
+@@ -623,6 +623,18 @@ static void ppir_codegen_encode_combine(ppir_node *node, void *code)
+ 
+ static void ppir_codegen_encode_store_temp(ppir_node *node, void *code)
+ {
++   if (node->op == ppir_op_load_fbcolor) {
++      ppir_codegen_field_temp_write *r = code;
++      int index = ppir_target_get_dest_reg_index(&ppir_node_to_load(node)->dest);
++
++      assert(!(index & 3)); /* always a whole register */
++      r->fb_read.source = 1;
++      r->fb_read.unknown_0 = 0x7;
++      r->fb_read.dest = index >> 2;
++      r->fb_read.unknown_1 = 0x2;
++      return;
++   }
++
+    assert(node->op == ppir_op_store_temp);
+ 
+    ppir_codegen_field_temp_write *f = code;
+diff --git a/src/gallium/drivers/lima/ir/pp/nir.c b/src/gallium/drivers/lima/ir/pp/nir.c
+index 93c407e..49269ca 100644
+--- a/src/gallium/drivers/lima/ir/pp/nir.c
++++ b/src/gallium/drivers/lima/ir/pp/nir.c
+@@ -422,6 +422,22 @@ static bool ppir_emit_intrinsic(ppir_block *block, nir_instr *ni)
+       return true;
+    }
+ 
++   case nir_intrinsic_load_output: {
++      /* framebuffer fetch; lima_nir_lower_framebuffer has made it a vec4 */
++      unsigned slot = nir_intrinsic_io_semantics(instr).location;
++      if ((slot != FRAG_RESULT_COLOR && slot != FRAG_RESULT_DATA0) ||
++          instr->def.num_components != 4) {
++         ppir_error("unsupported load_output of slot %u\n", slot);
++         return false;
++      }
++      lnode = ppir_node_create_dest(block, ppir_op_load_fbcolor, &instr->def, 0xf);
++      if (!lnode)
++         return false;
++      lnode->num_components = 4;
++      list_addtail(&lnode->node.list, &block->node_list);
++      return true;
++   }
++
+    case nir_intrinsic_store_output: {
+       /* In simple cases where the store_output is ssa, that register
+        * can be directly marked as the output.
+@@ -449,6 +465,7 @@ static bool ppir_emit_intrinsic(ppir_block *block, nir_instr *ni)
+          switch (node->op) {
+          case ppir_op_load_uniform:
+          case ppir_op_load_texture:
++         case ppir_op_load_fbcolor:
+          case ppir_op_const:
+          case ppir_op_dummy:
+             break;
+diff --git a/src/gallium/drivers/lima/ir/pp/node.c b/src/gallium/drivers/lima/ir/pp/node.c
+index ef39f7c..cee07f5 100644
+--- a/src/gallium/drivers/lima/ir/pp/node.c
++++ b/src/gallium/drivers/lima/ir/pp/node.c
+@@ -311,6 +311,13 @@ const ppir_op_info ppir_op_infos[] = {
+          PPIR_INSTR_SLOT_UNIFORM, PPIR_INSTR_SLOT_END
+       },
+    },
++   [ppir_op_load_fbcolor] = {     /* what the tile buffer has at this pixel; shares its field with st_temp */
++      .name = "ld_fbcolor",
++      .type = ppir_node_type_load,
++      .slots = (int []) {
++         PPIR_INSTR_SLOT_STORE_TEMP, PPIR_INSTR_SLOT_END
++      },
++   },
+    [ppir_op_const] = {
+       .name = "const",
+       .type = ppir_node_type_const,
+diff --git a/src/gallium/drivers/lima/ir/pp/node_to_instr.c b/src/gallium/drivers/lima/ir/pp/node_to_instr.c
+index a028846..793b28e 100644
+--- a/src/gallium/drivers/lima/ir/pp/node_to_instr.c
++++ b/src/gallium/drivers/lima/ir/pp/node_to_instr.c
+@@ -72,6 +72,9 @@ static bool ppir_do_node_to_instr_try_insert(ppir_block *block, ppir_node *node)
+ 
+    switch (node->type) {
+       case ppir_node_type_load:
++         /* its field is the last of an instruction, too late for a user in the same one */
++         if (node->op == ppir_op_load_fbcolor)
++            return false;
+          break;
+       default:
+          return false;
+@@ -152,6 +155,7 @@ static bool ppir_do_one_node_to_instr(ppir_block *block, ppir_node *node)
+       case ppir_op_load_fragcoord:
+       case ppir_op_load_pointcoord:
+       case ppir_op_load_frontface:
++      case ppir_op_load_fbcolor:
+          return true;
+       default:
+          break;
+diff --git a/src/gallium/drivers/lima/ir/pp/ppir.h b/src/gallium/drivers/lima/ir/pp/ppir.h
+index 6b4bc83..7be532e 100644
+--- a/src/gallium/drivers/lima/ir/pp/ppir.h
++++ b/src/gallium/drivers/lima/ir/pp/ppir.h
+@@ -107,6 +107,7 @@ typedef enum {
+    ppir_op_load_frontface,
+    ppir_op_load_texture,
+    ppir_op_load_temp,
++   ppir_op_load_fbcolor,
+ 
+    ppir_op_store_temp,
+ 
+diff --git a/src/gallium/drivers/lima/ir/pp/regalloc.c b/src/gallium/drivers/lima/ir/pp/regalloc.c
+index 8d7916c..ae52ed5 100644
+--- a/src/gallium/drivers/lima/ir/pp/regalloc.c
++++ b/src/gallium/drivers/lima/ir/pp/regalloc.c
+@@ -354,6 +354,7 @@ static bool ppir_update_spilled_dest(ppir_compiler *comp, ppir_block *block,
+    /* Check if we already have a store for this reg in the node instruction
+     * and reuse it */
+    if (node->instr->slots[PPIR_INSTR_SLOT_STORE_TEMP] &&
++       node->instr->slots[PPIR_INSTR_SLOT_STORE_TEMP]->op == ppir_op_store_temp &&
+        node->instr_pos != PPIR_INSTR_SLOT_ALU_COMBINE) {
+       ppir_store_node *store = ppir_node_to_store(node->instr->slots[PPIR_INSTR_SLOT_STORE_TEMP]);
+       if (store->index == temp_index &&
 diff --git a/src/gallium/drivers/lima/lima_blit.c b/src/gallium/drivers/lima/lima_blit.c
 index 03916bf..8ebc7fc 100644
 --- a/src/gallium/drivers/lima/lima_blit.c
@@ -400,7 +574,7 @@ index 7ee961e..1f9431f 100644
  
  err_out:
 diff --git a/src/gallium/drivers/lima/lima_context.h b/src/gallium/drivers/lima/lima_context.h
-index 4c6164e..534ed25 100644
+index 4c6164e..3c61a1f 100644
 --- a/src/gallium/drivers/lima/lima_context.h
 +++ b/src/gallium/drivers/lima/lima_context.h
 @@ -45,6 +45,7 @@ struct lima_depth_stencil_alpha_state {
@@ -411,7 +585,15 @@ index 4c6164e..534ed25 100644
     struct {
        int shader_size;
        int stack_size;
-@@ -94,6 +95,8 @@ struct lima_vs_compiled_shader {
+@@ -52,6 +53,7 @@ struct lima_fs_compiled_shader {
+       int frag_color1_reg;
+       int frag_depth_reg;
+       bool uses_discard;
++      bool uses_fbfetch;
+    } state;
+ };
+ 
+@@ -94,6 +96,8 @@ struct lima_vs_compiled_shader {
        int gl_pos_idx;
        int point_size_idx;
     } state;
@@ -420,7 +602,7 @@ index 4c6164e..534ed25 100644
  };
  
  struct lima_vs_uncompiled_shader {
-@@ -115,7 +118,9 @@ struct lima_blend_state {
+@@ -115,7 +119,9 @@ struct lima_blend_state {
  
  struct lima_vertex_element_state {
     struct pipe_vertex_element pipe[PIPE_MAX_ATTRIBS];
@@ -430,7 +612,7 @@ index 4c6164e..534ed25 100644
  };
  
  struct lima_context_vertex_buffer {
-@@ -232,6 +237,7 @@ struct lima_context {
+@@ -232,6 +238,7 @@ struct lima_context {
     struct pipe_clip_state clip;
     struct lima_context_constant_buffer const_buffer[MESA_SHADER_STAGES];
     struct lima_texture_stateobj tex_stateobj;
@@ -438,7 +620,7 @@ index 4c6164e..534ed25 100644
     struct lima_pp_stream_state pp_stream;
  
     #define LIMA_MAX_SAMPLES 4
-@@ -252,6 +258,7 @@ struct lima_context {
+@@ -252,6 +259,7 @@ struct lima_context {
     uint32_t gp_tile_heap_size;
     struct lima_bo *plb_gp_stream;
     struct lima_bo *gp_output;
@@ -446,7 +628,7 @@ index 4c6164e..534ed25 100644
     uint32_t gp_output_varyings_offt;
     uint32_t gp_output_point_size_offt;
  
-@@ -262,11 +269,19 @@ struct lima_context {
+@@ -262,11 +270,19 @@ struct lima_context {
  
     struct hash_table *fs_cache;
     struct hash_table *vs_cache;
@@ -466,7 +648,7 @@ index 4c6164e..534ed25 100644
  
     /* map from lima_job_key to lima_job */
     struct hash_table *jobs;
-@@ -282,6 +297,23 @@ struct lima_context {
+@@ -282,6 +298,23 @@ struct lima_context {
  
     unsigned index_offset;
     struct lima_resource *index_res;
@@ -490,7 +672,7 @@ index 4c6164e..534ed25 100644
  };
  
  static inline struct lima_context *
-@@ -292,6 +324,7 @@ lima_context(struct pipe_context *pctx)
+@@ -292,6 +325,7 @@ lima_context(struct pipe_context *pctx)
  
  struct lima_sampler_state {
     struct pipe_sampler_state base;
@@ -498,7 +680,7 @@ index 4c6164e..534ed25 100644
  };
  
  static inline struct lima_sampler_state *
-@@ -303,6 +336,11 @@ lima_sampler_state(struct pipe_sampler_state *psstate)
+@@ -303,6 +337,11 @@ lima_sampler_state(struct pipe_sampler_state *psstate)
  struct lima_sampler_view {
     struct pipe_sampler_view base;
     uint8_t swizzle[4];
@@ -510,7 +692,7 @@ index 4c6164e..534ed25 100644
  };
  
  static inline struct lima_sampler_view *
-@@ -329,6 +367,8 @@ lima_context_create(struct pipe_screen *pscreen, void *priv, unsigned flags);
+@@ -329,6 +368,8 @@ lima_context_create(struct pipe_screen *pscreen, void *priv, unsigned flags);
  void lima_flush(struct lima_context *ctx);
  void lima_flush_job_accessing_bo(
     struct lima_context *ctx, struct lima_bo *bo, bool write);
@@ -520,7 +702,7 @@ index 4c6164e..534ed25 100644
     struct lima_context *ctx, struct pipe_resource *prsc);
  
 diff --git a/src/gallium/drivers/lima/lima_draw.c b/src/gallium/drivers/lima/lima_draw.c
-index 176726a..b52ea50 100644
+index 176726a..cdc6800 100644
 --- a/src/gallium/drivers/lima/lima_draw.c
 +++ b/src/gallium/drivers/lima/lima_draw.c
 @@ -124,6 +124,8 @@ static void
@@ -717,7 +899,17 @@ index 176726a..b52ea50 100644
  
        state.varying_stride = ctx->vs->state.varying_stride;
  
-@@ -781,41 +874,45 @@ lima_pack_render_state(struct lima_context *ctx, const struct pipe_draw_info *in
+@@ -748,7 +841,8 @@ lima_pack_render_state(struct lima_context *ctx, const struct pipe_draw_info *in
+          state.pixel_kill = false;
+       }
+ 
+-      if (rt->blend_enable || bs->logicop_enable)
++      /* like blending: what is behind this pixel must have been drawn */
++      if (rt->blend_enable || bs->logicop_enable || fs->state.uses_fbfetch)
+          state.pixel_kill = false;
+ 
+       state.color_mask = rt->colormask & PIPE_MASK_RGBA;
+@@ -781,41 +875,45 @@ lima_pack_render_state(struct lima_context *ctx, const struct pipe_draw_info *in
           state.frag_color_1_register = fs->state.frag_color1_reg;
  
        if (ctx->vs->state.num_varyings) {
@@ -791,7 +983,7 @@ index 176726a..b52ea50 100644
     struct lima_job *job = lima_job_get(ctx);
  
     lima_dump_command_stream_print(
-@@ -840,7 +937,19 @@ lima_update_gp_attribute_info(struct lima_context *ctx, const struct pipe_draw_i
+@@ -840,7 +938,19 @@ lima_update_gp_attribute_info(struct lima_context *ctx, const struct pipe_draw_i
        lima_ctx_buff_alloc(ctx, lima_ctx_buff_gp_attribute_info,
                            MAX2(1, ve->num_elements) * 8);
  
@@ -811,7 +1003,7 @@ index 176726a..b52ea50 100644
     for (int i = 0; i < ve->num_elements; i++) {
        struct pipe_vertex_element *pve = ve->pipe + i;
  
-@@ -852,13 +961,12 @@ lima_update_gp_attribute_info(struct lima_context *ctx, const struct pipe_draw_i
+@@ -852,13 +962,12 @@ lima_update_gp_attribute_info(struct lima_context *ctx, const struct pipe_draw_i
  
        lima_job_add_bo(job, LIMA_PIPE_GP, res->bo, LIMA_SUBMIT_BO_READ);
  
@@ -829,7 +1021,7 @@ index 176726a..b52ea50 100644
  
     lima_dump_command_stream_print(
        job->dump, attribute, n * 4, false, "update attribute info at va %x\n",
-@@ -873,25 +981,54 @@ lima_update_gp_uniform(struct lima_context *ctx)
+@@ -873,25 +982,54 @@ lima_update_gp_uniform(struct lima_context *ctx)
     struct lima_vs_compiled_shader *vs = ctx->vs;
     int uniform_size = MIN2(vs->state.uniform_size, ccb->size);
  
@@ -902,7 +1094,7 @@ index 176726a..b52ea50 100644
  
     if (lima_debug & LIMA_DEBUG_GP) {
        float *vs_const_buff_f = vs_const_buff;
-@@ -916,24 +1053,49 @@ static void
+@@ -916,24 +1054,49 @@ static void
  lima_update_pp_uniform(struct lima_context *ctx)
  {
     const float *const_buff = ctx->const_buffer[MESA_SHADER_FRAGMENT].buffer;
@@ -965,7 +1157,7 @@ index 176726a..b52ea50 100644
  
     lima_dump_command_stream_print(
        job->dump, fp16_const_buff, const_buff_size * 2,
-@@ -958,28 +1120,28 @@ lima_update_varying(struct lima_context *ctx, const struct pipe_draw_info *info,
+@@ -958,28 +1121,28 @@ lima_update_varying(struct lima_context *ctx, const struct pipe_draw_info *info,
        lima_ctx_buff_alloc(ctx, lima_ctx_buff_gp_varying_info,
                            vs->state.num_outputs * 8);
     int n = 0;
@@ -1009,7 +1201,7 @@ index 176726a..b52ea50 100644
     /* gl_Position is always present, allocate space for it */
     gp_output_size = align(4 * 4 * num, 0x40);
  
-@@ -995,33 +1157,57 @@ lima_update_varying(struct lima_context *ctx, const struct pipe_draw_info *info,
+@@ -995,33 +1158,57 @@ lima_update_varying(struct lima_context *ctx, const struct pipe_draw_info *info,
        gp_output_size += 4 * num;
     }
  
@@ -1081,7 +1273,7 @@ index 176726a..b52ea50 100644
  
     lima_dump_command_stream_print(
        job->dump, varying, n * 4, false, "update varying info at va %x\n",
-@@ -1061,6 +1247,8 @@ lima_draw_vbo_update(struct pipe_context *pctx,
+@@ -1061,6 +1248,8 @@ lima_draw_vbo_update(struct pipe_context *pctx,
     }
  
     lima_update_varying(ctx, info, draw);
@@ -1090,7 +1282,7 @@ index 176726a..b52ea50 100644
  
     lima_pack_vs_cmd(ctx, info, draw);
  
-@@ -1114,7 +1302,59 @@ lima_draw_vbo_indexed(struct pipe_context *pctx,
+@@ -1114,7 +1303,59 @@ lima_draw_vbo_indexed(struct pipe_context *pctx,
     }
  
     if (needs_indices) {
@@ -1151,7 +1343,7 @@ index 176726a..b52ea50 100644
        if (!info->has_user_indices)
           pan_minmax_cache_add(ctx->index_res->index_cache, info->index_size,
                                draw->start, draw->count,
-@@ -1183,7 +1423,10 @@ lima_draw_vbo(struct pipe_context *pctx,
+@@ -1183,7 +1424,10 @@ lima_draw_vbo(struct pipe_context *pctx,
        return;
     }
  
@@ -1163,7 +1355,7 @@ index 176726a..b52ea50 100644
     if (lima_is_scissor_zero(ctx))
        return;
  
-@@ -1195,8 +1438,198 @@ lima_draw_vbo(struct pipe_context *pctx,
+@@ -1195,8 +1439,199 @@ lima_draw_vbo(struct pipe_context *pctx,
        return;
  
     struct lima_job *job = lima_job_get(ctx);
@@ -1310,6 +1502,7 @@ index 176726a..b52ea50 100644
 +                     if (opaque_blend &&
 +                         (rt->colormask & PIPE_MASK_RGBA) == PIPE_MASK_RGBA &&
 +                         !ctx->fs->state.uses_discard &&
++                         !ctx->fs->state.uses_fbfetch &&
 +                         !ctx->zsa->base.depth_enabled &&
 +                         !ctx->zsa->base.stencil[0].enabled &&
 +                         !ctx->zsa->base.alpha_enabled) {
@@ -1732,10 +1925,10 @@ index e25840c..279acea 100644
     struct lima_dump *dump;
  };
 diff --git a/src/gallium/drivers/lima/lima_program.c b/src/gallium/drivers/lima/lima_program.c
-index 6399c6a..8213176 100644
+index 6399c6a..7f9404c 100644
 --- a/src/gallium/drivers/lima/lima_program.c
 +++ b/src/gallium/drivers/lima/lima_program.c
-@@ -344,6 +344,8 @@ lima_fs_compile_shader(struct lima_context *ctx,
+@@ -344,11 +344,18 @@ lima_fs_compile_shader(struct lima_context *ctx,
        nir_print_shader(nir, stdout);
  
     if (!ppir_compile_nir(fs, nir, screen->pp_ra, &ctx->base.debug)) {
@@ -1744,7 +1937,17 @@ index 6399c6a..8213176 100644
        ralloc_free(nir);
        return false;
     }
-@@ -376,6 +378,7 @@ lima_fs_upload_shader(struct lima_context *ctx,
+ 
+    fs->state.uses_discard = nir->info.fs.uses_discard;
++   fs->state.uses_fbfetch = nir->info.fs.uses_fbfetch_output;
++   if (fs->state.uses_fbfetch) {
++      extern void kperf_log(const char *fmt, ...);
++      kperf_log("[LIMA] FS reads the picture\n");
++   }
+    ralloc_free(nir);
+ 
+    return true;
+@@ -376,6 +383,7 @@ lima_fs_upload_shader(struct lima_context *ctx,
        return false;
     }
  
@@ -1752,7 +1955,7 @@ index 6399c6a..8213176 100644
     memcpy(lima_bo_map(fs->bo), shader, shader_size);
  
     return true;
-@@ -512,6 +515,9 @@ lima_delete_fs_state(struct pipe_context *pctx, void *hwcso)
+@@ -512,6 +520,9 @@ lima_delete_fs_state(struct pipe_context *pctx, void *hwcso)
        }
     }
  
@@ -1762,7 +1965,7 @@ index 6399c6a..8213176 100644
     ralloc_free(so->base.ir.nir);
     ralloc_free(so);
  }
-@@ -530,6 +536,8 @@ lima_vs_compile_shader(struct lima_context *ctx,
+@@ -530,6 +541,8 @@ lima_vs_compile_shader(struct lima_context *ctx,
        nir_print_shader(nir, stdout);
  
     if (!gpir_compile_nir(vs, nir, &ctx->base.debug)) {
@@ -1771,7 +1974,7 @@ index 6399c6a..8213176 100644
        ralloc_free(nir);
        return false;
     }
-@@ -611,6 +619,9 @@ lima_update_vs_state(struct lima_context *ctx)
+@@ -611,6 +624,9 @@ lima_update_vs_state(struct lima_context *ctx)
        return true;
     }
  
@@ -1781,7 +1984,7 @@ index 6399c6a..8213176 100644
     struct lima_vs_key local_key;
     struct lima_vs_key *key = &local_key;
     memset(key, 0, sizeof(*key));
-@@ -625,6 +636,7 @@ lima_update_vs_state(struct lima_context *ctx)
+@@ -625,6 +641,7 @@ lima_update_vs_state(struct lima_context *ctx)
        return false;
  
     ctx->vs = vs;
@@ -1789,7 +1992,7 @@ index 6399c6a..8213176 100644
  
     if (ctx->vs != old_vs)
        ctx->dirty |= LIMA_CONTEXT_DIRTY_COMPILED_VS;
-@@ -641,14 +653,36 @@ lima_update_fs_state(struct lima_context *ctx)
+@@ -641,14 +658,36 @@ lima_update_fs_state(struct lima_context *ctx)
     }
  
     struct lima_texture_stateobj *lima_tex = &ctx->tex_stateobj;
@@ -1828,7 +2031,7 @@ index 6399c6a..8213176 100644
  
     uint8_t identity[4] = { PIPE_SWIZZLE_X, PIPE_SWIZZLE_Y,
                             PIPE_SWIZZLE_Z, PIPE_SWIZZLE_W };
-@@ -678,6 +712,20 @@ lima_update_fs_state(struct lima_context *ctx)
+@@ -678,6 +717,20 @@ lima_update_fs_state(struct lima_context *ctx)
        return false;
  
     ctx->fs = fs;
@@ -1849,7 +2052,7 @@ index 6399c6a..8213176 100644
  
     if (ctx->fs != old_fs)
        ctx->dirty |= LIMA_CONTEXT_DIRTY_COMPILED_FS;
-@@ -761,6 +809,9 @@ lima_delete_vs_state(struct pipe_context *pctx, void *hwcso)
+@@ -761,6 +814,9 @@ lima_delete_vs_state(struct pipe_context *pctx, void *hwcso)
        }
     }
  
@@ -1938,7 +2141,7 @@ index 1c61519..823feba 100644
     uint32_t mrt_pitch;
     bool tiled;
 diff --git a/src/gallium/drivers/lima/lima_screen.c b/src/gallium/drivers/lima/lima_screen.c
-index ebb9c18..cfb07d8 100644
+index ebb9c18..25c8561 100644
 --- a/src/gallium/drivers/lima/lima_screen.c
 +++ b/src/gallium/drivers/lima/lima_screen.c
 @@ -153,7 +153,7 @@ lima_init_screen_caps(struct pipe_screen *screen)
@@ -1950,7 +2153,17 @@ index ebb9c18..cfb07d8 100644
     caps->surface_sample_count = true;
  
     /* not clear supported */
-@@ -624,6 +624,7 @@ lima_screen_create(int fd, const struct pipe_screen_config *config,
+@@ -194,6 +194,9 @@ lima_init_screen_caps(struct pipe_screen *screen)
+ 
+    caps->fragment_shader_derivatives = true;
+ 
++   caps->fbfetch = 1;
++   caps->fbfetch_coherent = true;
++
+    /* Mali4x0 PP doesn't have a swizzle for load_input, so use POT-aligned
+     * varyings to avoid unnecessary movs for vec3 and precision downgrade
+     * in case if this vec3 is coordinates for a sampler
+@@ -624,6 +627,7 @@ lima_screen_create(int fd, const struct pipe_screen_config *config,
     };
     memcpy(lima_bo_map(screen->pp_buffer) + pp_reload_program_offset,
            pp_reload_program, sizeof(pp_reload_program));

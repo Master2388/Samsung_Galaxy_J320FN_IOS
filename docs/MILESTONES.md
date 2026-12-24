@@ -145,7 +145,7 @@ apps that use OpenGL on the graphics chip (Runs 178 to 186), Settings > About (R
   | Names (`mDNSResponder`) and `networkd`; Weather and Stocks load data | done (Run 204) |
   | Tick and address in Settings, Safari opens web pages | done (Run 205) |
   | Connection that lasts with much data | done (Run 206) |
-  | Map tiles: they are downloaded, the graphics driver cannot draw them yet | next |
+  | Map tiles: they are downloaded, the graphics driver cannot draw them yet | fix built (Run 207), not tested yet |
 
 * Sound (Spreadtrum codec over ADI), charging control (SM5701; the phone charges by itself), sensors, saving time changes
   to the clock.

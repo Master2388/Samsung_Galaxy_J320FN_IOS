@@ -880,11 +880,11 @@ static const struct gld_disp_entry gld_disp_entries[GLD_DISP_COUNT] = {
     { 0x0950, (void *)gld_stub_134, (void *)_mesa_DeleteProgram }, /* _glDeleteProgram */
     { 0x0958, (void *)gld_stub_135, (void *)_mesa_DetachShader }, /* _glDetachShader */
     { 0x095c, (void *)gld_stub_136, (void *)_mesa_CreateShader }, /* _glCreateShader */
-    { 0x0960, (void *)gld_stub_137, (void *)_mesa_ShaderSource }, /* _glShaderSource */
-    { 0x0964, (void *)gld_stub_138, (void *)_mesa_CompileShader }, /* _glCompileShader */
+    { 0x0960, (void *)gld_stub_137, (void *)wrap_ShaderSource }, /* _glShaderSource */
+    { 0x0964, (void *)gld_stub_138, (void *)wrap_CompileShader }, /* _glCompileShader */
     { 0x0968, (void *)gld_stub_139, (void *)_mesa_CreateProgram }, /* _glCreateProgram */
     { 0x096c, (void *)gld_stub_140, (void *)_mesa_AttachShader }, /* _glAttachShader */
-    { 0x0970, (void *)gld_stub_141, (void *)_mesa_LinkProgram }, /* _glLinkProgram */
+    { 0x0970, (void *)gld_stub_141, (void *)wrap_LinkProgram }, /* _glLinkProgram */
     { 0x0974, (void *)gld_stub_142, (void *)_mesa_UseProgram }, /* _glUseProgram */
     { 0x0978, (void *)gld_stub_143, (void *)_mesa_ValidateProgram }, /* _glValidateProgram */
     { 0x097c, (void *)gld_stub_144, (void *)_mesa_Uniform1f }, /* _glUniform1f */

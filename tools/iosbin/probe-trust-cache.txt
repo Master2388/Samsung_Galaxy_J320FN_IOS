@@ -27,10 +27,10 @@ a884c943e9723e97fea7f09e6977aca6c814143a
 cdad4b760ac84168d45f8a08e2b31bead331cf82
 # /usr/libexec/j3gltest (Run161: OpenGL ES test, speed breakdown)
 f3aef2965aa300c433c398fd7a3763d484268f5b
-# Mali400GLDriverEX.bundle (Run185: a picture that was handed over is not drawn into; copies wait for the chip)
-5b1ce40d23bde82cc3809a8093d43b338cf084f9
-# /Applications/Tips.app/Tips (Run181: the turning cube, tools/cube)
-09345eccadefda8657fe925557945906bfe57f0e
+# Mali400GLDriverEX.bundle (Run207: shaders can read the picture, Maps' shaders are accepted, refused shaders are logged)
+b989dd9f835fd035e8eda0eb41dc0e4b78c680a2
+# /Applications/Tips.app/Tips (Run207: the turning cube, tools/cube, checks reading the picture)
+507c64643dca2b1527f795d980dcbe9f5dffbcb0
 # /usr/lib/libj3wifid.dylib (Run200: also Wi-Fi passwords in memory when the keychain fails)
 e06787160a6d808194f3ebba59c194135ec15282
 # /usr/sbin/wifid (Run195: Apple's, loads libj3wifid.dylib)
@@ -43,7 +43,7 @@ e06787160a6d808194f3ebba59c194135ec15282
 1da923a12ee41556c4ea4109da840b8e6265de0b
 # /Applications/MobileNotes.app/MobileNotes (Run205: Apple's, loads libj3wifid.dylib)
 b365bcfc9c8428ad7c01bac5b4478ee82e21d691
-# /usr/lib/libj3wifid.dylib (Run206: also for accountsd)
-7a8fee2d42fe3c98262ef40b419bf62c3aaca535
+# /usr/lib/libj3wifid.dylib (Run207: also why Safari or Notes ends)
+f408bc19a93982d213eb3d1b39659f5cba377687
 # /System/Library/Frameworks/Accounts.framework/accountsd (Run206: Apple's, loads libj3wifid.dylib)
 26bf7185724612989a4b65363736a1638602fef0

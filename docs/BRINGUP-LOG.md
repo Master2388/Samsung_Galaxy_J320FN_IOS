@@ -4850,3 +4850,34 @@ iOS's own Wi-Fi service runs on this phone for the first time.
 - **The chip can do it:** the Mali-400's shader code has an instruction for reading the picture (`fb_color` in Mesa's own description of it); Mesa's Lima driver does not use it yet.
 - 83,958 GPU jobs, 0 failed; storage: file system check without errors.
 - **Next (Run 207):** make these shaders usable, log refused shaders; log why Notes crashes.
+
+## Run 207 (built 24 Dec, KERNEL and SYSTEM, not flashed yet): Maps' shaders, and why Notes ends
+
+**Untested until it has booted.** Checked on the Mac only.
+
+Found before building:
+
+- Maps' drawing library (VectorKit) has 73 pixel shaders and 72 vertex shaders. Every pixel shader demands
+  `GL_EXT_shader_framebuffer_fetch` (reading what is already drawn), every vertex shader `GL_APPLE_clip_distance`. Our driver had
+  neither, so it must have refused all of them. That this is why no map tile is drawn is very likely, but not logged so far.
+- Only 23 pixel shaders really read the picture, and one vertex shader (the globe) uses the clip distance.
+
+Changed:
+
+- **Graphics driver, compiler (Mesa Lima):** a new instruction loads the pixel's present colour from the tile buffer. The
+  instruction format was already in Mesa's notes for this chip, but Mesa never used it: whether the chip does what the
+  notes say is the main open question. A shader that reads the picture no longer lets the chip skip what is behind it.
+- **Graphics driver, iOS side:** the clip distance line becomes a comment and `gl_ClipDistance` an ordinary varying, so the
+  globe is drawn without being cut. Refused shaders and programs are written to the app's `Library/Logs/j3gl.log`.
+- The new ability is **not announced** to iOS. QuartzCore would otherwise change how it blends everywhere. Maps does not ask first.
+- **Cube app (Tips):** checks reading the picture three times at its start and shows `read N of 3` below the cube.
+- **Safari and Notes:** `libj3wifid.dylib` writes the name and reason of an uncaught exception, or the signal, with addresses.
+
+Checks on the Mac, with the driver's own compiler built for the Mac:
+
+- All 73 pixel shaders compile; exactly the 23 that need it read the picture, once each.
+- 72 of 74 tested pairs of Apple's vertex and pixel shaders compile. One vertex shader reads a texture, which this chip cannot do in
+  a vertex shader; the other failure is a variant with every option on at once, which needs too many textures.
+- The system image differs from Run 206 in three files only. 30 hashes, all host tests pass.
+- KERNEL sha256 `74d5f30a6d62d85b9477e3592394bf1569fd03fe960f080950f47edb446bbe36`, SYSTEM sha256
+  `ebf2fa28385b05a36cb36e80056ef1fcbe20b0ecb811678aec45ec0bfd63314b`.

@@ -6,6 +6,7 @@
  * Since Run 200 also: Wi-Fi passwords in memory when the keychain fails, and why a join ends (wifipass.h).
  * Since Run 205 Safari and Notes load it too: no connecting to those services, at most 2 s of waiting for accountsd, and the log.
  * Since Run 206 also accountsd, which was busy all the time in Run 205: only the hooks against connecting, and the log.
+ * Since Run 207 it also writes why Safari or Notes ends: the uncaught exception's name and reason, or the signal, with addresses.
  * Also writes where the threads are to /var/log/j3wifid.log (Settings: /var/mobile/Library/Logs/j3settings.log), every 10 s for five minutes: addresses only, no names. */
 typedef signed char BOOL;
 typedef void *id, *SEL, *Class, *Method;
@@ -384,6 +385,80 @@ static void look(unsigned th, unsigned idx, unsigned use)
     put("\n");
 }
 
+/* Why an app ends by itself.  iOS's own crash reports do not work on this port. */
+static void (*p_on_exc)(void (*)(id)), (*(*p_get_exc)(void))(id), (*old_exc)(id);
+static int (*p_sigaction)(int, const void *, void *);
+extern void objc_msgSend(void);
+#define ASK(r, o, s) ((r (*)(id, SEL))objc_msgSend)((o), sel_registerName(s))
+static void put_some(const char *s)     /* the reason can be long */
+{
+    unsigned n = 0;
+    while (s && s[n] && n < 400)
+        n++;
+    if (out >= 0 && n)
+        (void)write(out, s, n);
+}
+static void on_exc(id e)
+{
+    id a = e ? ASK(id, e, "callStackReturnAddresses") : 0, t;
+    unsigned i, n = a ? ASK(unsigned, a, "count") : 0;
+    put("exception ");
+    if (e) {
+        if ((t = ASK(id, e, "name")))
+            put_some(ASK(const char *, t, "UTF8String"));
+        put(": ");
+        if ((t = ASK(id, e, "reason")))
+            put_some(ASK(const char *, t, "UTF8String"));
+    }
+    put("\nexception from");
+    for (i = 0; i < n && i < 40; i++)
+        hex(ASK(unsigned, ((id (*)(id, SEL, unsigned))objc_msgSend)(a, sel_registerName("objectAtIndex:"), i), "unsignedIntValue"));
+    put("\n");
+    if (old_exc && old_exc != on_exc)
+        old_exc(e);
+}
+static void on_signal(int sig, void *info, void *uc)
+{
+    static const struct { void (*f)(int); unsigned mask; int flags; } normal = { 0, 0, 0 };
+    const unsigned *m = *(const unsigned *const *)((const char *)uc + 28), *r = m + 3;   /* fault status, address; r0-r15 */
+    unsigned fp = r[7], n;
+    (void)info;
+    put("signal"); hex((unsigned)sig); put(" address"); hex(m[2]); put(" pc"); hex(r[15]); hex(r[14]); put(" from");
+    for (n = 0; n < 40 && fp && !(fp & 3) && p_read; n++) {
+        unsigned rec[2], got = 0;
+        if (p_read(mach_task_self_, fp, 8, (unsigned)(unsigned long)rec, &got) || got != 8)
+            break;
+        hex(rec[1]);
+        if (rec[0] <= fp)
+            break;
+        fp = rec[0];
+    }
+    put("\n");
+    p_sigaction(sig, &normal, 0);       /* back at the same instruction the app now ends as it would have */
+}
+static void ends_hook(void)             /* again and again: the app may set its own */
+{
+    void (*now)(id);
+    if (!p_on_exc || !p_get_exc || (now = p_get_exc()) == on_exc)
+        return;
+    old_exc = now;
+    p_on_exc(on_exc);
+}
+static void ends_start(void)
+{
+    static const int sigs[] = { 4, 5, 6, 8, 10, 11, 12 };
+    static const struct { void (*f)(int, void *, void *); unsigned mask; int flags; } mine = { on_signal, 0, 0x41 };     /* SA_SIGINFO | SA_ONSTACK */
+    void *d = (void *)-2;
+    unsigned i;
+    *(void **)&p_on_exc = dlsym(d, "NSSetUncaughtExceptionHandler");
+    *(void **)&p_get_exc = dlsym(d, "NSGetUncaughtExceptionHandler");
+    *(void **)&p_sigaction = dlsym(d, "sigaction");
+    for (i = 0; p_sigaction && i < sizeof(sigs) / sizeof(sigs[0]); i++)
+        p_sigaction(sigs[i], &mine, 0);
+    ends_hook();
+    put("ends hook"); hex(p_on_exc && p_get_exc); hex(p_sigaction != 0); put("\n");
+}
+
 static void *watch(void *arg)
 {
     unsigned t, i, self = p_self();
@@ -392,8 +467,10 @@ static void *watch(void *arg)
         unsigned *list = 0, count = 0;
         usleep(t ? 10000000 : 3000000);
         hooks();
-        if (is_app)
+        if (is_app) {
             accounts_hook();
+            ends_hook();
+        }
         put("time"); hex(t); put(" threads");
         if (p_threads(mach_task_self_, &list, &count))
             count = 0;
@@ -462,6 +539,8 @@ __attribute__((constructor)) static void start(void)
     *(void **)&p_stop = dlsym(d, "thread_suspend");
     *(void **)&p_go = dlsym(d, "thread_resume");
     *(void **)&p_read = dlsym(d, "vm_read_overwrite");
+    if (is_app)
+        ends_start();
     *(void **)&p_free = dlsym(d, "vm_deallocate");
     *(void **)&p_port = dlsym(d, "mach_port_deallocate");
     *(void **)&p_self = dlsym(d, "mach_thread_self");

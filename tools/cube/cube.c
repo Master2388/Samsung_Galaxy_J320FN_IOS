@@ -28,7 +28,8 @@ extern void glShaderSource(uint32_t, int, const char **, const int *), glCompile
     glGetRenderbufferParameteriv(uint32_t, uint32_t, int *), glViewport(int, int, int, int),
     glVertexAttribPointer(uint32_t, int, uint32_t, uint8_t, int, const void *), glEnableVertexAttribArray(uint32_t),
     glUniformMatrix4fv(int, int, uint8_t, const float *), glEnable(uint32_t), glClearColor(float, float, float, float),
-    glClear(uint32_t), glDrawArrays(uint32_t, int, int);
+    glClear(uint32_t), glDrawArrays(uint32_t, int, int),
+    glRenderbufferStorage(uint32_t, uint32_t, int, int), glReadPixels(int, int, int, int, uint32_t, uint32_t, void *);
 #define RB 0x8d41u
 #define FB 0x8d40u
 #define S(n) sel_registerName(n)
@@ -56,6 +57,53 @@ static uint32_t shader(uint32_t kind, const char *src)
     return s;
 }
 
+/* Can a shader read what is already drawn (Maps needs it)?  Red, green and blue are mixed in a way that shows an exchange. */
+static int reads;
+static void read_check(void)
+{
+    static const signed char q[12] = { -1,-1, 1,-1, 1,1, -1,-1, 1,1, -1,1 };
+    static uint8_t px[32 * 32 * 4];
+    float r = .2f, g = .4f, b = .6f, r1;
+    uint32_t p = glCreateProgram(), rb, fb;
+    int i, k, ok = 0;
+    glAttachShader(p, shader(0x8b31, "attribute vec2 p; void main() { gl_Position = vec4(p, 0.0, 1.0); }"));
+    glAttachShader(p, shader(0x8b30, "#extension GL_EXT_shader_framebuffer_fetch : require\nprecision mediump float;\n"
+        "void main() { vec4 l = gl_LastFragData[0]; gl_FragColor = vec4(l.b, l.r * 0.5, 1.0 - l.g, 1.0); }"));
+    glBindAttribLocation(p, 0, "p");
+    glLinkProgram(p);
+    glGetProgramiv(p, 0x8b82, &ok);
+    SAY("read check: program ok=%d\n", ok);
+    if (!ok)
+        return;
+    glUseProgram(p);
+    glGenRenderbuffers(1, &rb);
+    glBindRenderbuffer(RB, rb);
+    glRenderbufferStorage(RB, 0x8058, 32, 32);
+    glGenFramebuffers(1, &fb);
+    glBindFramebuffer(FB, fb);
+    glFramebufferRenderbuffer(FB, 0x8ce0, RB, rb);
+    glViewport(0, 0, 32, 32);
+    glVertexAttribPointer(0, 2, 0x1400, 0, 0, q);
+    glEnableVertexAttribArray(0);
+    glClearColor(r, g, b, 1.f);
+    glClear(0x4000);
+    for (i = 0; i < 3; i++) {           /* over a clear; over a picture from memory; twice in one go */
+        for (k = 0; k < (i == 2 ? 2 : 1); k++) {
+            glDrawArrays(4, 0, 6);
+            r1 = r; r = b; b = 1.f - g; g = r1 * .5f;
+        }
+        glReadPixels(0, 0, 32, 32, 0x1908, 0x1401, px);
+        for (k = 0, ok = 1; k < 32 * 32; k++) {
+            int d0 = px[4 * k] - (int)(r * 255.f + .5f), d1 = px[4 * k + 1] - (int)(g * 255.f + .5f), d2 = px[4 * k + 2] - (int)(b * 255.f + .5f);
+            ok &= d0 < 5 && d0 > -5 && d1 < 5 && d1 > -5 && d2 < 5 && d2 > -5;
+        }
+        reads += ok;
+        SAY("read check %d: ok=%d got %d %d %d want %d %d %d\n", i, ok, px[0], px[1], px[2],
+            (int)(r * 255.f + .5f), (int)(g * 255.f + .5f), (int)(b * 255.f + .5f));
+    }
+    SAY("read check: GL error %x\n", glGetError());
+}
+
 static void gl_start(id layer)
 {
     uint32_t p, rb, fb;
@@ -65,6 +113,7 @@ static void gl_start(id layer)
     SAY("context %p\n", ctx);
     if (!ctx || !M(signed char, id)(objc_getClass("EAGLContext"), S("setCurrentContext:"), ctx))
         return;
+    read_check();
     glGenRenderbuffers(1, &rb);
     glBindRenderbuffer(RB, rb);
     i = M(signed char, uint32_t, id)(ctx, S("renderbufferStorage:fromDrawable:"), RB, layer);
@@ -141,7 +190,7 @@ static void tick(id self, SEL s, id l)
     if (t - t1 >= 1.) {
         char txt[64];
         uint32_t r = (uint32_t)((double)n * 10. / (t - t1) + .5);
-        snprintf(txt, sizeof(txt), "%u.%u pictures a second", r / 10u, r % 10u);
+        snprintf(txt, sizeof(txt), "%u.%u pictures a second, read %d of 3", r / 10u, r % 10u, reads);
         M(void, id)(label, S("setText:"), str(txt));
         if (sec++ < 300u)
             SAY("%u s: %s, GL error %x\n", sec, txt, glGetError());

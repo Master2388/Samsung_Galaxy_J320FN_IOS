@@ -220,6 +220,9 @@ void wrap_RenderbufferStorage(GLenum target, GLenum ifmt, GLsizei w, GLsizei h);
 void wrap_RenderbufferStorageMultisample(GLenum target, GLsizei samples, GLenum ifmt, GLsizei w, GLsizei h);
 void wrap_ResolveMultisampleFramebufferAPPLE(void);
 const GLubyte *wrap_GetString(GLenum name);
+void wrap_ShaderSource(GLuint sh, GLsizei count, const GLchar *const *str, const GLint *len);
+void wrap_CompileShader(GLuint sh);
+void wrap_LinkProgram(GLuint pr);
 void wrap_VertexAttrib1f(GLuint idx, GLfloat x);
 void wrap_VertexAttrib2f(GLuint idx, GLfloat x, GLfloat y);
 void wrap_VertexAttrib3f(GLuint idx, GLfloat x, GLfloat y, GLfloat z);
@@ -2033,6 +2036,109 @@ void wrap_ResolveMultisampleFramebufferAPPLE(void)
     mark_current_fbo_dirty();
 }
 
+/* Maps' shaders name GL_APPLE_clip_distance, which Mesa does not have; only one of them (the globe) writes gl_ClipDistance.
+ * The line becomes a comment and the name an ordinary varying, both without changing the length: the globe is not cut off. */
+void wrap_ShaderSource(GLuint sh, GLsizei count, const GLchar *const *str, const GLint *len)
+{
+    void (*src)(GLuint, GLsizei, const GLchar *const *, const GLint *) =
+        (void (*)(GLuint, GLsizei, const GLchar *const *, const GLint *))_mesa_ShaderSource;
+    static const char ext[] = "#extension GL_APPLE_clip_distance", var[] = "gl_ClipDistance";
+    size_t n = 0;
+    char *all = NULL, *p;
+    for (GLsizei i = 0; str && i < count; i++) {
+        if (!str[i]) {
+            src(sh, count, str, len);
+            return;
+        }
+        n += len && len[i] >= 0 ? (size_t)len[i] : strlen(str[i]);
+    }
+    if (n)
+        all = malloc(n + 1);
+    if (all) {
+        p = all;
+        for (GLsizei i = 0; i < count; i++) {
+            size_t l = len && len[i] >= 0 ? (size_t)len[i] : strlen(str[i]);
+            memcpy(p, str[i], l);
+            p += l;
+        }
+        *p = 0;
+    }
+    if (!all || !(p = strstr(all, ext))) {
+        free(all);
+        src(sh, count, str, len);
+        return;
+    }
+    p[0] = p[1] = '/';
+    for (p = all; (p = strstr(p, var)); p += sizeof(var) - 1) {
+        p[0] = 'j';
+        p[1] = '3';
+    }
+    src(sh, 1, (const GLchar *const *)&all, NULL);
+    free(all);
+}
+
+/* A refused shader is only a missing part of the picture on the screen: say it in the log, with the compiler's first words. */
+static void say_refused(const char *what, GLuint id, void (*info)(void))
+{
+    static int said;
+    char t[120];
+    GLsizei n = 0;
+    if (__sync_fetch_and_add(&said, 1) >= 40)
+        return;
+    ((void (*)(GLuint, GLsizei, GLsizei *, GLchar *))info)(id, sizeof(t), &n, t);
+    t[n > 0 && n < (GLsizei)sizeof(t) ? n : 0] = 0;
+    for (char *p = t; *p; p++)
+        if (*p == '\n')
+            *p = ' ';
+    kperf_log("[GL] refused %s %u: %s\n", what, id, t);
+}
+
+void wrap_CompileShader(GLuint sh)
+{
+    GLint ok = 1;
+    ((void (*)(GLuint))_mesa_CompileShader)(sh);
+    ((void (*)(GLuint, GLenum, GLint *))_mesa_GetShaderiv)(sh, 0x8b81, &ok);
+    if (!ok)
+        say_refused("shader", sh, _mesa_GetShaderInfoLog);
+}
+
+void wrap_LinkProgram(GLuint pr)
+{
+    GLint ok = 1;
+    ((void (*)(GLuint))_mesa_LinkProgram)(pr);
+    ((void (*)(GLuint, GLenum, GLint *))_mesa_GetProgramiv)(pr, 0x8b82, &ok);
+    if (!ok)
+        say_refused("program", pr, _mesa_GetProgramInfoLog);
+}
+
+/* Shaders may read the picture (Maps asks for it without looking), but it is not announced: iOS's own drawing
+ * (QuartzCore) would change its way of blending everywhere. */
+static size_t copy_extensions(char *to, size_t room, const char *s)
+{
+    static const char *const quiet[] = { "GL_EXT_shader_framebuffer_fetch", "GL_EXT_shader_framebuffer_fetch_non_coherent",
+        "GL_KHR_blend_equation_advanced", "GL_KHR_blend_equation_advanced_coherent" };
+    size_t n = 0;
+    while (*s) {
+        size_t l = strcspn(s, " ");
+        int skip = !l;
+        for (unsigned i = 0; i < sizeof(quiet) / sizeof(quiet[0]); i++)
+            skip |= l == strlen(quiet[i]) && !memcmp(s, quiet[i], l);
+        if (!skip) {
+            if (n + l + 2 > room)
+                break;
+            if (n)
+                to[n++] = ' ';
+            memcpy(to + n, s, l);
+            n += l;
+        }
+        s += l;
+        while (*s == ' ')
+            s++;
+    }
+    to[n] = 0;
+    return n;
+}
+
 static char g_ext_buf[4096];
 static int g_ext_ready = 0;
 
@@ -2043,12 +2149,9 @@ const GLubyte *wrap_GetString(GLenum name)
         if (!__atomic_load_n(&g_ext_ready, __ATOMIC_ACQUIRE)) {
             pthread_mutex_lock(&gles_mtx);
             if (!g_ext_ready) {
-                size_t len = strlen((const char *)s);
                 const char *extra = " GL_APPLE_texture_format_BGRA8888 GL_APPLE_framebuffer_multisample GL_IMG_texture_compression_pvrtc";
-                if (len + strlen(extra) + 1 < sizeof(g_ext_buf)) {
-                    memcpy(g_ext_buf, s, len);
-                    strcpy(g_ext_buf + len, extra);
-                }
+                size_t len = copy_extensions(g_ext_buf, sizeof(g_ext_buf) - strlen(extra) - 1, (const char *)s);
+                strcpy(g_ext_buf + len, extra);
                 __atomic_store_n(&g_ext_ready, 1, __ATOMIC_RELEASE);
             }
             pthread_mutex_unlock(&gles_mtx);
