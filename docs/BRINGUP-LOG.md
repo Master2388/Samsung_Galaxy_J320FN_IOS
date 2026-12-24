@@ -5330,7 +5330,7 @@ Both only while the screen is black, and both end with the first picture after t
 - Still a guess: that this loop is the largest part of the 215 mA (likely, not measured), and why WFI froze the phone. First suspect: the chip's power management
   switches a core, or the whole processor block, off when it waits, unless told not to (Run 151 already noted a core's auto-shutdown bit).
 
-## Run 223 (flashed 24 Dec, KERNEL only, started 23:59:18, result pending): idle cores really rest while the screen is off
+## Run 223 (flashed 24 Dec, KERNEL only, started 23:59:18): idle cores really rest while the screen is off
 
 - **Likely reason for the freeze of Run 125** (from Samsung's `pm-scx35.c`, not proven): this chip can stop the clock of the whole processor block when all its cores
   wait. The interrupt controller, which has to wake them, is in that block. Samsung opens a second way to wake it; this port has none. The chip can also take the power
@@ -5344,3 +5344,19 @@ Both only while the screen is black, and both end with the first picture after t
 - **Tested on the Mac:** `tests/rest_test.c` (only the listed bits change, a bit that stays means no rest, screen on ends it, clock wrap); the branch and the code it
   leads to checked in the finished image; all host tests pass.
 - **Risk:** the phone may freeze with the screen off. Then battery out, and Run 222 can be put back from TWRP.
+
+**Result (var226, about 17 minutes of iOS): works, no freeze, about 40 mA less.**
+
+| Screen off, on battery | Run 222 (loop) | Run 223 (rest) | Less |
+|---|---|---|---|
+| Wi-Fi on | 263 to 267 mA | 223 to 229 mA | about 41 mA (15 %) |
+| Wi-Fi off | 214 to 218 mA | 174 to 179 mA | about 39 mA (18 %) |
+
+- **Proven:** idle cores can use WFI on this port. Each core rested more than 640,000 times. The screen was off for over 10 minutes in all; the old freeze came within
+  2 minutes. The screen came back every time, and a 2-minute timer woke the phone with the screen off (user report: all tests went well).
+- **Settings before the first rest:** AP_SYS_AUTO_SLEEP_CFG = 0x3b, so the clock of the whole processor block **was** set to stop when all cores wait, and MCU_PAUSE bit 4
+  (sleep with the cores) was set. So was automatic power-off for the processor block, cores 0 and 1 and the bus system. All were cleared and stayed cleared.
+- **Very likely, not proven:** the stopped clock was the freeze of Run 125. Everything was cleared at once, so it is not known which setting it was.
+- The graphics chip slept 9 times, no failures, longest wake-up about 51 ms.
+- **Still open:** each core leaves its rest about 1,200 to 1,300 times a second, with only about 41 timer interrupts. Something else wakes them, and each time the idle
+  routine cleans the cache and forgets its address translations. Finding it may save more.
