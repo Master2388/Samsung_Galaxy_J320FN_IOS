@@ -4715,9 +4715,7 @@ iOS's own Wi-Fi service runs on this phone for the first time.
 - **Result (user):** About shows Wi-Fi address, model and serial number; the network list still appears; the phone runs as in the last run.
 - **Proven (log, var201):** iOS's saved device answers were removed once and written again. 4 scans of 4 asked for, 11 networks in the last one, 198 requests from iOS, no driver error. Settings was started three times and used 1.1, 3.4 and 2.8 s of CPU. 51,657 GPU jobs, 0 failed. Storage: 0 errors.
 
-## Run 199 (flashed 24 Dec, KERNEL only, started 12:13:16, result pending): joining a network, first half
-
-**Untested until it has booted.**
+## Run 199 (booted 24 Dec 12:13:16, KERNEL only): iOS gives up before it asks our driver to join
 
 - `wcn_join.h` (new): reads iOS's join request (20), finds the network in the list of the last scan, and makes the ten commands that Samsung's driver sends (WPA2, open login, AES, group cipher, password login, empty key, channel, address, name). Only WPA2 with a password and AES is accepted.
 - `wifi.c`: the driver's thread sends them, waits for each answer, then for the chip's "joined" report and for the router's first login message (first of four). It sends one frame of our own ("please begin the login"), the first data to leave the phone, and disconnects.
@@ -4727,3 +4725,8 @@ iOS's own Wi-Fi service runs on this phone for the first time.
 - `[J3W]` word 5 after a join: step << 24, detail << 8, login messages << 4, then bits: 1 first login message seen, 2 our frame sent, 4 the chip's cipher list kept, 8 thrown out by the network. Steps: 02 to 06 refused by us (name, security, key length, not in the list, no AES), 10 + command = no answer, 30 no result, 31 refused by the network, 32 joined without a login message, 40 login message seen, 41 another one after our frame. No name, address or key is logged.
 - Host tests: request, choice of network, all commands, a data frame, the reports, and 40,000 damaged reports, with the address and undefined-behaviour checks. boot.img sha256 `615db4419ca91aa43f90c5be21b2b1ce05e665007b992cb3cf4eff9892023db9`. SYSTEM is unchanged.
 - **Expected:** 40 or 41 in word 5.
+- **Result (user):** "Unable to join" very quickly after the password was entered.
+- **Proven (log, var202):** no join step in word 5 and no unknown request: iOS's join request never reached our driver, so **the new join code has not run yet**. 2 scans, no driver error; 17,008 GPU jobs, 0 failed; storage: 0 errors.
+- iOS wrote its Wi-Fi settings file at 12:20, but the keychain database still has its dates from August 2016. `wifid` saves a new password there (`SecItemAdd`) before it joins.
+- Checked in `wifid`'s code: name length at 12, key at 72, key length 32 at 60, flag 8 for WPA2 with a password, and the ability bits that we report allow WPA2. These are no longer guesses.
+- **Still a guess:** that the join stops because the password cannot be saved or read back. The error code is not logged anywhere yet. The keychain did accept a key in Run 90.
