@@ -540,29 +540,19 @@ uintptr_t exy_timer_init(uintptr_t aic_unused)
 
 /* ---- timer callbacks ---- */
 static uint32_t hb_count;
-static uint32_t hb_x = 60u;
 static void hb_tick(void)
 {
     if (exy_display_active)
         return;
-    /* Moving 4x4 green block on row 1268..1271: if it keeps moving while
-     * logs are stopped, XNU timer/FIQ ticks are alive. */
-    hb_count++;
-    if (hb_count & 1u)
-        return;
-    uint32_t old = hb_x;
-    hb_x += 6u;
-    if (hb_x > 650u)
-        hb_x = 60u;
-    volatile uint32_t *fb = (volatile uint32_t *)(uintptr_t)FB_PA;
-    for (uint32_t yy = 1268u; yy < 1276u; yy++) {
-        volatile uint32_t *row = fb + yy * 720u;
-        for (uint32_t dx = 0; dx < 8u; dx++) {
-            row[old + dx] = 0xff000000u;
-            row[hb_x + dx] = 0xff00ff00u;
-        }
-    }
+    /* A green 8x8 block at 1268 blinks: while it does, XNU's timer runs, even if the logs have stopped. */
+    uint32_t c = ++hb_count & 2u ? 0xff00ff00u : 0xff000000u;
+    for (uint32_t i = 0; i < 8u * 720u; i += (i & 7u) == 7u ? 713u : 1u)
+        ((volatile uint32_t *)(uintptr_t)FB_PA)[1268u * 720u + 56u + i] = c;
 }
+
+#define decr_sync() __asm__ volatile("dsb" ::: "memory")
+_Static_assert(TIMER_IRQ_ID / 32u == 1u && TIMER1_IRQ_ID / 32u == 1u, "decr.h uses the second word");
+#include "decr.h"
 
 void exy_set_decrementer(uint32_t v, uint32_t b, uint32_t c, uint8_t *cpu)
 {
@@ -582,17 +572,7 @@ void exy_set_decrementer(uint32_t v, uint32_t b, uint32_t c, uint8_t *cpu)
     uint32_t cpsr;
     __asm__ volatile("mrs %0, cpsr\ncpsid if" : "=r"(cpsr) :: "memory");
     uintptr_t t = id == 1u && apt0 ? apt0 : gpt0;
-    /* As Samsung does: wait until the last load has reached the 32 kHz side (bit 4 = busy).  A load during
-     * that time may be lost, and with it the wake-up.  Until Run 161 core 0 did not wait, and the 250 ms
-     * check in emmc.c hid it: a 1 ms sleep of the graphics driver took about 150 ms. */
-    for (uint32_t i = 0; i < 2000u && (rd(t + TMR_INT(0)) & 0x10u); i++)
-        ;
-    wr(t + TMR_CTL(0), 0);
-    uint32_t im = rd(t + TMR_INT(0));
-    wr(t + TMR_INT(0), im | 0x8u);
-    wr(t + TMR_LOAD(0), v);
-    wr(t + TMR_INT(0), 0x1u);
-    wr(t + TMR_CTL(0), 0x80u);   /* enable, one-shot */
+    decr_set(t, id, t == gpt0 ? 1u << (TIMER_IRQ_ID % 32u) : 1u << (TIMER1_IRQ_ID % 32u), v);
     __asm__ volatile("msr cpsr_c, %0" :: "r"(cpsr) : "memory");
     if (id)
         return;                  /* core 0 feeds the watchdog and draws the heartbeat */
@@ -662,7 +642,7 @@ void exy_set_utc_time(void *self, uint32_t sec, uint32_t usec)
 extern volatile uint32_t exy_early_len;
 extern void (*volatile exy_panic_snap_fn)(void);
 void (*volatile j3_halt_fn)(void);   /* set by buttons.c */
-int exy_halt_restart(unsigned type)
+LATE int exy_halt_restart(unsigned type)
 {
     (void)type;
     if (j3_halt_fn)

@@ -101,5 +101,5 @@ exy_idle_wait:
         ldr     r12, =exy_rest_wait     @ smp.c
         blx     r12
         pop     {r0-r3, r12, lr}
-1:      ldr     pc, =0x800c8390
+1:      b       0x800c8390
         .ltorg

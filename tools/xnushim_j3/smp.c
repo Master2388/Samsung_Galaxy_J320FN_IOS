@@ -109,6 +109,7 @@ void j3_rest_care(uint32_t dark)
  * without taking it: GICC_HPPIR, and for the second group, which the first answers with 1022, GICC_AHPPIR. */
 extern uintptr_t gicc, gpt0;
 static struct rest_log rest_logs[2];
+extern uint32_t decr_kept[2];
 void exy_rest_wait(void)
 {
     uint32_t core, isr, key, t = rd(gpt0 + 0x30u);     /* counts down, 1/32768 s */
@@ -140,7 +141,7 @@ void j3_power_read(uint64_t *out)
     /* The words 1 to 10 hardly ever change, so of three calls one shows them and two show the rest (Run 223), marked in word 5.
      * 0x5731, 0x5732: settings before the first rest, now; state << 8; word 10 = rests of core 0.  Now and then.
      * 0x5733, 0x5734 (Run 224): core 0, core 1; words 1 to 4, 6 to 9: what ended its rests, key << 20 | times / 16 (rest_note);
-     * low half of word 5: how many reasons are not 0; word 10: how long it rested, 1/32 s. */
+     * low half of word 5: how many reasons are not 0, and << 4 the timer interrupts kept (decr.h), / 16; word 10: how long it rested, 1/32 s. */
     static uint32_t turn;
     k = turn % 3u;
     if (k && turn % 24u >= 3u) {
@@ -150,6 +151,7 @@ void j3_power_read(uint64_t *out)
             out[i < 4u ? 1u + i : 2u + i] = l->key[i] << 20 | (l->n[i] >> 4 & 0xfffffu);
             used += l->n[i] != 0;
         }
+        used |= (decr_kept[k - 1u] >> 4 & 0xfffu) << 4;      /* Run 225: timer interrupts kept, / 16 (decr.h) */
         out[5] = 0x57320000u + (k << 16) + used;
         out[10] = l->ticks >> 10;
         k = 0;

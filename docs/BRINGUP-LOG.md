@@ -5384,3 +5384,15 @@ Both only while the screen is black, and both end with the first picture after t
 - **This fits the counters that have been in the log since Run 167:** with the screen off nearly every look (40 of 41 a second, both cores) finds a timer that is overdue; with
   the screen on 90 to 200 a second. So timers of iOS often ran late: up to about 2 ms with the screen on, 25 ms with it off, and before Run 167 up to 25 ms always.
 - Still a guess: how much smoother or more economical the phone gets with this fixed. The fix: when a timer that has already gone off is set anew, keep its interrupt waiting.
+
+## Run 225 (built 25 Dec, KERNEL only, not flashed): timers of iOS no longer go off late
+
+- `decr.h` (new, was part of `exy_set_decrementer`): before the timer is set anew, look whether its interrupt is still waiting in the interrupt controller. If so, keep it
+  waiting (`GICD_ISPENDR`), so that the handler runs as soon as interrupts are allowed and the kernel serves the timers that are due. Both cores.
+- **Tested on the Mac** (`tests/decr_test.c`): a core, its timer, the interrupt controller and the kernel's idle and timer code in small. With the old behaviour the test shows
+  the fault of the phone: 744 waits a second, timers 12 ms late on average, 25 ms at worst (debug timer every 25 ms). With the fix: 60 waits, 0.03 ms on average, 0.3 ms at worst, also
+  without the debug timer. The code was also checked in the finished image; all host tests pass.
+- The debug timer stays as it is, so the counters of late timers show whether the fix works on the phone.
+- To make room in the small area for early code: the restart function moved to the later area, and the green block at the bottom during start-up blinks instead of moving.
+- `[J3N]` 0x5733 and 0x5734, word 5: bits 15:4 count the interrupts kept, / 16.
+- **Risk:** every wait on the phone depends on this code. If it is wrong, the phone may freeze or be slow from the start. Then Run 224 can be put back from TWRP.
