@@ -5123,7 +5123,7 @@ Proven:
 
 Still open: why tiles appear slowly. Most of a download is waiting for the server's answer; how much the processor adds is not measured yet.
 
-## Run 216 (flashed 24 Dec, KERNEL and SYSTEM, started 22:01:18, result pending): nine tile files at once, live signal for the status bar, third memory part for Maps
+## Run 216 (flashed 24 Dec, KERNEL and SYSTEM, started 22:01:18; tiles quicker, Wi-Fi symbol right): nine tile files at once, live signal for the status bar, third memory part for Maps
 
 **Why tiles are slow (pull 218, iOS's code read in the shared cache).** geod never has more than three files on the way:
 `_GEOSimpleTileRequesterScheduler sendNextRequestIfNecessary` goes on only while its list `_inProgress` has at most two. A street tile needs two
@@ -5142,5 +5142,8 @@ Changes:
   TCP connection to its answer and the signal (counters 11 to 13 in "traffic", in place of small frames sent, received and frames to all).
 - Host tests: signal answer, three parts, and the new list with a scheduler rebuilt on the Mac (never more than nine, all fetched).
 
-**Untested until it has booted.** To check: tiles quicker, symbol with strength, Wi-Fi stays connected (iOS may now act on a weak signal), no crash
+To check: tiles quicker, symbol with strength, Wi-Fi stays connected (iOS may now act on a weak signal), no crash
 in Satellite. Not changed: the chip's power saving, which may add to the waiting; the new times should show it.
+
+**Result (user; the logs are not read yet).** The Wi-Fi symbol shows the strength, Maps loads much quicker, Satellite works well, web pages load
+well, and app icons are no longer stretched when apps open and close. Numbers for the downloads, the memory and the round trip follow with pull 219.

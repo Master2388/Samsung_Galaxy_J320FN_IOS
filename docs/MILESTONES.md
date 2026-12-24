@@ -146,7 +146,7 @@ apps that use OpenGL on the graphics chip (Runs 178 to 186), Settings > About (R
   | Tick and address in Settings, Safari opens web pages | done (Run 205) |
   | Connection that lasts with much data | done (Run 206) |
   | Map tiles: Maps draws streets, the graphics driver lets shaders read the picture | **done (Run 215)**: world view, streets and names load; iOS had thrown tiles away because the server no longer puts a checksum behind their files of names |
-  | Satellite in Maps: the work of the iPhone's JPEG and scaler chips in software | **done (Run 215)**; 3D buildings untested, and Maps can fill its 112 MB of graphics memory |
+  | Satellite in Maps: the work of the iPhone's JPEG and scaler chips in software | **done (Run 215)**; 3D buildings untested; Maps gets 168 MB of graphics memory since Run 216 |
   | Graphics chip restarts itself after a hang (Run 208: opening a place in Maps froze the screen) | place pages are drawn without a failed job (Run 211); the restart itself was never needed |
   | Wi-Fi without lost packets | first run without losses (Run 208), a longer test is still to come |
   | Map tiles appear quickly | next: find out what they wait for |
@@ -164,8 +164,8 @@ Things that share hardware or iOS services are done together. Risky parts still 
 
 | Batch | Contents |
 |---|---|
-| 1. Maps and graphics (**now**) | done: streets, names, place pages, Satellite (Run 215); left: quicker tiles, graphics memory in Satellite, the icon stretch if it still happens |
-| 2. Power | real screen sleep, then processor sleep, then charging control (in a run of its own, reading only at first) |
+| 1. Maps and graphics | **done (Run 216)**: streets, names, place pages, Satellite (Run 215), quicker tiles, more graphics memory for Maps, no stretched icons, Wi-Fi strength in the status bar |
+| 2. Power (**now**) | real screen sleep, then processor sleep, then charging control (in a run of its own, reading only at first) |
 | 3. Sound and vibration | vibration, speaker, headphones, volume buttons, alarm sounds, microphone |
 | 4. Sensors and GPS | turning the screen with the phone, screen off at the ear, own position in Maps |
 | 5. Speed | faster storage, cores 3 and 4, smoother scrolling |
