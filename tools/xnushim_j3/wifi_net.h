@@ -36,6 +36,9 @@
 #define CTL_METACLASS 0x809cac09u       /* IO80211Controller::getMetaClass */
 #define VT_WORDS      220u
 
+#define publish_res   ((void (*)(const char *, void *))0x80333d61)
+#define io_platform   (*(void *volatile *)0x804587c4)                   /* gIOPlatform */
+extern uint32_t j3_cid[4];                      /* emmc.c */
 extern void *volatile j3_display_service;       /* disp.c: a parent for the objects */
 
 static struct wcn_aps *aps;
@@ -43,7 +46,7 @@ static uint32_t *ctl_vt;
 static uint32_t if_info[16];
 static void *en0;
 static uint8_t mac[8];
-static uint32_t net_state;              /* 1 en0 attached, 2 controller, 4 interface object, 8 family loaded */
+static uint32_t net_state;              /* 1 en0 attached, 2 controller, 4 interface object, 8 family loaded, 16 device ID given */
 static volatile uint32_t net_power = 1, scan_want, ap_next, asked_ios, asked_scan, given, unknown_req, table_lock;
 
 static void lock(void)
@@ -340,6 +343,26 @@ static void net_iokit(void)
         return;
     svc_register(ifc, 0);
     net_state |= 4u;
+}
+
+/* An iPhone's kernel takes IOPlatformUUID from its NVRAM controller, which this phone does not have.  Without it
+ * gethostuuid() never returns: configd waited there since the first runs, so it had no list of interfaces, and wifid found
+ * no en0 in it (Runs 194, 195).  As IOPlatformExpert::registerNVRAMController does it. */
+static void give_host_id(void)
+{
+    char id[37];
+    void *pe = io_platform, *dev, *s;
+    if (!pe || !(j3_cid[0] | j3_cid[1] | j3_cid[2] | j3_cid[3]))
+        return;
+    dev = (*(void *(**)(void *))(*(uintptr_t *)pe + 0x1ccu))(pe);       /* getProvider */
+    host_id(j3_cid, id);
+    s = dev ? os_string(id) : 0;
+    if (!s)
+        return;
+    (*(int (**)(void *, const char *, void *))(*(uintptr_t *)dev + 0x60u))(dev, "IOPlatformUUID", s);
+    publish_res("IOPlatformUUID", s);
+    os_free(s);
+    net_state |= 0x10u;
 }
 
 /* memory first, before the chip is touched */

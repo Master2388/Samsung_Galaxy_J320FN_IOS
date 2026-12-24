@@ -7,6 +7,7 @@
 #include "../tools/xnushim_j3/wcn_frame.h"
 #include "../tools/xnushim_j3/wcn_sdio.h"
 #include "../tools/xnushim_j3/wcn_msg.h"
+#include "../tools/xnushim_j3/hostid.h"
 
 static uint32_t feed(struct wcn_rx *r, const uint8_t *b, uint32_t n)
 {
@@ -170,6 +171,17 @@ int main(void)
         }
         for (k = 0; k < l.n; k++)
             assert(l.ap[k].ssid_len <= 32 && l.ap[k].ie_len <= WCN_IES && l.ap[k].channel >= 1 && l.ap[k].channel <= 14);
+    }
+    {   /* the device ID: right form, always the same, different for another chip */
+        uint32_t cid[4] = { 1, 2, 3, 4 }, k;
+        char a[37], b[37], c[37];
+        host_id(cid, a);
+        host_id(cid, b);
+        cid[2] ^= 1;
+        host_id(cid, c);
+        assert(strlen(a) == 36 && !strcmp(a, b) && strcmp(a, c) && a[14] == '4' && strchr("89AB", a[19]));
+        for (k = 0; k < 36; k++)
+            assert(k == 8 || k == 13 || k == 18 || k == 23 ? a[k] == '-' : !!strchr("0123456789ABCDEF", a[k]));
     }
     puts("wcn OK");
     return 0;

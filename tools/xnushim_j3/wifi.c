@@ -15,6 +15,7 @@ void j3_wifi_start(void) { }
 #include "wcn_frame.h"
 #include "wcn_sdio.h"
 #include "wcn_msg.h"
+#include "hostid.h"
 #include "wcn_fdl.h"                    /* made by mkxnu_j3.py: static const uint8_t wcn_fdl[], filled up to 8 KiB */
 
 #define ml_io_map     ((uintptr_t (*)(uintptr_t, uint32_t))0x800c0bf5)
@@ -71,7 +72,7 @@ static uint32_t ticks(void) { return ~rd(gpt0 + 0x30u); }
  * last data << 16 | faults << 8 | times woken, supply switches after << 16 | scans done << 8 | first unknown message, last error
  * status of the controller, Wi-Fi channels heard << 16 | other data channels << 8 | flags (1 awake, 2 open answered, 4 scan
  * answered, 8 scan done, 16 data came without the data line, 32 with it, 64 a code was not 0), messages << 24 | last unknown one << 16. From step 23: networks in the list << 24 |
- * frames << 16 | signal, what is attached (1 en0, 2 controller, 4 interface, 8 family) << 24 | last unknown request (0x8000 =
+ * frames << 16 | signal, what is attached (1 en0, 2 controller, 4 interface, 8 family, 16 device ID) << 24 | last unknown request (0x8000 =
  * set) << 8 | faults, scans << 16 | asked by iOS, controller error, requests from iOS << 16 | networks given to iOS, times
  * woken << 17 | Wi-Fi switch << 16.  Last word 15:0: time in ms.  No names or addresses of networks. */
 #define WIFI_SHARE_OFF 0xce0u
@@ -938,8 +939,11 @@ static void wifi_thread(void *arg, int r)
 {
     uint32_t i, t0, err;
     (void)arg; (void)r;
-    for (i = 0; i < 120u; i++)
-        iosleep(1000);
+    for (i = 0; i < 1200u; i++) {
+        if (!(net_state & 0x10u))
+            give_host_id();             /* as soon as the storage chip has been asked for its number */
+        iosleep(100);
+    }
     step(1);
     t0 = ticks();
     err = net_memory() ? 39u : file_open();     /* before the chip is touched */

@@ -366,6 +366,7 @@ int exy_trace_mountvol(void *a, void *b, int64_t c, uint64_t d,
 /* Patched by mkxnu_j3.py at build time. */
 uint32_t exy_emmc_lba;               /* SYSTEM first LBA (0: disabled) */
 uint32_t exy_var_lba, exy_var_sectors;
+uint32_t j3_cid[4];                  /* the chip's own number, for hostid.h; never logged */
 
 /* GPTIMER0 timer1 (32.768 kHz, count-down, inverted -> count-up). */
 extern uintptr_t gpt0;
@@ -1001,6 +1002,8 @@ static int emmc_init_card(void)
         emmc_init_err = err ? err : 0x102u;
         return -3;
     }
+    for (int i = 0; i < 4; i++)
+        j3_cid[i] = cid[i];
     char pnm[8];
     unstuff_cid(cid, pnm);
     puts_("\n[j3xnu] eMMC CID '");

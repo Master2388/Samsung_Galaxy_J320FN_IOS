@@ -4646,9 +4646,7 @@ iOS's own Wi-Fi service runs on this phone for the first time.
 - Why `wifid` ended each time is not known (a limit of iOS on wake-ups or CPU time is a guess).
 - The user noticed no difference in speed. 0 of 14,528 drawing jobs failed; storage healthy.
 
-## Run 195 (flashed 24 Dec, KERNEL and SYSTEM, started 10:57:38, result pending): `wifid` without the reconnect loops
-
-**Untested until it has booted.**
+## Run 195 (booted 24 Dec 10:57:38, KERNEL and SYSTEM): `wifid` without the reconnect loops
 
 - `/usr/lib/libj3wifid.dylib` (new, `tools/iosbin/j3wifid.c`), loaded by `wifid`: skips the connections to `identityservicesd` and `profiled`, as
   `j3probe.c` does in SpringBoard. `wifid` keeps Apple's entitlements; only the load command and the signature differ.
@@ -4656,3 +4654,23 @@ iOS's own Wi-Fi service runs on this phone for the first time.
 - **KERNEL** changes only in the trust list (two new hashes), **SYSTEM** in these two files.
   boot.img sha256 `ea55fa7e55b46c6f72c12f22323d0e5318f3101136cf042932eb28ddc2ef69a3`. All host tests pass.
 - **Expected:** requests from iOS in `[J3W]` word 6, `wifid` with one process number and little CPU time.
+
+**Result: the loop is gone, the switch is still grey. `[J3W] 00170017 060cffe5 0f000000 00010000 00000000 00000000 00050000`.**
+
+- **Proven:** `wifid` runs as one process, 1.18 s of CPU in the whole run, and waits in its run loop; `launchd` is quiet again. The skipped connections
+  were counted: 1 and 3. The chip and `en0` as in Run 194 (6 networks in one scan). Requests from iOS: still 0.
+- **`wifid` takes an interface only if `configd` has it in its list** (`State:/Network/Interface`), and looks again when that list changes (read in its code).
+- **`configd` is stuck since the first runs:** state `U` in every `ps` of Runs 193 to 195. An old system report on the phone (August 2016 by its clock) shows
+  the place: `gethostuuid()`, in the kernel `IOService::waitForMatchingService` for `IOPlatformUUID`, without a time limit. In that report it is the
+  thread that loads `configd`'s parts. An iPhone gets this ID from its NVRAM controller; this phone has none, so nobody publishes it.
+- That this is what keeps `en0` out of the list fits everything seen, but only the next run can prove it.
+
+## Run 196: the device ID that `configd` waits for (built, not flashed yet)
+
+**Untested until it has booted.**
+
+- `hostid.h` (new): an ID made from the storage chip's number, always the same on one phone; the number cannot be read back from it, and neither is logged.
+- The kernel sets and publishes it as `IOPlatformUUID`, with the calls of `IOPlatformExpert::registerNVRAMController`, soon after the display starts.
+- **This lets `configd` finish starting for the first time**, with everything it does for the network, so the start of iOS itself can change.
+- **Only KERNEL changes.** boot.img sha256 `58ecd1382e747c7a7934b95d6fbe1a236d15bb2b04739a5cb374045bbf1cadda`. All host tests pass.
+- **Expected:** `configd` in state `S`, `[J3W]` word 3 begins with `1f`, requests from iOS.
