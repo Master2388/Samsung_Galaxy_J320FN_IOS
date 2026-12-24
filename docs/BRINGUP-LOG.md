@@ -5160,3 +5160,20 @@ Proven by the logs:
 
 Still a guess: the chip's power saving may be part of the 89 ms. Not measured: how long saving and drawing a tile take. Maps' log had only
 the first picture times in it, so reading and scaling cannot be judged yet.
+
+## Run 217 (built 24 Dec, KERNEL only, not flashed): the panel sleeps when the screen is off
+
+Until now "off" meant black pixels; the panel, an S6E8AA5X01 OLED without backlight, stayed on (about 268 mA with a black screen, Run 160).
+
+- `panel.h`, `disp.c`: when iOS has asked for display power off and the screen was black for 0.3 s, the panel gets Samsung's two commands: display off
+  (28), 20 ms later sleep (10). On: wake (11), 142 ms later display on (29), so the picture comes about 0.2 s after the button. Commands and times are
+  from Samsung's GPL source for this panel.
+- The DSI host sends them in low power mode between two pictures, as Linux' `dw-mipi-dsi.c` does. That this works with the bootloader's setup is
+  a guess until it has run. The panel keeps its supply and settings, and the picture is still being sent; switching those off as well is a later step.
+- If a command does not go out within half a second, the panel is never put to sleep again until the next restart (black pixels as before), and "on" is
+  repeated. An unknown DSI host is left alone. If iOS's power-off request is missing, the screen only goes black.
+- `tests/panel_test.c`: a simulated panel that insists on its waiting times, 60,000 random button presses, commands that get stuck, days asleep. It
+  found three faults before the first start, one of which would have kept the panel asleep for good after about 18 hours.
+- Log: fourth and sixth display words in `[J3B]`'s line, upper halves: times asleep; state, failed commands, DSI status.
+
+**Untested until it has booted.** To check: screen comes back every time, colours and brightness as before, current with the screen off.

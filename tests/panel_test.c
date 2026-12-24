@@ -1,0 +1,89 @@
+/* Host test of panel.h: a panel that follows the rules of its data sheet, a DSI host that sends between pictures, and a user who presses
+ * the button at random times. */
+#include <assert.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+static uint32_t now, reg[0x80 / 4], fifo[4], nfifo, jam, last_cmd, asleep, lit = 1, slept;
+static uint64_t clock64 = 1u << 20, last_at, woke_at, went_at;  /* the panel's own clock never goes round */
+static uint32_t dsi_rd(uint32_t o)
+{
+    if (o == 0x74u)
+        return (nfifo ? 0 : 1u) | (nfifo == 4u ? 2u : 0) | 0x14u;
+    return reg[o / 4];
+}
+static void dsi_wr(uint32_t o, uint32_t v)
+{
+    if (o == 0x6cu) {
+        assert(nfifo < 4u && (v & 0xffu) == 5u && !(v >> 16));
+        assert(reg[0x38 / 4] == 0x3f02u + 0x8000u && reg[0x68 / 4] >> 16 & 1u && reg[0x18 / 4] >> 16 >= 16u);
+        fifo[nfifo++] = v >> 8 & 0xffu;
+        return;
+    }
+    assert(o == 0x18u || o == 0x38u || o == 0x68u);
+    reg[o / 4] = v;
+}
+#include "../tools/xnushim_j3/panel.h"
+#define MS(n) ((n) * 32768u / 1000u)
+static void frame(void)                 /* the gap between two pictures: one command goes out */
+{
+    uint32_t c, i;
+    uint64_t gap = clock64 - last_at;
+    if (jam || !nfifo)
+        return;
+    c = fifo[0];
+    for (i = 1, nfifo--; i <= nfifo; i++)
+        fifo[i - 1] = fifo[i];
+    if (c == 0x28u) { assert(lit && !asleep); lit = 0; }
+    else if (c == 0x10u) { assert(!lit && !asleep && gap >= MS(19) && clock64 - woke_at >= MS(119)); asleep = 1; slept++; went_at = clock64; }
+    else if (c == 0x11u) { assert(asleep && clock64 - went_at >= MS(119)); asleep = 0; woke_at = clock64; }
+    else if (c == 0x29u) {
+        uint32_t early = asleep || (clock64 - woke_at < MS(119) && last_cmd != 0x28u);
+        assert(panel.broken || (!early && !lit));               /* only after a failure may it come too early, and then it has no effect */
+        lit |= !early;
+    }
+    else assert(0);
+    last_cmd = c; last_at = clock64;
+}
+static void start(uint32_t at)
+{
+    memset(&panel, 0, sizeof(panel)); memset(reg, 0, sizeof(reg));
+    reg[0] = 0x3132312au; reg[0x38 / 4] = 0x3f02u;
+    nfifo = jam = asleep = slept = last_cmd = 0; lit = 1; now = at; last_at = woke_at = went_at = clock64 - 100000u;
+}
+static void run(uint32_t want, uint32_t ms)
+{
+    uint64_t t, end = (uint64_t)ms * 32768u / 1000u;
+    for (t = 0; t < end; t += 546u, now += 546u, clock64 += 546u) { panel_tick(want, now); frame(); }
+}
+int main(void)
+{
+    uint32_t i, k, starts[3] = { 0, 0x7fffff00u, 0xffffff00u };
+    for (k = 0; k < 3; k++) {
+        start(starts[k]);
+        run(1, 1000); assert(lit && !panel.sleeps && !nfifo);
+        run(0, 250); assert(lit && !slept);                     /* a short black moment changes nothing */
+        run(1, 100); run(0, 600); assert(asleep && !lit && slept == 1);
+        run(1, 260); assert(!asleep && lit);                    /* on again within 0.26 s */
+        run(0, 330); run(1, 100); assert(lit);                  /* changed his mind */
+        for (i = 0; i < 20000; i++)
+            run(rand() & 1u, (uint32_t)rand() % 700u);
+        run(1, 1000); assert(lit && !asleep && !panel.broken && !panel.fails && slept > 1000);
+        run(0, 1000); assert(asleep);
+        for (i = 0; i < 9; i++) {                               /* asleep, then lit, for many hours: the clock goes round */
+            run(i & 1u, 1000u); assert(asleep == !(i & 1u));
+            run(i & 1u, 65000000u);
+            assert(asleep == !(i & 1u) && lit == (i & 1u));
+        }
+    }
+    start(5); jam = 1; run(0, 3000);                            /* the host sends nothing: the panel stays lit, and no second try */
+    assert(lit && panel.broken && panel.fails && nfifo <= 3u);
+    jam = 0; run(1, 2500); assert(lit && !asleep); run(0, 2000); assert(lit && !asleep && !nfifo);
+    start(5); run(0, 1000); assert(asleep); jam = 1; run(1, 2000); jam = 0; run(1, 2500); assert(lit && !asleep);       /* late, but it wakes */
+    run(0, 5000); assert(lit && !asleep);                       /* and is only black from then on */
+    start(5); reg[0] = 0x3133302au; run(0, 2000); assert(lit && !nfifo && panel.broken);
+    start(5); reg[0x34 / 4] = 1; run(0, 2000); assert(lit && !nfifo && panel.broken);
+    puts("panel OK");
+    return 0;
+}

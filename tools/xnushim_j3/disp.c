@@ -169,14 +169,24 @@ done:
 }
 
 /* Screen off.  iOS first shows an empty frame, then asks the display to power down.  The panel is an
- * OLED, so black pixels give no light; the panel itself stays on for now.  The next real frame lights
- * the screen again, whatever the power request says, so a missed request cannot leave it dark.
+ * OLED, so black pixels give no light; since Run 217 the panel is also sent to sleep (panel.h), but only after iOS's request.
+ * The next real frame lights the screen again, whatever the power request says, so a missed request cannot leave it dark.
  * In the commpage below the battery data, for j3touchd and j3probe. */
 #define DISP_SHARE_OFF 0xd40u
 struct disp_share { uint32_t magic, dark, offs, ons, power_req, empty; };
 #define commpage_ptr (*(uint8_t *volatile *)0x80457114)
 static struct disp_share ds;
 volatile uint32_t j3_dark;               /* screen off: nobody else may draw either */
+#define DSI_PA         0x21800000u
+static uintptr_t dsi;
+static volatile uint32_t power_off;     /* iOS's last request was: off */
+static uint32_t dsi_rd(uint32_t o) { return *(volatile uint32_t *)(dsi + o); }
+static void dsi_wr(uint32_t o, uint32_t v)
+{
+    *(volatile uint32_t *)(dsi + o) = v;
+    __asm__ volatile("dsb sy" ::: "memory");
+}
+#include "panel.h"
 
 static void disp_publish(void)
 {
@@ -188,8 +198,17 @@ static void disp_publish(void)
         out = o;
     }
     if (out) {
-        ds.magic = 0x4a334453u;         /* J3DS */
-        *out = ds;
+        struct disp_share d = ds;
+        /* upper halves (Run 217): times asleep; panel state | failed commands << 4 | not used any more << 7 | DSI: video mode bits 0, 1, 15 << 8 |
+         * low power bit for commands << 11 | its status bits 0 to 3 << 12 */
+        d.magic = 0x4a334453u;          /* J3DS */
+        d.offs = (ds.offs & 0xffffu) | panel.sleeps << 16;
+        d.empty = (ds.empty & 0xffffu) | (panel.state | (panel.fails > 7u ? 7u : panel.fails) << 4 | panel.broken << 7) << 16;
+        if (panel.checked) {
+            uint32_t v = dsi_rd(DSI_VID_MODE);
+            d.empty |= ((v & 3u) | (v >> 13 & 4u) | (dsi_rd(DSI_CMD_MODE) >> 13 & 8u) | (dsi_rd(DSI_CMD_STATUS) & 15u) << 4) << 24;
+        }
+        *out = d;
     }
 }
 
@@ -328,6 +347,7 @@ void exy_clcd_power(uint8_t *self)
 {
     uint32_t on = *(uint32_t *)(self + 0x9b8u) && *(uint32_t *)(self + 0x9bcu);
     ds.power_req = ds.power_req << 1 | on;
+    power_off = !on;                    /* on: the panel wakes while iOS still makes the first picture */
     if (on)
         disp_publish();
     else
@@ -375,6 +395,22 @@ static int vbl_gated_action(void *owner, void *a0, void *a1, void *a2, void *a3)
 }
 
 extern void j3_smp_publish(void);
+
+/* 60 times a second, only from the tick below */
+static void panel_care(void)
+{
+    static uint32_t busy, told;
+    uint32_t now;
+    if (!dsi || __atomic_exchange_n(&busy, 1u, __ATOMIC_ACQUIRE))
+        return;
+    panel_tick(!ds.dark || !power_off, pace_now());
+    now = panel.state | panel.sleeps << 4 | panel.fails << 24 | panel.broken << 31;
+    if (now != told) {
+        told = now;
+        disp_publish();
+    }
+    __atomic_store_n(&busy, 0u, __ATOMIC_RELEASE);
+}
 
 /* For j3probe's log: lost timer wake-ups (emmc.c), picture flips, pictures tied by the graphics service, chip counters. */
 #define PERF_SHARE_OFF 0xd80u
@@ -435,6 +471,7 @@ static void exy_vsync_tick(void *p0, void *p1)
         tc_enter_delayed(vsync_tc, vsync_next_dl);
     j3_smp_publish();
     perf_publish();
+    panel_care();
     if (!self)
         return;
     void *gate = *(void **)(self + 0x970);
@@ -462,6 +499,7 @@ int exy_clcd_start(void *self, void *provider)
         j3_display_service = self;
     if (r && !vsync_tc) {
         dispc = disp_io_map(DISPC_PA, 0x1000u);
+        dsi = disp_io_map(DSI_PA, 0x1000u);
         latch_tc = tc_alloc(exy_latch_tick, self);
         vsync_tc = tc_alloc(exy_vsync_tick, self);
         if (vsync_tc) {
