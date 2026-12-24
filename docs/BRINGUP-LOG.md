@@ -5174,6 +5174,6 @@ Until now "off" meant black pixels; the panel, an S6E8AA5X01 OLED without backli
   repeated. An unknown DSI host is left alone. If iOS's power-off request is missing, the screen only goes black.
 - `tests/panel_test.c`: a simulated panel that insists on its waiting times, 60,000 random button presses, commands that get stuck, days asleep. It
   found three faults before the first start, one of which would have kept the panel asleep for good after about 18 hours.
-- Log: fourth and sixth display words in `[J3B]`'s line, upper halves: times asleep; state, failed commands, DSI status.
+- Log: line `[J3D]`, upper halves of `offs` and `empty`: times asleep; state, failed commands, DSI status.
 
 **Untested until it has booted.** To check: screen comes back every time, colours and brightness as before, current with the screen off.
