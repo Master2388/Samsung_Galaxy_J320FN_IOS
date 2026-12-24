@@ -5361,7 +5361,7 @@ Both only while the screen is black, and both end with the first picture after t
 - **Still open:** each core leaves its rest about 1,200 to 1,300 times a second, with only about 41 timer interrupts. Something else wakes them, and each time the idle
   routine cleans the cache and forgets its address translations. Finding it may save more.
 
-## Run 224 (flashed 25 Dec, KERNEL only, started 00:22:12, result pending): idle cores rest with the screen on too
+## Run 224 (flashed 25 Dec, KERNEL only, started 00:22:12): idle cores rest with the screen on too
 
 - `rest.h`: from 150 s after the display started, idle cores rest whatever the screen does. Before that nothing changes, so start-up is as it was. The settings that
   could stop a waiting core are cleared and read back at the start, each time the screen goes on or off, and once a minute; if a bit stays, the cores do not rest.
@@ -5370,3 +5370,17 @@ Both only while the screen is black, and both end with the first picture after t
 - **Tested on the Mac:** `tests/rest_test.c` (nothing before the start, every change of the screen, a bit that comes back or stays, the counting); hook and function
   checked in the finished image; all host tests pass.
 - **Risk:** a freeze or slower touch while the phone is used. Then Run 223 can be put back from TWRP.
+
+**Result (var227, about 10 minutes of iOS): works; what wakes the cores is found, and it is a fault of ours.**
+
+- **Proven:** with the screen on and hardly used, core 0 rested 69 to 81 % and core 1 81 to 82 % of the time; with the screen off 88 to 90 %. No freeze in the log.
+- **Current: not measured.** The phone was on the charger the whole time. How swiping and touch felt has not been reported yet.
+- **What ends the rests** (screen off, each core): its own timer 1,100 to 1,250 times a second (interrupt 60 on core 0, 61 on core 1), our debug timer 35 to 95 (63, 15), signals
+  from the other core 9 to 23 (0). Yet the interrupt handler of that timer hardly ever runs: about 41 timer interrupts a second in all.
+- **Cause, from the code:** the idle routine waits with interrupts masked. The timer ends the wait, but before interrupts are allowed again the routine sets the timer
+  anew, and our `exy_set_decrementer` clears the waiting interrupt first. So the wake-up is thrown away. Since the time has already passed, the kernel asks for its
+  smallest value, 10 ticks: less than a millionth of a second on an iPhone, 0.3 ms with our 32 kHz clock. By then the core waits again, masked, and the same repeats
+  until some other interrupt comes, mostly our debug timer.
+- **This fits the counters that have been in the log since Run 167:** with the screen off nearly every look (40 of 41 a second, both cores) finds a timer that is overdue; with
+  the screen on 90 to 200 a second. So timers of iOS often ran late: up to about 2 ms with the screen on, 25 ms with it off, and before Run 167 up to 25 ms always.
+- Still a guess: how much smoother or more economical the phone gets with this fixed. The fix: when a timer that has already gone off is set anew, keep its interrupt waiting.
