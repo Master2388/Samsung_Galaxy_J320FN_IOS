@@ -5187,10 +5187,26 @@ Until now "off" meant black pixels; the panel, an S6E8AA5X01 OLED without backli
   The brightness slider does nothing and never has: our device tree leaves out Apple's backlight and nothing passes the value on.
 - Current on battery, screen black, four readings in about 100 s: 253, 246, 299 and 302 mA. As before (268 mA, Run 160); no saving, as expected.
 
-## Run 218 (flashed 24 Dec, KERNEL only, started 22:24:54, result pending): panel sleep without iOS's request
+## Run 218 (flashed 24 Dec, KERNEL only, started 22:24:54): panel sleep without iOS's request
 
 - The panel sleeps after the screen was black for 1 s, whatever iOS requests. The next real frame wakes it, as before. Everything else is Run 217's.
 - `tests/panel_test.c` follows the new time; all tests pass.
 
 **Untested until it has booted.** This will be the first time that the panel gets a command from us. To check: `offs` upper half (times asleep) above 0, no
 failed command; the screen comes back every time with the same colours; current with the screen off for 5 minutes on battery.
+
+**Result (var221, about 6 minutes of iOS): works.**
+- **Proven:** the panel was sent to sleep 7 times in the 11 times the screen had gone black by the last log line (the others were shorter than a second),
+  no command got stuck, the DSI status is clean. Seen on the phone: the screen comes back every time, with normal colours.
+- Current on battery with the screen off, compared at the same time after the start:
+
+| Seconds after start | Run 217, panel on | Run 218, panel asleep |
+|---|---|---|
+| 119 | 253 mA | 221 mA |
+| 151 | 246 mA | 219 mA |
+| 183 | 299 mA | 270 mA |
+| 215 | 302 mA | 269 mA |
+
+  About 31 mA (11 %) less. After that it stayed at 269 to 272 mA for the rest of about 200 s. One run each, so the size of the saving is approximate.
+- The remaining 270 mA are the rest of the phone; how they divide between processor, memory, Wi-Fi and the picture still being sent is not measured.
+- Still a guess: that every wake was from a sleeping panel after the quick presses too; the log counts sleeps, not each single wake.
