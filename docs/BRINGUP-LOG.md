@@ -5161,7 +5161,7 @@ Proven by the logs:
 Still a guess: the chip's power saving may be part of the 89 ms. Not measured: how long saving and drawing a tile take. Maps' log had only
 the first picture times in it, so reading and scaling cannot be judged yet.
 
-## Run 217 (flashed 24 Dec, KERNEL only, started 22:16:51, result pending): the panel sleeps when the screen is off
+## Run 217 (flashed 24 Dec, KERNEL only, started 22:16:51): the panel sleeps when the screen is off
 
 Until now "off" meant black pixels; the panel, an S6E8AA5X01 OLED without backlight, stayed on (about 268 mA with a black screen, Run 160).
 
@@ -5177,3 +5177,20 @@ Until now "off" meant black pixels; the panel, an S6E8AA5X01 OLED without backli
 - Log: line `[J3D]`, upper halves of `offs` and `empty`: times asleep; state, failed commands, DSI status.
 
 **Untested until it has booted.** To check: screen comes back every time, colours and brightness as before, current with the screen off.
+
+**Result (var220, about 4 minutes of iOS):**
+- **Proven:** the panel never slept. Times asleep 0, state "on", no command sent, although the screen went black 14 times. So the screen coming back
+  with right colours, which was seen on the phone, says nothing about panel sleep.
+- **Cause:** the code waited for iOS's request to power the display off, and that never comes on this port: `requests` is 0 here and was 0 in the logs of
+  Runs 160, 161 and 215 as well. That should have been checked before building.
+- Seen on the phone: power and Home wake the screen, also on battery; apps draw correctly. Swiping the Lock Screen stutters as in earlier runs.
+  The brightness slider does nothing and never has: our device tree leaves out Apple's backlight and nothing passes the value on.
+- Current on battery, screen black, four readings in about 100 s: 253, 246, 299 and 302 mA. As before (268 mA, Run 160); no saving, as expected.
+
+## Run 218 (built 24 Dec, KERNEL only, not flashed): panel sleep without iOS's request
+
+- The panel sleeps after the screen was black for 1 s, whatever iOS requests. The next real frame wakes it, as before. Everything else is Run 217's.
+- `tests/panel_test.c` follows the new time; all tests pass.
+
+**Untested until it has booted.** This will be the first time that the panel gets a command from us. To check: `offs` upper half (times asleep) above 0, no
+failed command; the screen comes back every time with the same colours; current with the screen off for 5 minutes on battery.

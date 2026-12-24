@@ -169,7 +169,8 @@ done:
 }
 
 /* Screen off.  iOS first shows an empty frame, then asks the display to power down.  The panel is an
- * OLED, so black pixels give no light; since Run 217 the panel is also sent to sleep (panel.h), but only after iOS's request.
+ * OLED, so black pixels give no light; after a second of black the panel is also sent to sleep (panel.h).  iOS's
+ * power request does not come on this port (0 in every log), so nothing may wait for it.
  * The next real frame lights the screen again, whatever the power request says, so a missed request cannot leave it dark.
  * In the commpage below the battery data, for j3touchd and j3probe. */
 #define DISP_SHARE_OFF 0xd40u
@@ -179,7 +180,6 @@ static struct disp_share ds;
 volatile uint32_t j3_dark;               /* screen off: nobody else may draw either */
 #define DSI_PA         0x21800000u
 static uintptr_t dsi;
-static volatile uint32_t power_off;     /* iOS's last request was: off */
 static uint32_t dsi_rd(uint32_t o) { return *(volatile uint32_t *)(dsi + o); }
 static void dsi_wr(uint32_t o, uint32_t v)
 {
@@ -347,7 +347,6 @@ void exy_clcd_power(uint8_t *self)
 {
     uint32_t on = *(uint32_t *)(self + 0x9b8u) && *(uint32_t *)(self + 0x9bcu);
     ds.power_req = ds.power_req << 1 | on;
-    power_off = !on;                    /* on: the panel wakes while iOS still makes the first picture */
     if (on)
         disp_publish();
     else
@@ -403,7 +402,7 @@ static void panel_care(void)
     uint32_t now;
     if (!dsi || __atomic_exchange_n(&busy, 1u, __ATOMIC_ACQUIRE))
         return;
-    panel_tick(!ds.dark || !power_off, pace_now());
+    panel_tick(!ds.dark, pace_now());
     now = panel.state | panel.sleeps << 4 | panel.fails << 24 | panel.broken << 31;
     if (now != told) {
         told = now;

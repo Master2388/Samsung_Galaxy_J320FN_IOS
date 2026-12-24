@@ -13,7 +13,7 @@
 #define DSI_GEN_HDR    0x6cu
 #define DSI_CMD_STATUS 0x74u            /* bit 0: nothing waits, bit 1: no room */
 #define PANEL_MS(n)    ((n) * 33u)      /* 1/32768 s */
-#define PANEL_DARK     PANEL_MS(300u)   /* black for so long first: iOS shows an empty frame now and then */
+#define PANEL_DARK     PANEL_MS(1000u)  /* black for so long first: iOS shows an empty frame now and then */
 enum { PANEL_ON, PANEL_OFF, PANEL_ASLEEP, PANEL_WAKING };
 static struct panel { uint32_t state, hold, due, ms, again, dark, since, waits, tries, fails, broken, sleeps, checked; } panel;
 

@@ -63,16 +63,16 @@ int main(void)
     for (k = 0; k < 3; k++) {
         start(starts[k]);
         run(1, 1000); assert(lit && !panel.sleeps && !nfifo);
-        run(0, 250); assert(lit && !slept);                     /* a short black moment changes nothing */
-        run(1, 100); run(0, 600); assert(asleep && !lit && slept == 1);
+        run(0, 900); assert(lit && !slept);                     /* a short black moment changes nothing */
+        run(1, 100); run(0, 1300); assert(asleep && !lit && slept == 1);
         run(1, 260); assert(!asleep && lit);                    /* on again within 0.26 s */
-        run(0, 330); run(1, 100); assert(lit);                  /* changed his mind */
+        run(0, 1030); run(1, 100); assert(lit);                  /* changed his mind */
         for (i = 0; i < 20000; i++)
-            run(rand() & 1u, (uint32_t)rand() % 700u);
+            run(rand() & 1u, (uint32_t)rand() % 2300u);
         run(1, 1000); assert(lit && !asleep && !panel.broken && !panel.fails && slept > 1000);
-        run(0, 1000); assert(asleep);
+        run(0, 2000); assert(asleep);
         for (i = 0; i < 9; i++) {                               /* asleep, then lit, for many hours: the clock goes round */
-            run(i & 1u, 1000u); assert(asleep == !(i & 1u));
+            run(i & 1u, 2000u); assert(asleep == !(i & 1u));
             run(i & 1u, 65000000u);
             assert(asleep == !(i & 1u) && lit == (i & 1u));
         }
@@ -80,7 +80,7 @@ int main(void)
     start(5); jam = 1; run(0, 3000);                            /* the host sends nothing: the panel stays lit, and no second try */
     assert(lit && panel.broken && panel.fails && nfifo <= 3u);
     jam = 0; run(1, 2500); assert(lit && !asleep); run(0, 2000); assert(lit && !asleep && !nfifo);
-    start(5); run(0, 1000); assert(asleep); jam = 1; run(1, 2000); jam = 0; run(1, 2500); assert(lit && !asleep);       /* late, but it wakes */
+    start(5); run(0, 2000); assert(asleep); jam = 1; run(1, 2000); jam = 0; run(1, 2500); assert(lit && !asleep);       /* late, but it wakes */
     run(0, 5000); assert(lit && !asleep);                       /* and is only black from then on */
     start(5); reg[0] = 0x3133302au; run(0, 2000); assert(lit && !nfifo && panel.broken);
     start(5); reg[0x34 / 4] = 1; run(0, 2000); assert(lit && !nfifo && panel.broken);
