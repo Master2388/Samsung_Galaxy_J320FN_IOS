@@ -4811,3 +4811,15 @@ iOS's own Wi-Fi service runs on this phone for the first time.
 - 73,708 GPU jobs, 0 failed; storage: file system check without errors.
 - **Also switched off, possible causes for Safari and Notes (guess):** `accountsd` and Safari's `webbookmarksd`. The web page engine itself (`com.apple.WebKit.*.xpc`) is in the image.
 - **Next (Run 205):** switch on `SCHelper`, `geod`, `accountsd` and `webbookmarksd`; log what Safari waits for if it stays black.
+
+## Run 205 (built 24 Dec, KERNEL and SYSTEM, not flashed yet): helper for network settings, accounts and maps switched on
+
+**Untested until it has booted.**
+
+- **SYSTEM:** `SCHelper` (Settings reads the network settings through it), `geod` (map data), `accountsd` and Safari's `webbookmarksd` are switched on. All four are Apple's own, unchanged. The start program no longer lists `geod` as switched off.
+- **Safari and Notes** now load `libj3wifid.dylib` like Settings does. In these two it stops the endless connecting to `profiled` and `identityservicesd`, waits at most 2 s for `accountsd` instead of for ever, and writes to `Library/Logs/j3app.log` in the app's own folder where the threads are (addresses only). It does not touch passwords there.
+- **KERNEL:** only the hash list changed (28 hashes).
+- **Checked on the Mac:** the old and the new system image differ in the four names, Safari, Notes, the library and the start program, nothing else; `wifid` and Settings come out as before; all host tests pass.
+- **What the log will show:** `hook accounts`, then in each `time` line how often the app waited for `accountsd` and how often the limit ended the wait.
+- **Guesses to be tested:** the tick and the address appear in Settings; Safari and Notes get past the black screen; Maps shows tiles and Weather finds cities.
+- **Risk:** `accountsd` depends on services that are still off and may restart again and again.

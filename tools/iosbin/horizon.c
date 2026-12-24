@@ -177,7 +177,6 @@ static const char disabled_plist[] =
     "  <key>com.apple.itunesstored</key><true/>\n"
     "  <key>com.apple.fairplayd.H1</key><true/>\n"
     "  <key>com.apple.mobileactivationd</key><true/>\n"
-    "  <key>com.apple.geod</key><true/>\n"
     "  <key>com.apple.atc</key><true/>\n"
     "  <key>com.apple.imagent</key><true/>\n"
     "  <key>com.apple.identityservicesd</key><true/>\n"

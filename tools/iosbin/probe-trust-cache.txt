@@ -37,3 +37,9 @@ e06787160a6d808194f3ebba59c194135ec15282
 0686e1e84624c9e549f003ca914e8a3f40e125d5
 # /Applications/Preferences.app/Preferences (Run197: Apple's, loads libj3wifid.dylib)
 8d7bf7acbe855058030e5a17fee2108cd6dcbfdd
+# /usr/lib/libj3wifid.dylib (Run205: also for Safari and Notes, limits the wait for accountsd)
+18fe3f5ec45cd01e426b8ae0d0b00132e07b1677
+# /Applications/MobileSafari.app/MobileSafari (Run205: Apple's, loads libj3wifid.dylib)
+1da923a12ee41556c4ea4109da840b8e6265de0b
+# /Applications/MobileNotes.app/MobileNotes (Run205: Apple's, loads libj3wifid.dylib)
+b365bcfc9c8428ad7c01bac5b4478ee82e21d691

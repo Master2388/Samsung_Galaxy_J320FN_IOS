@@ -51,6 +51,10 @@ KEEP = {
     "com.apple.mDNSResponderHelper.plist",
     "com.apple.networkd.plist",
     "com.apple.networkd_privileged.plist",
+    "com.apple.SCHelper-embedded.plist",    # Run 205: Settings reads the network settings through it
+    "com.apple.geod.plist",                 # map data
+    "com.apple.accountsd.plist",            # Safari and Notes ask for accounts
+    "com.apple.WebBookmarks.webbookmarksd.plist",
 }
 
 # Data files that live in LaunchDaemons but are not launchd jobs.

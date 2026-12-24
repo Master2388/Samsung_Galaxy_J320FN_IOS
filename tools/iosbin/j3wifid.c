@@ -4,6 +4,7 @@
  * asked our driver anything.  Same cure as for SpringBoard since Run 138 (j3probe.c): do not connect.
  * Settings did the same from its Wi-Fi page on in Run 196: one core busy until the phone was switched off.
  * Since Run 200 also: Wi-Fi passwords in memory when the keychain fails, and why a join ends (wifipass.h).
+ * Since Run 205 Safari and Notes load it too: no connecting to those services, at most 2 s of waiting for accountsd, and the log.
  * Also writes where the threads are to /var/log/j3wifid.log (Settings: /var/mobile/Library/Logs/j3settings.log), every 10 s for five minutes: addresses only, no names. */
 typedef signed char BOOL;
 typedef void *id, *SEL, *Class, *Method;
@@ -12,6 +13,7 @@ extern Class objc_getClass(const char *);
 extern SEL sel_registerName(const char *);
 extern Method class_getInstanceMethod(Class, SEL);
 extern IMP method_setImplementation(Method, IMP);
+extern Class object_getClass(void *);
 extern int open(const char *, int, ...);
 extern long write(int, const void *, unsigned long);
 extern int usleep(unsigned);
@@ -38,6 +40,7 @@ static void hex(unsigned v)
 }
 
 static unsigned skipped[4];
+static int is_app;             /* neither wifid nor Settings */
 static void no_mc(id self, SEL cmd) { (void)self; (void)cmd; skipped[0]++; }
 static void no_mc_pub(id self, SEL cmd) { (void)self; (void)cmd; skipped[1]++; }
 static void no_ids(id self, SEL cmd, BOOL launch, id services, id commands, unsigned caps)
@@ -46,6 +49,29 @@ static void no_ids(id self, SEL cmd, BOOL launch, id services, id commands, unsi
     skipped[2]++;
 }
 static void no_ids_wait(id self, SEL cmd) { (void)self; (void)cmd; skipped[3]++; }
+
+/* Accounts.framework waits for accountsd without a time limit (it ignores its own argument); Setup hung on that in Run 138. */
+static long (*p_sem_wait)(void *, unsigned long long);
+static unsigned long long (*p_time)(unsigned long long, long long);
+static unsigned waits[2];                               /* asked, ended by the time limit */
+static void ac_wait(id self, SEL cmd, id sem, unsigned timeout)
+{
+    (void)self; (void)cmd; (void)timeout;
+    __sync_fetch_and_add(&waits[0], 1);
+    if (p_sem_wait(sem, p_time(0, 2000000000LL)))
+        __sync_fetch_and_add(&waits[1], 1);
+}
+static void accounts_hook(void)
+{
+    static int done;
+    Class c = done ? 0 : objc_getClass("ACDispatchCerberus");
+    Method m = c ? class_getInstanceMethod(object_getClass(c), sel_registerName("waitOnSemaphore:withTimeout:")) : 0;
+    if (!m || !p_sem_wait || !p_time)
+        return;
+    method_setImplementation(m, (IMP)ac_wait);
+    done = 1;
+    put("hook accounts\n");
+}
 
 static void hooks(void)
 {
@@ -365,12 +391,15 @@ static void *watch(void *arg)
         unsigned *list = 0, count = 0;
         usleep(t ? 10000000 : 3000000);
         hooks();
+        if (is_app)
+            accounts_hook();
         put("time"); hex(t); put(" threads");
         if (p_threads(mach_task_self_, &list, &count))
             count = 0;
         hex(count); put(" skipped");
         for (i = 0; i < 4; i++)
             hex(skipped[i]);
+        put(" accounts"); hex(waits[0]); hex(waits[1]);
         put("\n");
         for (i = 0; i < count; i++) {
             int info[10];
@@ -390,11 +419,39 @@ __attribute__((constructor)) static void start(void)
     void *d = (void *)-2, *t;           /* RTLD_DEFAULT */
     int (*make)(void **, const void *, void *(*)(void *), void *);
     out = open("/var/log/j3wifid.log", 0x0209, 0644);                   /* write, append, create */
+    {
+        const char *(*pn)(void), *(*env)(const char *), *n;
+        int (*dir)(const char *, unsigned);
+        *(void **)&pn = dlsym(d, "getprogname");
+        *(void **)&env = dlsym(d, "getenv");
+        *(void **)&dir = dlsym(d, "mkdir");
+        n = pn ? pn() : 0;
+        is_app = n && !same(n, "wifid") && !same(n, "Preferences");
+        if (is_app && env && dir) {                     /* the app's own folder; the sandbox allows nothing else */
+            char p[300];
+            unsigned k = 0, i;
+            n = env("HOME");
+            for (i = 0; n && n[i] && k < 260; i++)
+                p[k++] = n[i];
+            for (i = 0; i < 13; i++)
+                p[k++] = "/Library/Logs"[i];
+            p[k] = 0;
+            dir(p, 0755);
+            for (i = 0; i < 11; i++)
+                p[k++] = "/j3app.log"[i];
+            out = open(p, 0x0209, 0644);
+        }
+    }
     if (out < 0)                        /* Settings is not root */
         out = open("/var/mobile/Library/Logs/j3settings.log", 0x0209, 0644);
     put("program starts\n");
     hooks();
-    pass_start();
+    if (is_app) {
+        *(void **)&p_sem_wait = dlsym(d, "dispatch_semaphore_wait");
+        *(void **)&p_time = dlsym(d, "dispatch_time");
+        accounts_hook();
+    } else
+        pass_start();
     *(void **)&p_threads = dlsym(d, "task_threads");
     *(void **)&p_info = dlsym(d, "thread_info");
     *(void **)&p_state = dlsym(d, "thread_get_state");
