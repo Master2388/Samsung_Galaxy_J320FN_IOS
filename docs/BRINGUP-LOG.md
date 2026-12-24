@@ -5361,7 +5361,7 @@ Both only while the screen is black, and both end with the first picture after t
 - **Still open:** each core leaves its rest about 1,200 to 1,300 times a second, with only about 41 timer interrupts. Something else wakes them, and each time the idle
   routine cleans the cache and forgets its address translations. Finding it may save more.
 
-## Run 224 (built 25 Dec, KERNEL only, not flashed): idle cores rest with the screen on too
+## Run 224 (flashed 25 Dec, KERNEL only, started 00:22:12, result pending): idle cores rest with the screen on too
 
 - `rest.h`: from 150 s after the display started, idle cores rest whatever the screen does. Before that nothing changes, so start-up is as it was. The settings that
   could stop a waiting core are cleared and read back at the start, each time the screen goes on or off, and once a minute; if a bit stays, the cores do not rest.
