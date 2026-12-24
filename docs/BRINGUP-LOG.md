@@ -4901,7 +4901,7 @@ Checks on the Mac, with the driver's own compiler built for the Mac:
 - KERNEL sha256 `74d5f30a6d62d85b9477e3592394bf1569fd03fe960f080950f47edb446bbe36`, SYSTEM sha256
   `ebf2fa28385b05a36cb36e80056ef1fcbe20b0ecb811678aec45ec0bfd63314b`.
 
-## Run 208 (built 24 Dec, KERNEL and SYSTEM, not flashed yet): fewer lost Wi-Fi packets, and what slow map tiles wait for
+## Run 208 (flashed 24 Dec, KERNEL and SYSTEM, started 15:39:26, result pending): fewer lost Wi-Fi packets, and what slow map tiles wait for
 
 **Untested until it has booted.**
 
