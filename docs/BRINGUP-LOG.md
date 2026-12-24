@@ -5099,7 +5099,7 @@ Proven:
 
 Still a guess: that iOS drops a street tile because its file of names was rejected.
 
-## Run 215 (built 24 Dec, KERNEL and SYSTEM, not flashed yet): files of names accepted, more room for Satellite's geometry
+## Run 215 (flashed 24 Dec, KERNEL and SYSTEM, started 21:41:36, result pending): files of names accepted, more room for Satellite's geometry
 
 **Untested until it has booted.**
 
