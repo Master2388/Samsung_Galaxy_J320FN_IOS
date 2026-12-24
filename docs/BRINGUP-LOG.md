@@ -5414,7 +5414,7 @@ Both only while the screen is black, and both end with the first picture after t
   anew each time, so the smallest value (10 ticks) never runs out. The first swipe came at 89 s. That fits the stutter of the first swipe (likely, not proven), and means
   that start-up itself still runs with late timers.
 
-## Run 226 (flashed 25 Dec, KERNEL only, started 01:14:04, result pending): timers on time during start-up, slower debug timer
+## Run 226 (flashed 25 Dec, KERNEL only, started 01:14:04): timers on time during start-up, slower debug timer
 
 - `rest.h`: idle cores rest from 5 s after the display started (was 150 s). Timers are only on time once they do (Run 225).
 - `emmc.c`: once the cores rest, the debug timer runs every 25 ms with the screen on too, instead of every 2 ms. If the rest is refused, it stays at 2 ms.
@@ -5422,3 +5422,21 @@ Both only while the screen is black, and both end with the first picture after t
 - **Risk:** a freeze during start-up. Then Run 225 can be put back from TWRP.
 - **Wi-Fi at start-up (asked for by the user, for a later run):** `wifi_thread` waits 120 s before it touches the chip, a precaution from its first runs. Not changed here,
   so that a problem at start-up has only one possible cause.
+
+**Result (var229, about 13 minutes of iOS, unplugged): works, no problems, but neither faster to start nor more economical.**
+
+| | Run 225 | Run 226 |
+|---|---|---|
+| Looks that found a timer overdue, 87 s to 215 s after the start, each core | 54 to 156 a second | 0 to 3 a second |
+| The same later, screen on | 17 to 30 a second | 1 to 3 a second |
+| Timer interrupts, screen on, Home Screen, not touched, each core | about 700 to 750 a second | about 245 to 290 a second |
+| Current, screen on, Home Screen, not touched, Wi-Fi on | 363 to 366 mA | 362 to 365 mA |
+| Current, screen off, Wi-Fi on | 220 to 222 mA | 222 to 224 mA |
+| iOS builds the lock screen | 55.7 s after its start | 55.4 s |
+
+- **Proven:** the cores can rest from 5 s after the display started; timers are on time from then on; the debug timer is no longer needed to serve them.
+- **Proven:** the slower debug timer saves no current that can be measured. What is left (223 mA with the screen off) must be sought elsewhere: Wi-Fi, processor speed, memory, modem parts.
+- **Start-up:** 1:02 from the black screen to the lock screen by the user's stopwatch. The three last runs are within 0.3 s, so late timers were not what it waits for. Not known yet what it is;
+  that belongs to the Speed batch.
+- User report: the first swipe is much better but still not as smooth as later ones; nothing feels slower. It came about 9 s after the lock screen was built, so iOS was probably
+  still busy starting (a guess).
