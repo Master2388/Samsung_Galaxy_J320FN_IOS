@@ -5330,7 +5330,7 @@ Both only while the screen is black, and both end with the first picture after t
 - Still a guess: that this loop is the largest part of the 215 mA (likely, not measured), and why WFI froze the phone. First suspect: the chip's power management
   switches a core, or the whole processor block, off when it waits, unless told not to (Run 151 already noted a core's auto-shutdown bit).
 
-## Run 223 (built 24 Dec, KERNEL only, not flashed): idle cores really rest while the screen is off
+## Run 223 (flashed 24 Dec, KERNEL only, started 23:59:18, result pending): idle cores really rest while the screen is off
 
 - **Likely reason for the freeze of Run 125** (from Samsung's `pm-scx35.c`, not proven): this chip can stop the clock of the whole processor block when all its cores
   wait. The interrupt controller, which has to wake them, is in that block. Samsung opens a second way to wake it; this port has none. The chip can also take the power
