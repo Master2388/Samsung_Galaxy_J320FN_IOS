@@ -46,6 +46,7 @@ KEEP = {
     "com.apple.UIKit.pasteboardd.plist",
     "com.apple.TextInput.kbd.plist",
     "com.apple.security.swcagent.plist",
+    "com.apple.wifid.plist",            # Run 194: Wi-Fi
 }
 
 # Data files that live in LaunchDaemons but are not launchd jobs.

@@ -1,8 +1,8 @@
 /*
- * Wi-Fi chip SC2331 (Samsung: "marlin"), first parts: once, about a minute after the Home Screen, switch it on, load its
+ * Wi-Fi chip SC2331 (Samsung: "marlin"), first parts: once, two minutes after the start, switch it on, load its
  * first small program over the serial line (Run 187), find it on its SDIO controller and ask for its number (Run 188),
- * send the main firmware and this phone's radio settings from a file on SYSTEM (Run 189), look for networks once (Run 190),
- * switch it off again.  No network in iOS yet.
+ * send the main firmware and this phone's radio settings from a file on SYSTEM (Run 189), look for networks (Run 193),
+ * then stay on as iOS's connection en0 (wifi_net.h, Run 194).  Joining a network is not done yet.
  *
  * Registers as in the GPL Samsung kernel for this phone: drivers/misc/sprd_dwnload/sprd_power_ctl.c, the regulator and
  * serial drivers, drivers/mmc/host/sdhost.h, drivers/misc/sdiodev/sdio_dev.c, the device tree; checked in TWRP (docs/WIFI.md).  The program is Samsung's and not in this repository:
@@ -70,7 +70,10 @@ static uint32_t ticks(void) { return ~rd(gpt0 + 0x30u); }
  * From step 18: networks << 24 | their frames << 16 | strongest signal, ms from the first scan to the first fault, or to the
  * last data << 16 | faults << 8 | times woken, supply switches after << 16 | scans done << 8 | first unknown message, last error
  * status of the controller, Wi-Fi channels heard << 16 | other data channels << 8 | flags (1 awake, 2 open answered, 4 scan
- * answered, 8 scan done, 16 data came without the data line, 32 with it, 64 a code was not 0), messages << 24 | last unknown one << 16.  Last word 15:0: time in ms.  No names or addresses of networks. */
+ * answered, 8 scan done, 16 data came without the data line, 32 with it, 64 a code was not 0), messages << 24 | last unknown one << 16. From step 23: networks in the list << 24 |
+ * frames << 16 | signal, what is attached (1 en0, 2 controller, 4 interface, 8 family) << 24 | last unknown request (0x8000 =
+ * set) << 8 | faults, scans << 16 | asked by iOS, controller error, requests from iOS << 16 | networks given to iOS, times
+ * woken << 17 | Wi-Fi switch << 16.  Last word 15:0: time in ms.  No names or addresses of networks. */
 #define WIFI_SHARE_OFF 0xce0u
 static uint32_t w[8];
 static void publish(void)
@@ -190,6 +193,7 @@ static uint32_t load(void)
 #define FW_FILE       "/usr/share/j3wifi.bin"
 #define FW_LEN        0xc0000u
 #define RF_LEN        0x1000u
+#define MAC_LEN       4096u             /* this phone's Wi-Fi address in the first 6 bytes */
 #define FW_PART       0x20000u
 #define ctx_kernel    ((void *(*)(void))0x80103365)
 #define ctx_cred      ((void *(*)(void *))0x801033e9)
@@ -212,7 +216,7 @@ static uint32_t file_open(void)
     uint32_t off, sum = 0;
     if (vnode_open(FW_FILE, 1, 0, 0, &file, ctx_kernel()) || !file)
         return 40u;
-    for (off = 0; off < FW_LEN + RF_LEN; off += sizeof(chunk)) {
+    for (off = 0; off < FW_LEN + RF_LEN + MAC_LEN; off += sizeof(chunk)) {
         if (file_read(off))
             return 41u;
         sum = wcn_sum(sum, chunk, sizeof(chunk));
@@ -483,9 +487,20 @@ static void ready_done(void)
 static struct wcn_seen seen;
 static uint32_t sent;
 
-static uint32_t scans, faults, wakes, unasked, asked, when, scan_t0;
+#include "wifi_net.h"
+
+static uint32_t in_a_row, running, scans, faults, wakes, unasked, asked, when, scan_t0;
 static void show_seen(void)
 {
+    if (running) {
+        w[2] = (aps->n & 0xffu) << 24 | (seen.frames & 0xffu) << 16 | ((uint32_t)seen.best & 0xffffu);
+        w[3] = net_state << 24 | (unknown_req & 0xffffu) << 8 | (faults > 255u ? 255u : faults);
+        w[4] = (scans & 0xffffu) << 16 | (asked_scan & 0xffffu);
+        w[6] = (asked_ios & 0xffffu) << 16 | (given & 0xffffu);
+        w[7] = (w[7] & 0xffffu) | (wakes & 0x7fffu) << 17 | net_power << 16;
+        publish();
+        return;
+    }
     w[2] = (seen.nets & 0xffu) << 24 | (seen.frames > 255u ? 255u : seen.frames) << 16 | ((uint32_t)seen.best & 0xffffu);
     w[3] = (when & 0xffffu) << 16 | (faults & 0xffu) << 8 | (wakes & 0xffu);
     w[4] = scans << 8 | (seen.other_first & 0xffu);
@@ -532,7 +547,7 @@ static int fault(void)
     show_seen();
     iosleep(20);
     (void)wake(1);
-    return faults > 20u;
+    return ++in_a_row > 20u;
 }
 
 static uint32_t send_msg(uint32_t cmd, const uint8_t *d, uint32_t n)
@@ -607,9 +622,11 @@ static uint32_t listen(const uint32_t *what, uint32_t ms)
                 return 94u;
             continue;
         }
-        if (c < 2u)
+        if (c < 2u) {
+            lock();
             wcn_take(&seen, (const volatile uint32_t *)DMA_PA, (uint32_t)len);
-        else
+            unlock();
+        } else
             w[6] |= 0x100u << c;        /* the firmware's own log and the like: not looked at */
         if (!faults && scan_t0)
             when = (ticks() - scan_t0) / 33u;
@@ -620,15 +637,41 @@ static uint32_t listen(const uint32_t *what, uint32_t ms)
 
 static uint32_t scan(void)
 {
-    /* station, and a made-up address (02 = not from a maker); the phone's own is not needed for a scan */
-    static const uint8_t open[8] = { 1, 0, 0x02, 0x4a, 0x33, 0, 0, 1 };
     static const uint8_t chans[18] = { 13, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 0, 0, 0, 0 };     /* no name asked for */
-    static const uint8_t sta = 1;
-    uint32_t e, i;
-    w[6] = 0;
-    wr(gpio + RST_BANK + 4u, rd(gpio + RST_BANK + 4u) | DATA_BIT);      /* readable (Run 192 forgot this) */
+    uint32_t e;
+    lock();
+    wcn_ap_older(aps);
+    unlock();
+    seen.done = seen.scan_ok = 0;
+    if ((e = send_msg(MSG_SCAN, chans, sizeof(chans))))
+        return e;
+    e = listen(&seen.done, 4000u);
+    if (e && e != 95u)
+        return e;
+    if (!e) {
+        scans++;
+        in_a_row = 0;
+    }
+    lock();
+    wcn_ap_drop(aps);
+    ap_next = 0;
+    unlock();
+    return 0;
+}
+
+/* the chip as iOS's Wi-Fi from here on; comes back only when the chip does not answer any more */
+static uint32_t run(void)
+{
+    static const uint32_t never;
+    uint8_t open[8] = { 1, 0 };         /* station, address */
+    uint32_t e, i, shown = ticks();
+    for (i = 0; i < 6u; i++)
+        open[2 + i] = mac[i];
+    wr(gpio + RST_BANK + 4u, rd(gpio + RST_BANK + 4u) | DATA_BIT);      /* readable */
     wr(gpio + RST_BANK + 8u, rd(gpio + RST_BANK + 8u) & ~DATA_BIT);     /* input */
     wr(gpio + RST_BANK + 0x28u, rd(gpio + RST_BANK + 0x28u) | DATA_BIT);
+    seen.aps = aps;
+    w[6] = 0;
     w[6] = wake(1) ? 1u : 0;            /* go on without it: the chip has only just started */
     step(18);
     if ((e = send_msg(MSG_OPEN, open, sizeof(open))))
@@ -637,24 +680,36 @@ static uint32_t scan(void)
         return e == 95u ? 96u : e;
     step(19);
     scan_t0 = ticks();
-    for (i = 0; i < 3u; i++) {          /* three times, 3 s apart: does the connection last? */
-        seen.done = seen.scan_ok = 0;
-        if ((e = send_msg(MSG_SCAN, chans, sizeof(chans))))
+    if ((e = scan()))                   /* one of our own first, so that the list is there when iOS asks */
+        return e;
+    step(20);
+    show_seen();
+    if ((e = net_attach()))
+        return e;
+    running = 1;
+    step(23);
+    show_seen();
+    for (;;) {
+        if (scan_want) {
+            scan_want = 0;
+            iosleep(30);                /* wifid first has to wait for the answer */
+            e = net_power ? scan() : 0;
+            show_seen();
+            post_80211(10);             /* scan done */
+        } else if (rd(gpio + RST_BANK) & DATA_BIT) {
+            e = listen(&never, 20u);
+            e = e == 95u ? 0 : e;
+        } else {
+            iosleep(30);
+            e = 0;
+        }
+        if (e)
             return e;
-        step(20);
-        e = listen(&seen.done, 8000u);
-        if (e && e != 95u)
-            return e;
-        if (!e)
-            scans++;
-        show_seen();
-        if (i < 2u)
-            iosleep(3000);
+        if (ticks() - shown > 5000u * 33u) {
+            shown = ticks();
+            show_seen();
+        }
     }
-    step(21);
-    (void)send_msg(MSG_CLOSE, &sta, 1);
-    iosleep(100);
-    return !seen.nets ? 98u : scans < 3u ? 97u : 0;
 }
 
 static uint32_t firmware(void)
@@ -695,7 +750,14 @@ static uint32_t firmware(void)
     iosleep(1000);
     if ((v = reg(0, 0, 3, 0)) < 0)      /* still alive? */
         return 47u;
-    return v & 2 ? scan() : 48u;
+    if (!(v & 2))
+        return 48u;
+    if (file_read(FW_LEN + RF_LEN))
+        return 49u;
+    for (i = 0; i < 6u; i++)
+        mac[i] = ((const uint8_t *)chunk)[i];
+    file_close();
+    return run();
 }
 
 static uint32_t sdio_part(void)
@@ -876,21 +938,30 @@ static void wifi_thread(void *arg, int r)
 {
     uint32_t i, t0, err;
     (void)arg; (void)r;
-    for (i = 0; i < 180u; i++)
+    for (i = 0; i < 120u; i++)
         iosleep(1000);
     step(1);
     t0 = ticks();
-    err = file_open();                  /* before the chip is touched */
+    err = net_memory() ? 39u : file_open();     /* before the chip is touched */
     if (!err)
         err = try_it();
     file_close();
+    /* the chip is off: iOS gets empty lists */
+    if (aps) {
+        lock();
+        aps->n = 0;
+        unlock();
+    }
     w[1] |= err << 8;
     w[7] += ((ticks() - t0) / 33u) & 0xffffu;
-    if (!err)
-        step(22);
     publish();
-    for (;;)
-        iosleep(3600000u);
+    for (;;) {
+        iosleep(running ? 100u : 3600000u);
+        if (scan_want) {
+            scan_want = 0;
+            post_80211(10);
+        }
+    }
 }
 
 void j3_wifi_start(void)

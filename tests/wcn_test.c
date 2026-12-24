@@ -117,6 +117,60 @@ int main(void)
             free(c);
         }
     }
+    {   /* the list of networks for iOS */
+        static struct wcn_aps l;
+        struct wcn_seen s;
+        uint32_t rx[64], k, n;
+        uint8_t *b = (uint8_t *)rx, *f = b + 20;
+        static const uint8_t tags[] = { 0, 3, 'a', 'b', 'c', 1, 2, 0x82, 0x84, 3, 1, 5, 7, 2, 'X', 'Y',      /* 7 is left out */
+            221, 6, 0, 0x50, 0xf2, 1, 1, 0, 221, 4, 0, 0x50, 0xf2, 2, 48, 2, 1, 0 };
+        memset(rx, 0, sizeof(rx));
+        memset(&s, 0, sizeof(s));
+        s.aps = &l;
+        n = 36 + sizeof(tags);
+        b[9] = EV_SCAN_FRAME; b[10] = (uint8_t)(8 + n);
+        b[14] = 6; b[16] = (uint8_t)-50; b[17] = 0xff; b[18] = (uint8_t)n;
+        f[0] = 0x80; f[16] = 2; f[21] = 7; f[32] = 100; f[34] = 0x11; f[35] = 4;
+        memcpy(f + 36, tags, sizeof(tags));
+        wcn_take(&s, rx, 20 + ((n + 3) & ~3u));
+        assert(l.n == 1 && l.ap[0].ssid_len == 3 && !memcmp(l.ap[0].ssid, "abc", 3) && l.ap[0].channel == 5);
+        assert(l.ap[0].rssi == -50 && l.ap[0].beacon == 100 && l.ap[0].cap == 0x411 && l.ap[0].bssid[5] == 7);
+        assert(l.ap[0].ie_len == 5 + 4 + 3 + 8 + 4 && l.ap[0].ies[20] == 48);
+        f[38] = 0;                                              /* now hidden: the known name stays */
+        wcn_take(&s, rx, 20 + ((n + 3) & ~3u));
+        assert(l.n == 1 && l.ap[0].ssid_len == 3);
+        f[0] = 0xd0; f[21] = 8;                                 /* neither beacon nor answer */
+        wcn_take(&s, rx, 20 + ((n + 3) & ~3u));
+        assert(l.n == 1);
+        f[0] = 0x50; f[37] = 200;                               /* a part longer than the frame */
+        wcn_take(&s, rx, 20 + ((n + 3) & ~3u));
+        assert(l.n == 2 && !l.ap[1].ssid_len && !l.ap[1].ie_len && l.ap[1].channel == 6);
+        for (k = 0; k < 3; k++) {
+            wcn_ap_older(&l);
+            l.ap[1].age = 0;
+            wcn_ap_drop(&l);
+        }
+        assert(l.n == 1 && l.ap[0].bssid[5] == 8);
+        for (k = 0; k < 40; k++) {                              /* more networks than places: the weakest goes */
+            f[21] = (uint8_t)(100 + k);
+            b[16] = (uint8_t)(-90 + (int)k);
+            wcn_take(&s, rx, 20 + ((n + 3) & ~3u));
+        }
+        assert(l.n == WCN_APS);
+        for (k = 0; k < l.n; k++)
+            assert(l.ap[k].rssi >= -82);
+        for (k = 0; k < 200000; k++) {                          /* anything at all */
+            uint32_t len = 36 + (uint32_t)rand() % 300, i2, *c = malloc((len + 3) & ~3u);
+            for (i2 = 0; i2 < len; i2++)
+                ((uint8_t *)c)[i2] = (uint8_t)(rand() % 2 ? rand() % 60 : rand());
+            *(uint8_t *)c = 0x80;
+            wcn_ap_take(&l, c, 0, len, (uint32_t)rand() % 20, -(rand() % 100));
+            free(c);
+            assert(l.n <= WCN_APS);
+        }
+        for (k = 0; k < l.n; k++)
+            assert(l.ap[k].ssid_len <= 32 && l.ap[k].ie_len <= WCN_IES && l.ap[k].channel >= 1 && l.ap[k].channel <= 14);
+    }
     puts("wcn OK");
     return 0;
 }

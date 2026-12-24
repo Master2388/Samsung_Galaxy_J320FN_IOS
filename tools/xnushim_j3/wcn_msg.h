@@ -33,6 +33,7 @@ static int wcn_free(int v)
     return !(v & 1) ? 0 : !(v & 2) ? 1 : !(v & 4) ? 2 : -1;
 }
 
+struct wcn_aps;
 /* what came back; only numbers leave the kernel, no names or addresses of networks */
 struct wcn_seen {
     uint32_t messages, frames, nets, channels;  /* channels: bit n = something heard on channel n */
@@ -40,11 +41,14 @@ struct wcn_seen {
     uint32_t open_ok, scan_ok, done;            /* 0x100 | low byte of the chip's code */
     uint32_t other_first, other_last;           /* 0x100 | number of a message that is not known here */
     uint32_t net[32][2];                        /* to count each network once */
+    struct wcn_aps *aps;                        /* 0, or the list for iOS */
 };
 
 /* the received data is in strongly ordered memory: only aligned words are read there */
 static uint32_t wcn_b(const volatile uint32_t *p, uint32_t o) { return p[o >> 2] >> (8u * (o & 3u)) & 0xffu; }
 static uint32_t wcn_h(const volatile uint32_t *p, uint32_t o) { return wcn_b(p, o) | wcn_b(p, o + 1u) << 8; }
+
+#include "wcn_ap.h"
 
 static void wcn_scan_frame(struct wcn_seen *s, const volatile uint32_t *p, uint32_t o, uint32_t n)
 {
@@ -64,6 +68,8 @@ static void wcn_scan_frame(struct wcn_seen *s, const volatile uint32_t *p, uint3
     s->frames++;
     if (ch && ch < 15u)
         s->channels |= 1u << ch;
+    if (s->aps)
+        wcn_ap_take(s->aps, p, o + 8u, len, ch, sig);
     o += 8u + 16u;                      /* the sender's network address in the 802.11 head */
     a = wcn_h(p, o) | wcn_h(p, o + 2u) << 16;
     b = wcn_h(p, o + 4u);

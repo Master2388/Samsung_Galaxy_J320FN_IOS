@@ -4618,3 +4618,20 @@ As Run 190, with two changes in `wifi.c` and `wcn_msg.h`:
 - The last data of the third scan came about 0.5 s after it was asked for: 13 channels take about half a second.
 - **Fixed, not yet run:** `wcn_msg.h` takes that report as the end, with a test.
 - 0 of 76,208 drawing jobs failed; storage healthy.
+
+## Run 194: the chip as iOS's Wi-Fi connection `en0`, networks in Settings (Wi-Fi part 5a; built, not flashed yet)
+
+**Untested until it has booted.** iOS's own Wi-Fi service runs on this phone for the first time.
+
+- `wifi_net.h` (new), adapted from m0xnu's driver (GPL-3.0; another chip, same iOS kernel): network interface `en0`, the two IOKit objects that `wifid`
+  looks for, answers to its 802.11 requests. Its kernel addresses were compared with our kernel's symbols.
+- `wcn_ap.h` (new): list of up to 32 networks with name, channel, signal and security for iOS; tested on the Mac, also with cut-off and random data.
+  A network leaves the list after three scans without it.
+- The chip starts 120 s after the kernel, not 180 s, does one scan, then stays on; every request of iOS for networks starts a scan.
+- **Not in it:** joining a network, sending and receiving. The Wi-Fi switch stops the scans, but the chip stays on.
+- **The phone's own Wi-Fi address** was read once from `efs` (mounted read-only). It is in `/usr/share/j3wifi.bin` on SYSTEM, not in the kernel image,
+  the logs or this repository.
+- **SYSTEM:** `j3wifi.bin` with the address, `com.apple.wifid.plist` switched on. `mDNSResponder` and `networkd` stay off until 5b/5c.
+- **`[J3W]` from step 23 (`17`) on:** networks, frames, signal; what is attached (`0f` = all four), last unknown request, faults; scans done and asked for by
+  iOS; controller error; requests from iOS, networks given to it; times woken, switch.
+- **KERNEL and SYSTEM change.** boot.img sha256 `3829a05171615f90934e1a27cf882fcfcee762c8beea5b32d10679db51c3d56e`. All host tests pass.

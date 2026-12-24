@@ -603,13 +603,15 @@ EXC_PAGE_PA = 0x81273000  # free page between shim_data end and top
 
 def wifi_file():
     """out/j3wifi.bin for SYSTEM (/usr/share/j3wifi.bin): main firmware, filled up to 0xc0000, and this phone's radio
-    settings (tools/wifi/rfpack.py).  Returns the sum that wifi.c compares.  Never in this repository."""
+    settings (tools/wifi/rfpack.py) and Wi-Fi address (a 4 KiB piece each).  Returns the sum that wifi.c compares.  Never in this repository."""
     p = os.path.join(os.path.dirname(SHIM_DIR), "..", "fw", "wifi")
     fw = open(os.path.join(p, "sc2331_fw.bin"), "rb").read()
     rf = open(os.path.join(p, "rfpara.bin"), "rb").read()
     assert len(fw) == 661552 and hashlib.sha256(fw).hexdigest().startswith("659b0fd5"), "not the known sc2331_fw.bin"
     assert len(rf) == 4096
-    data = fw.ljust(0xc0000, b"\0") + rf
+    mac = bytes.fromhex(open(os.path.join(p, "mac.txt")).read().strip().replace(":", ""))  # this phone's Wi-Fi address
+    assert len(mac) == 6 and not mac[0] & 1 and any(mac)
+    data = fw.ljust(0xc0000, b"\0") + rf + mac.ljust(4096, b"\0")
     with open(os.path.join(p, "..", "..", "out", "j3wifi.bin"), "wb") as f:
         f.write(data)
     s = 0
