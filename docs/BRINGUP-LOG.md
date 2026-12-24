@@ -4746,7 +4746,7 @@ iOS's own Wi-Fi service runs on this phone for the first time.
 - Read from `wifid`'s code: after reading the password it goes through the login types that the network offers (`IE_KEY_RSN_AUTHSELS`) and takes only 1 (WPA2 with a server) and 2 (WPA2 with a password), and 3 to 6 only under conditions. If nothing is left, the result is -3900.
 - The test network was a phone's hotspot set to "WPA2/WPA3 Personal" (user). **Cause, read from the code:** when `wifid` prepares the request, it takes the offered type with the highest number (`0xa1240`), also one above 6 that it does not know. With WPA3 that is 8, and the result is -3900. The offered types themselves were not logged, so this is still to be confirmed by Run 201.
 
-## Run 201 (built 24 Dec, KERNEL only): iOS is shown only login types that it knows
+## Run 201 (flashed 24 Dec, KERNEL only, started 12:41:47, result pending): iOS is shown only login types that it knows
 
 **Untested until it has booted.**
 
