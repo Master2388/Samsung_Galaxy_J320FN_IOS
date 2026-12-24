@@ -5264,7 +5264,7 @@ then takes the right level.
   expectation above was wrong.
 - Still a guess: which service Music waits for. `mediaserverd` (sound), `mediaremoted`, `itunesstored` and `itunescloudd` are all switched off. This belongs to the sound batch.
 
-## Run 221 (built 24 Dec, KERNEL and SYSTEM, not flashed): what is awake with the screen off (measuring only)
+## Run 221 (flashed 24 Dec, KERNEL and SYSTEM, started 23:07:26, result pending): what is awake with the screen off (measuring only)
 
 **From Run 218's log (about 200 s with the screen off, 270 mA):**
 - All programs together used 0.06 to 0.25 s of processor time in most 10 s stretches (one of 0.73 s, `configd` and `wifid`): about 1 % of one core. Programs are not what costs the current.
