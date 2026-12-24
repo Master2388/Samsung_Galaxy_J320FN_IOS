@@ -306,20 +306,6 @@ static uint32_t run_gp(const uint32_t *r)
 /* for the log: [4..7] full-screen jobs, their ticks, other jobs, their ticks;
  * [8] clock register, [9] low half: sleeps while waiting for pixels; high half: the chip was finished first */
 volatile uint32_t j3_mali_perf[10], j3_mali_cycles[2];
-static void clock_step(uint32_t failed)
-{
-    static uint32_t given_up;
-    if (J3_GL < 2 || !apb || given_up)
-        return;
-    if (failed) {
-        given_up = 1;
-        clk_high = 0;
-        set_clock(CLK_LOW);
-    } else if (!clk_high && ticks() - clk_t0 > CLK_WAIT) {
-        clk_high = 1;
-        set_clock(CLK_HIGH);
-    }
-}
 
 static uint32_t run_pp(const struct pp_submit *p)
 {
@@ -501,7 +487,8 @@ static void worker(void *arg, int r)
         if (stuck && restarts < 50u)
             chip_restart();
         if (!j.app || !err)             /* an app's mistake does not slow down the screen */
-            clock_step(err);
+            if (J3_GL >= 2)
+                clock_step(err);
         mtx_lock(mtx);
         if (!j.app)
             last_err = err;

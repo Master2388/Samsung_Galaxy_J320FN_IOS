@@ -18,15 +18,34 @@
 extern volatile uint32_t j3_mali_stat[8], j3_mali_perf[10];
 static uintptr_t apb, pmu;
 static uint32_t clk_high, clk_t0;
+static volatile uint32_t chip_off;      /* no power: nothing in the chip may be touched, or the phone hangs */
 
 static void set_clock(uint32_t sel)
 {
     uint32_t t0;
+    if (chip_off)                       /* its clock register has no power either */
+        return;
     wr(apb + 4u, (rd(apb + 4u) & ~0x37u) | sel);
     for (t0 = ticks(); ticks() - t0 < 5u;)      /* Samsung waits 100 us */
         ;
     j3_mali_perf[8] = rd(apb + 4u);
 }
+/* After each job: 256 MHz while starting, then 384; after a failed job 256 for good. */
+static void clock_step(uint32_t failed)
+{
+    static uint32_t given_up;
+    if (!apb || chip_off || given_up)
+        return;
+    if (failed) {
+        given_up = 1;
+        clk_high = 0;
+        set_clock(CLK_LOW);
+    } else if (!clk_high && ticks() - clk_t0 > CLK_WAIT) {
+        clk_high = 1;
+        set_clock(CLK_HIGH);
+    }
+}
+
 /* Spin for a short while, then let other threads run between looks. */
 static int wait_reg(uintptr_t a, uint32_t mask, uint32_t want, uint32_t limit)
 {
@@ -107,7 +126,6 @@ static int chip_on(void)
 #define PMU_SET      0x1000u
 #define PMU_CLR      0x2000u
 static uint32_t restarts;
-static volatile uint32_t chip_off;      /* no power: nothing in the chip may be touched, or the phone hangs */
 volatile uint32_t j3_chip_log;          /* times switched off << 16 | failed wake-ups, up to 15 << 12 | longest wake-up, ms */
 
 /* From any state to working, the way gpu.c does it at the start.  cut: take the power away first. */

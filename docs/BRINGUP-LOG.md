@@ -5308,3 +5308,4 @@ Both only while the screen is black, and both end with the first picture after t
 - **Tested on the Mac** (`tests/chip_test.c`): a simulated chip that stops the test at any access without power or in reset; 3,000 rounds of sleep, wake and restart,
   a chip without power, and one that does not answer. All host tests pass.
 - **Not known until the phone has run it:** whether the real chip comes back every time, how long that takes, and how much current either change saves.
+- Found while reading the finished build again, before flashing: after a failed wake-up the driver would still have changed the chip's clock without power. Fixed, and tested.

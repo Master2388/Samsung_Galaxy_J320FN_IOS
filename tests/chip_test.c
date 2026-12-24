@@ -68,12 +68,15 @@ int main(void)
         assert(!chip_restart() && works());                                              /* the restart of Run 208, never needed on the phone */
     }
     chip_sleep(); no_power = 1;                 /* no power at all: never touched, asked again with the next job, then fine */
-    for (i = 0; i < 5; i++) { n = touched; assert(chip_wake() && chip_off && touched == n); }
+    for (i = 0; i < 5; i++) { n = touched; assert(chip_wake() && chip_off); set_clock(CLK_HIGH); clock_step(0); clock_step(1); assert(touched == n); }
     no_power = 0; assert(!chip_wake() && works());
     chip_sleep(); dead = 1;                     /* power, but a pixel core does not answer */
     for (i = 0; i < 5; i++) assert(chip_wake() && chip_off && !stuck);
     dead = 0; assert(!chip_wake() && works());
     chip_sleep(); deaf = 1; assert(chip_wake() && chip_off); deaf = 0; assert(!chip_wake() && works());
+    clock_step(0); assert((clk & 7u) == CLK_HIGH); chip_sleep(); clock_step(0); assert(!chip_wake() && works());
+    clock_step(1); clock_step(0); assert((clk & 7u) == CLK_LOW);     /* a failed job: slow for good */
+    no_power = 1; assert(chip_restart() && stuck && chip_off); clock_step(1); no_power = 0; assert(!chip_wake() && !stuck && works());
     dead = 1; assert(chip_restart() && stuck); n = (j3_chip_log >> 16); chip_sleep(); assert((j3_chip_log >> 16) == n);      /* a sick chip is not put to sleep */
     dead = 0; assert(!chip_restart() && !stuck && works());
     assert((j3_chip_log >> 12 & 15u) == 11u && (j3_chip_log & 0xfffu) > 0);     /* 5 + 5 + 1 failures above */
