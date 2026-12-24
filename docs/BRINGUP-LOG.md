@@ -4619,9 +4619,9 @@ As Run 190, with two changes in `wifi.c` and `wcn_msg.h`:
 - **Fixed, not yet run:** `wcn_msg.h` takes that report as the end, with a test.
 - 0 of 76,208 drawing jobs failed; storage healthy.
 
-## Run 194 (flashed 24 Dec, KERNEL and SYSTEM, started 02:21:57, result pending): the chip as iOS's Wi-Fi connection `en0`, networks in Settings (Wi-Fi part 5a)
+## Run 194 (booted 24 Dec 02:21:57, KERNEL and SYSTEM): the chip as iOS's Wi-Fi connection `en0`, networks in Settings (Wi-Fi part 5a)
 
-**Untested until it has booted.** iOS's own Wi-Fi service runs on this phone for the first time.
+iOS's own Wi-Fi service runs on this phone for the first time.
 
 - `wifi_net.h` (new), adapted from m0xnu's driver (GPL-3.0; another chip, same iOS kernel): network interface `en0`, the two IOKit objects that `wifid`
   looks for, answers to its 802.11 requests. Its kernel addresses were compared with our kernel's symbols.
@@ -4635,3 +4635,24 @@ As Run 190, with two changes in `wifi.c` and `wcn_msg.h`:
 - **`[J3W]` from step 23 (`17`) on:** networks, frames, signal; what is attached (`0f` = all four), last unknown request, faults; scans done and asked for by
   iOS; controller error; requests from iOS, networks given to it; times woken, switch.
 - **KERNEL and SYSTEM change.** boot.img sha256 `3829a05171615f90934e1a27cf882fcfcee762c8beea5b32d10679db51c3d56e`. All host tests pass.
+
+**Result: our side works, `wifid` never gets to it. Wi-Fi switch grey, no address in About. `[J3W] 00170017 0305ffe7 0f000000 00010000 00000000 00000000 00050000`.**
+
+- **Proven:** the chip stays on, `en0`, controller, interface and family are attached (`0f`), no fault. One scan, 3 networks. Requests from iOS: 0.
+- `wifid` used about 85 % of a core from its start and was replaced about once a minute (4 processes in this run), `launchd` about 45 %; in Run 193
+  `launchd` used nearly nothing. SpringBoard: "WiFi device not found".
+- **Cause, by the samples of what the cores run:** Apple's `IDS` library, not seen in Run 193, together with `libxpc`. It connects to
+  `identityservicesd`, which is switched off here, again and again: the loop that Run 138 stopped in SpringBoard.
+- Why `wifid` ended each time is not known (a limit of iOS on wake-ups or CPU time is a guess).
+- The user noticed no difference in speed. 0 of 14,528 drawing jobs failed; storage healthy.
+
+## Run 195: `wifid` without the reconnect loops (built, not flashed yet)
+
+**Untested until it has booted.**
+
+- `/usr/lib/libj3wifid.dylib` (new, `tools/iosbin/j3wifid.c`), loaded by `wifid`: skips the connections to `identityservicesd` and `profiled`, as
+  `j3probe.c` does in SpringBoard. `wifid` keeps Apple's entitlements; only the load command and the signature differ.
+- It writes where `wifid`'s threads are to `/var/log/j3wifid.log`, every 10 s for five minutes: addresses in the code, no names.
+- **KERNEL** changes only in the trust list (two new hashes), **SYSTEM** in these two files.
+  boot.img sha256 `ea55fa7e55b46c6f72c12f22323d0e5318f3101136cf042932eb28ddc2ef69a3`. All host tests pass.
+- **Expected:** requests from iOS in `[J3W]` word 6, `wifid` with one process number and little CPU time.

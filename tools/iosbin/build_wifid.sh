@@ -1,0 +1,13 @@
+#!/bin/bash
+# Build and ad-hoc sign /usr/lib/libj3wifid.dylib, and patch a copy of wifid (argument) to load it.
+# Run tools/iosbin/build_probe.sh once before: it makes the stubs in out/iosbin.
+set -euo pipefail
+DIR=$(cd "$(dirname "$0")" && pwd)
+ROOT=$(cd "$DIR/../.." && pwd)
+OUT="$ROOT/out/iosbin"
+clang --target=armv7-apple-ios9.0 -mthumb -Os -Wall -Werror -Wno-incompatible-sysroot -fno-stack-protector -fno-builtin \
+    -c "$DIR/j3wifid.c" -o "$OUT/j3wifid.o"
+/usr/bin/ld -arch armv7 -ios_version_min 9.0 -dylib -install_name /usr/lib/libj3wifid.dylib -o "$OUT/libj3wifid.dylib" \
+    "$OUT/j3wifid.o" "$OUT/libobjc_stub.dylib" "$OUT/libSystem.B.dylib"
+python3 "$ROOT/tools/codesign.py" "$OUT/libj3wifid.dylib" --ident com.j3.wifid
+python3 "$DIR/patch_sb_probe.py" "$1" -o "$OUT/wifid" --dylib /usr/lib/libj3wifid.dylib --ident com.apple.wifid
