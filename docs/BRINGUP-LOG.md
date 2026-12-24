@@ -4851,9 +4851,9 @@ iOS's own Wi-Fi service runs on this phone for the first time.
 - 83,958 GPU jobs, 0 failed; storage: file system check without errors.
 - **Next (Run 207):** make these shaders usable, log refused shaders; log why Notes crashes.
 
-## Run 207 (built 24 Dec, KERNEL and SYSTEM, not flashed yet): Maps' shaders, and why Notes ends
+## Run 207 (flashed 24 Dec, KERNEL and SYSTEM, started 15:02:10, result pending): Maps' shaders, and why Notes ends
 
-**Untested until it has booted.** Checked on the Mac only.
+**Untested until it has booted.** So far checked on the Mac only; both partitions were read back and match.
 
 Found before building:
 
