@@ -164,22 +164,24 @@ static void my_failed(id self, SEL cmd, id conn, id err)
 static void my_done(id self, SEL cmd, id conn)
 {
     id data = (id)ask(self, "data");
-    {   /* The server packs tiles with gzip; for some of them iOS does not unpack that (Run 213) and then finds the checksum wrong.  Unpacked
-         * here, before iOS's own check, which stays as it is.  Up to three times, if packed more than once. */
-        unsigned k, len, was;
-        for (k = 0; data && k < 3; k++) {
-            unsigned char *o = sp_gunzip(dlsym, (void *)-2, (const unsigned char *)ask(data, "bytes"), was = (unsigned)ask(data, "length"), TILE_MAX, &len);
-            static void (*drop)(void *);
-            if (!o)
-                break;
-            ((void (*)(id, SEL, unsigned))objc_msgSend)(data, sel_registerName("setLength:"), 0);
-            ((void (*)(id, SEL, const void *, unsigned))objc_msgSend)(data, sel_registerName("appendBytes:length:"), o, len);
-            if (!drop)
-                *(void **)&drop = dlsym((void *)-2, "free");
-            if (drop)
-                drop(o);
-            tile_line("tile unpacked, from, to", was, len, 0);
+    if (data && *(const unsigned *)((const char *)self + OP_CHECK) == 1) {
+        /* Tiles come with a file of names ("VLOC", packed with gzip), and the server puts no MD5 behind those any more: iOS threw them away, and
+         * the tile with them (Run 214).  If gzip's own checksum and length are right and it is such a file, the MD5 iOS expects is added.
+         * The file stays packed: iOS unpacks it itself (_GEOGunzip).  Everything else goes to iOS's check as it came. */
+        static unsigned char *(*sum)(const void *, unsigned, unsigned char *);
+        static void (*drop)(void *);
+        unsigned len, was = (unsigned)ask(data, "length");
+        const unsigned char *packed = (const unsigned char *)ask(data, "bytes");
+        unsigned char *o = sp_gunzip(dlsym, (void *)-2, packed, was, TILE_MAX, &len), d[16];
+        *(void **)&sum = dlsym((void *)-2, "CC_MD5");
+        *(void **)&drop = dlsym((void *)-2, "free");
+        if (o && sum && len >= 4 && o[0] == 'V' && o[1] == 'L' && o[2] == 'O' && o[3] == 'C') {
+            sum(packed, was, d);
+            ((void (*)(id, SEL, const void *, unsigned))objc_msgSend)(data, sel_registerName("appendBytes:length:"), d, 16);
+            tile_line("names, packed, unpacked", was, len, 0);
         }
+        if (o && drop)
+            drop(o);
     }
     const unsigned *key = (const unsigned *)((const char *)self + OP_KEY);
     const unsigned char *b = data ? (const unsigned char *)ask(data, "bytes") : 0;

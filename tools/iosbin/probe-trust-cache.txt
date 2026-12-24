@@ -27,8 +27,8 @@ a884c943e9723e97fea7f09e6977aca6c814143a
 9292d999d6ad6943bf917d323370ce161a6d3014
 # /usr/libexec/j3gltest (Run161: OpenGL ES test, speed breakdown)
 f3aef2965aa300c433c398fd7a3763d484268f5b
-# Mali400GLDriverEX.bundle (Run213: says how much graphics memory a program uses)
-bbd2d3cfd3c0d5c8f96ca178f804d393d4677f52
+# Mali400GLDriverEX.bundle (Run215: 8 MB for the geometry of programs with a large part of the graphics memory)
+b265322980e82f334c4e598962fb261c5e612c55
 # /Applications/Tips.app/Tips (Run207: the turning cube, tools/cube, checks reading the picture)
 507c64643dca2b1527f795d980dcbe9f5dffbcb0
 # /usr/lib/libj3wifid.dylib (Run200: also Wi-Fi passwords in memory when the keychain fails)
@@ -43,8 +43,8 @@ e06787160a6d808194f3ebba59c194135ec15282
 1da923a12ee41556c4ea4109da840b8e6265de0b
 # /Applications/MobileNotes.app/MobileNotes (Run205: Apple's, loads libj3wifid.dylib)
 b365bcfc9c8428ad7c01bac5b4478ee82e21d691
-# /usr/lib/libj3wifid.dylib (Run214: unpacks gzip tiles, JPEG pictures and scaling for Satellite in software)
-01d7b0c6ee413191546ca9432125977b0c56c7a6
+# /usr/lib/libj3wifid.dylib (Run215: adds the checksum to files of names, which stay packed)
+521b2872ed4b7dcae2516174c2253d6fad69a095
 # /System/Library/Frameworks/Accounts.framework/accountsd (Run206: Apple's, loads libj3wifid.dylib)
 26bf7185724612989a4b65363736a1638602fef0
 # /System/Library/PrivateFrameworks/GeoServices.framework/geod (Run211: Apple's, loads libj3wifid.dylib)

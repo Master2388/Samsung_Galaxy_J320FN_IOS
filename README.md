@@ -39,14 +39,14 @@ supply your own legal iOS 9.3.5 IPSW and stock firmware/backups.
 
 ## What works and what does not
 
-As of Run 213 (24 December 2026). Every run is described in
+As of Run 214 (24 December 2026). Every run is described in
 [`docs/BRINGUP-LOG.md`](docs/BRINGUP-LOG.md).
 
 | Works | Not yet |
 |---|---|
 | Lock Screen, Home Screen, search, keyboard, app switcher (Run 172) | Apps take about a second to open |
 | Control Center (Run 163), opened by a workaround | iOS's own detection of the swipe for it |
-| Settings, Calculator, Clock, Calendar, Health; Safari with web pages (Run 205), Weather and Stocks with data from the internet (Run 204), finding cities in Weather and Notes (Run 206), Maps with streets and the right colours (Run 207) | New map tiles take a while to appear; Notes crashed once at the iCloud sign-in (Run 206), Camera does not start, some apps have black bars. Maps leaves many tiles empty, above all in big cities, and ends a few seconds after switching to Satellite; place pages work since Run 211 |
+| Settings, Calculator, Clock, Calendar, Health; Safari with web pages (Run 205), Weather and Stocks with data from the internet (Run 204), finding cities in Weather and Notes (Run 206), Maps with streets and the right colours (Run 207) | New map tiles take a while to appear; Notes crashed once at the iCloud sign-in (Run 206), Camera does not start, some apps have black bars. Maps leaves many tiles empty, above all in big cities, and shows nothing in Satellite (it no longer ends, Run 214); place pages work since Run 211 |
 | Clock: stopwatch and timers (Run 177) | Timers end without a sound; do not set alarms yet: they need sound too |
 | Date and time from the phone's own clock (Run 159) | Time changes made in iOS are not saved to that clock |
 | The graphics chip puts the screen together (Run 162) and draws for apps that use OpenGL: Maps, and a test cube at 56 pictures a second (Run 184) | Fully smooth: often 35 to 50 pictures a second, fewer at busy moments. Ordinary apps and the Home Screen still draw their parts with the CPU. All apps share one set of graphics memory tables |

@@ -208,7 +208,7 @@ static int pool_alloc(uint32_t sz, uint32_t *out_off)
         char obuf[80];
         told = next_pool_off >> 24;
         snprintf(obuf, sizeof(obuf), "[MALI] memory used 0x%x of 0x%x\n", next_pool_off, mali_work_size);
-        drm_klog(obuf);
+        mali_log("%s", obuf);
     }
     return 0;
 }

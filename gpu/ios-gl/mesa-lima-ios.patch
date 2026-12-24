@@ -574,7 +574,7 @@ index 7ee961e..1f9431f 100644
  
  err_out:
 diff --git a/src/gallium/drivers/lima/lima_context.h b/src/gallium/drivers/lima/lima_context.h
-index 4c6164e..3c61a1f 100644
+index 4c6164e..388780a 100644
 --- a/src/gallium/drivers/lima/lima_context.h
 +++ b/src/gallium/drivers/lima/lima_context.h
 @@ -45,6 +45,7 @@ struct lima_depth_stencil_alpha_state {
@@ -620,15 +620,18 @@ index 4c6164e..3c61a1f 100644
     struct lima_pp_stream_state pp_stream;
  
     #define LIMA_MAX_SAMPLES 4
-@@ -252,6 +259,7 @@ struct lima_context {
+@@ -250,8 +257,10 @@ struct lima_context {
+    struct lima_bo *plb[LIMA_CTX_PLB_MAX_NUM];
+    struct lima_bo *gp_tile_heap[LIMA_CTX_PLB_MAX_NUM];
     uint32_t gp_tile_heap_size;
++   bool gp_tile_heap_chosen;
     struct lima_bo *plb_gp_stream;
     struct lima_bo *gp_output;
 +   uint32_t gp_output_va;
     uint32_t gp_output_varyings_offt;
     uint32_t gp_output_point_size_offt;
  
-@@ -262,11 +270,19 @@ struct lima_context {
+@@ -262,11 +271,19 @@ struct lima_context {
  
     struct hash_table *fs_cache;
     struct hash_table *vs_cache;
@@ -648,7 +651,7 @@ index 4c6164e..3c61a1f 100644
  
     /* map from lima_job_key to lima_job */
     struct hash_table *jobs;
-@@ -282,6 +298,23 @@ struct lima_context {
+@@ -282,6 +299,23 @@ struct lima_context {
  
     unsigned index_offset;
     struct lima_resource *index_res;
@@ -672,7 +675,7 @@ index 4c6164e..3c61a1f 100644
  };
  
  static inline struct lima_context *
-@@ -292,6 +325,7 @@ lima_context(struct pipe_context *pctx)
+@@ -292,6 +326,7 @@ lima_context(struct pipe_context *pctx)
  
  struct lima_sampler_state {
     struct pipe_sampler_state base;
@@ -680,7 +683,7 @@ index 4c6164e..3c61a1f 100644
  };
  
  static inline struct lima_sampler_state *
-@@ -303,6 +337,11 @@ lima_sampler_state(struct pipe_sampler_state *psstate)
+@@ -303,6 +338,11 @@ lima_sampler_state(struct pipe_sampler_state *psstate)
  struct lima_sampler_view {
     struct pipe_sampler_view base;
     uint8_t swizzle[4];
@@ -692,7 +695,7 @@ index 4c6164e..3c61a1f 100644
  };
  
  static inline struct lima_sampler_view *
-@@ -329,6 +368,8 @@ lima_context_create(struct pipe_screen *pscreen, void *priv, unsigned flags);
+@@ -329,6 +369,8 @@ lima_context_create(struct pipe_screen *pscreen, void *priv, unsigned flags);
  void lima_flush(struct lima_context *ctx);
  void lima_flush_job_accessing_bo(
     struct lima_context *ctx, struct lima_bo *bo, bool write);
@@ -1556,7 +1559,7 @@ index 176726a..cdc6800 100644
        job->dump, ctx->vs->bo->map, ctx->vs->state.shader_size, false,
        "add vs at va %x\n", ctx->vs->bo->va);
 diff --git a/src/gallium/drivers/lima/lima_job.c b/src/gallium/drivers/lima/lima_job.c
-index 8e803f7..648c426 100644
+index 8e803f7..e6b61d6 100644
 --- a/src/gallium/drivers/lima/lima_job.c
 +++ b/src/gallium/drivers/lima/lima_job.c
 @@ -108,28 +108,47 @@ lima_job_create(struct lima_context *ctx,
@@ -1589,14 +1592,14 @@ index 8e803f7..648c426 100644
 +
 +      s->fd = lima_screen(ctx->base.screen)->fd;
 +      s->ctx = ctx;
-+
+ 
+-   s->fd = lima_screen(ctx->base.screen)->fd;
+-   s->ctx = ctx;
 +      for (int i = 0; i < 2; i++) {
 +         util_dynarray_init(s->gem_bos + i, s);
 +         util_dynarray_init(s->bos + i, s);
 +      }
- 
--   s->fd = lima_screen(ctx->base.screen)->fd;
--   s->ctx = ctx;
++
 +      util_dynarray_init(&s->vs_cmd_array, s);
 +      util_dynarray_init(&s->plbu_cmd_array, s);
 +      util_dynarray_init(&s->plbu_cmd_head, s);
@@ -1762,10 +1765,56 @@ index 8e803f7..648c426 100644
     } else {
        lima_pack_blit_cmd(job, &job->plbu_cmd_head,
                           psurf, &src, &dst,
-@@ -876,6 +961,16 @@ lima_do_job(struct lima_job *job)
+@@ -870,12 +955,62 @@ lima_pack_pp_frame_reg(struct lima_job *job, uint32_t *frame_reg,
+       lima_pack_wb_zsbuf_reg(job, wb_reg, wb_idx++);
+ }
+ 
++/* The J3's kernel driver cannot grow the heap while the GP runs, and 1 MiB is too
++ * little for the terrain in Maps' satellite view.  A program with a large part of
++ * the graphics memory gets 8 MiB, for contexts that draw only: at the first job
++ * nothing uses the small heaps yet.
++ */
++extern uint32_t mali_work_size;
++static void
++lima_choose_tile_heap(struct lima_context *ctx)
++{
++   struct lima_screen *screen = lima_screen(ctx->base.screen);
++   const uint32_t size = 0x800000;
++   struct lima_bo *heap[LIMA_CTX_PLB_MAX_NUM] = { NULL };
++
++   if (ctx->gp_tile_heap_chosen)
++      return;
++   ctx->gp_tile_heap_chosen = true;
++   if (screen->has_growable_heap_buffer || mali_work_size <= 0x3800000)
++      return;
++
++   for (int i = 0; i < LIMA_CTX_PLB_MAX_NUM; i++) {
++      if (!ctx->gp_tile_heap[i])
++         continue;
++      heap[i] = lima_bo_create(screen, size, 0);
++      if (!heap[i]) {
++         for (int j = 0; j < i; j++)
++            if (heap[j])
++               lima_bo_unreference(heap[j]);
++         return;
++      }
++   }
++   for (int i = 0; i < LIMA_CTX_PLB_MAX_NUM; i++) {
++      if (!heap[i])
++         continue;
++      lima_bo_unreference(ctx->gp_tile_heap[i]);
++      ctx->gp_tile_heap[i] = heap[i];
++   }
++   ctx->gp_tile_heap_size = size;
++}
++
+ void
+ lima_do_job(struct lima_job *job)
+ {
     #define pp_stack_pp_size 0x400
  
     struct lima_context *ctx = job->ctx;
++   lima_choose_tile_heap(ctx);
 +   lima_stat_jobs++;
 +
 +   if (job->exact_bounds_ok && job->draws > 0 &&
@@ -1779,7 +1828,7 @@ index 8e803f7..648c426 100644
  
     lima_pack_head_plbu_cmd(job);
     lima_finish_plbu_cmd(&job->plbu_cmd_array);
-@@ -883,33 +978,36 @@ lima_do_job(struct lima_job *job)
+@@ -883,33 +1018,36 @@ lima_do_job(struct lima_job *job)
     lima_update_job_bo(job);
  
     int vs_cmd_size = job->vs_cmd_array.size;
@@ -1839,7 +1888,7 @@ index 8e803f7..648c426 100644
     struct lima_screen *screen = lima_screen(ctx->base.screen);
     struct drm_lima_gp_frame gp_frame;
     struct lima_gp_frame_reg *gp_frame_reg = (void *)gp_frame.frame;
-@@ -1029,8 +1127,13 @@ lima_do_job(struct lima_job *job)
+@@ -1029,8 +1167,13 @@ lima_do_job(struct lima_job *job)
        res->reload |= (job->resolve & (PIPE_CLEAR_DEPTH | PIPE_CLEAR_STENCIL));
     }
  
@@ -1853,7 +1902,7 @@ index 8e803f7..648c426 100644
  
     lima_job_free(job);
  }
-@@ -1055,6 +1158,18 @@ lima_flush_job_accessing_bo(
+@@ -1055,6 +1198,18 @@ lima_flush_job_accessing_bo(
     }
  }
  
@@ -1872,7 +1921,7 @@ index 8e803f7..648c426 100644
  /*
   * This is for current job flush previous job which write to the resource it wants
   * to read. Tipical usage is flush the FBO which is used as current task's texture.
-@@ -1063,6 +1178,14 @@ void
+@@ -1063,6 +1218,14 @@ void
  lima_flush_previous_job_writing_resource(
     struct lima_context *ctx, struct pipe_resource *prsc)
  {

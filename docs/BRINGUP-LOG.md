@@ -5073,9 +5073,7 @@ Proven:
 
 Still a guess: why iOS unpacks some tiles and not others; and that the rejected tiles are all that is missing.
 
-## Run 214 (flashed 24 Dec, KERNEL and SYSTEM, started 21:19:56, result pending): tiles unpacked, satellite pictures in software
-
-**Untested on the phone.**
+## Run 214 (flashed 24 Dec, KERNEL and SYSTEM, started 21:19:56; Satellite stays open but empty, tiles still missing): tiles unpacked, satellite pictures in software
 
 - `geod` unpacks a tile that is still packed with gzip before iOS checks it. iOS's checksum stays in force, and zlib checks its own as well.
 - Maps gets the JPEG unit and the scaler in software (`tools/iosbin/softpic.h`): pictures are unpacked with ImageIO into `420f` or `L565`, and smaller
@@ -5086,3 +5084,30 @@ Still a guess: why iOS unpacks some tiles and not others; and that the rejected 
   Run 213 in one file. 32 hashes, all host tests pass.
 - KERNEL sha256 `e6aa90c92cbce2302579019d12ebc4c7d99756f2fd4a7e917b5dfb1565b49aaf`, SYSTEM sha256
   `063f1cc58bd0fd1ff4385947d9453d3f57e4856667f3aaf2805d7b45043f7094`.
+
+**Result (pull 217).** Satellite no longer ends Maps but shows no pictures; streets missing as before. The phone was on the user's home Wi-Fi for the
+first time: tick and IP address.
+
+Proven:
+
+- **What is thrown away are the files of names, not the streets.** Unpacked, every rejected download starts with `VLOC` and `en`: names in English
+  that belong to a map tile. The server puts no MD5 behind them. 235 rejections, all of this kind; tiles of streets (`VMP4`) all passed.
+- **Unpacking them was wrong too:** iOS's reader calls `_GEOGunzip` on them itself, so they have to stay packed.
+- **The software for pictures works:** 96 pictures made, 138 scaled, none failed.
+- **Why Satellite is empty:** three jobs of the graphics chip failed with "no room for the geometry" (GP status 5), and after three failures an app gets
+  no more graphics. Our Mesa gives a fixed 1 MB for that.
+
+Still a guess: that iOS drops a street tile because its file of names was rejected.
+
+## Run 215 (built 24 Dec, KERNEL and SYSTEM, not flashed yet): files of names accepted, more room for Satellite's geometry
+
+**Untested until it has booted.**
+
+- `geod`: if a download with a missing MD5 is a complete gzip file (its own checksum and length are right) and holds `VLOC` data, the MD5 iOS expects is
+  added and the file stays packed. For these files gzip's checksum replaces Apple's; everything else goes through iOS's check as it came.
+- Mesa: a program with a large part of the graphics memory (Maps) gets 8 MB instead of 1 MB for geometry, only in contexts that draw.
+- Kernel part: too little room for geometry has its own code (0x94) and no longer counts towards the three failures.
+- The driver's lines about memory in use now reach the log.
+- The system image differs from Run 214 in two files. 32 hashes, all host tests pass.
+- KERNEL sha256 `7bc12210c7d4c039f87ffb7d9c8c31a63fc4880b4cd0aa6e2909bf6bfe628522`, SYSTEM sha256
+  `66ec2a296685d54804492c91ae390432b59ab81284fac3f0e567cc2fe2f3c57a`.

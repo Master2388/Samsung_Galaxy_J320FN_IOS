@@ -170,6 +170,7 @@ int j3_mali_done(uint32_t seq) { (void)seq; return 1; }
 #define GP_CLEAR    0x28u
 #define GP_MASK     0x2cu
 #define GP_ERRORS   0x706e44u
+#define GP_NO_ROOM  0x4u
 #define MS(n)       ((n) * 32768u / 1000u + 1u)
 
 #define ml_io_map         ((uintptr_t (*)(uintptr_t, uint32_t))0x800c0bf5)
@@ -348,8 +349,8 @@ static uint32_t run_gp(const uint32_t *r)
     for (;;) {
         t = ticks() - t0;
         raw = rd(gpu + GP_RAW);
-        if (raw & GP_ERRORS)
-            return fail(0x93u, 0, raw);
+        if (raw & GP_ERRORS)            /* 0x94: only the room for the geometry was too small, nothing else */
+            return fail((raw & GP_ERRORS) == GP_NO_ROOM ? 0x94u : 0x93u, 0, raw);
         if ((raw & cmd) == cmd)
             break;
         if (t > job_limit)
@@ -618,7 +619,7 @@ static void worker(void *arg, int r)
         mtx_lock(mtx);
         if (!j.app)
             last_err = err;
-        else if (err)
+        else if (err && err != 0x94)    /* too much geometry costs the program that picture, not its graphics (Run 214) */
             client[j.app].fails++;
         done_seq = j.seq;
         if (J3_GL >= 2)
