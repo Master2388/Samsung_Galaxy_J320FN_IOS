@@ -5210,3 +5210,18 @@ failed command; the screen comes back every time with the same colours; current 
   About 31 mA (11 %) less. After that it stayed at 269 to 272 mA for the rest of about 200 s. One run each, so the size of the saving is approximate.
 - The remaining 270 mA are the rest of the phone; how they divide between processor, memory, Wi-Fi and the picture still being sent is not measured.
 - Still a guess: that every wake was from a sleeping panel after the quick presses too; the log counts sleeps, not each single wake.
+
+## Run 219 (built 24 Dec, KERNEL and SYSTEM, not flashed): the brightness slider
+
+- **Why it never worked:** iOS keeps the slider's value and saves it, but Apple's backlight driver has no hardware here and nothing passed the value on.
+- `gles_mesa.c` (our graphics driver, which runs inside `backboardd`): follows `BKDisplayBrightnessInterface`, through which Settings and Control Center go,
+  and hands the value to the kernel (selector 51, for `backboardd` only). After a restart it sends the value that iOS had saved.
+- `panel.h`: Samsung's commands for the time that each line stays dark: unlock (F0 5A 5A), B2 with 0x00F (brightest) to 0x4EE (darkest) of about 0x500, take
+  over (F7 03), lock (F0 A5 A5). Both ends are Samsung's own, so the slider cannot make the screen black. Set again after every wake.
+- Not done: Samsung also changes the colour curve and a supply voltage with each step, from values stored in the panel. Low brightness may look tinted.
+- A stuck command stops brightness and panel sleep until the next restart; the screen then goes black as before.
+- `tests/panel_test.c`: the simulated panel now also checks these commands, random levels between random button presses, and stuck commands while dimming.
+- Log: `requests` in `[J3D]` now holds the level (from bit 8) and how often it was set (from bit 20); `[J3BR]` lines from `backboardd`.
+
+**Untested until it has booted.** Guesses: that the panel takes long commands the way it takes the short ones; that these values alone look right. To
+check: slider in Settings and Control Center, colours at low brightness, the same level after sleep and after a restart, current at both ends.

@@ -639,6 +639,62 @@ static void install_sb_touch_hooks(void)
     if (m_wp) { orig_wp_setup = (sb_wp_setup_t)method_getImplementation(m_wp); method_setImplementation(m_wp, (void *)hook_wp_setup); }
 }
 
+/* Brightness (Run 219).  iOS keeps the slider's value and saves it, but Apple's backlight driver is missing here.  Every change by Settings
+ * or Control Center comes through this class of backboardd: pass the value on to the kernel (tools/xnushim_j3/panel.h). */
+static void bright_send(float v)
+{
+    static uint32_t n;
+    uint64_t in;
+    uint32_t z = 0;
+    int kr;
+    if (!(v >= 0.0f))
+        v = 0.0f;
+    in = v >= 1.0f ? 1024u : (uint32_t)(v * 1024.0f);
+    kr = IOConnectCallScalarMethod(mali_iokit_conn, 51u, &in, 1, NULL, &z);
+    if (n++ < 40u)
+        kperf_log("[J3BR] level %u kr=%x\n", (unsigned)in, (unsigned)kr);
+}
+static void (*orig_bright_set)(void *self, void *cmd, float v, signed char keep);
+static void (*orig_bright_restore)(void *self, void *cmd);
+static float bright_now(void *self)
+{
+    return ((float (*)(void *, void *))objc_msgSend)(self, sel_registerName("displayBrightness"));
+}
+static void hook_bright_set(void *self, void *cmd, float v, signed char keep)
+{
+    orig_bright_set(self, cmd, v, keep);
+    bright_send(bright_now(self));
+}
+static void hook_bright_restore(void *self, void *cmd)
+{
+    orig_bright_restore(self, cmd);
+    bright_send(bright_now(self));
+}
+static void install_brightness(void)
+{
+    void *c = objc_getClass("BKDisplayBrightnessInterface");
+    void *set = c ? class_getInstanceMethod(c, sel_registerName("setDisplayBrightness:permanently:")) : NULL;
+    void *res = c ? class_getInstanceMethod(c, sel_registerName("restoreSystemDisplayBrightness")) : NULL;
+    void *(*copy)(void *, void *) = (void *(*)(void *, void *))dlsym(RTLD_DEFAULT, "CFPreferencesCopyAppValue");
+    void *s = objc_getClass("NSString"), *num = objc_getClass("NSNumber"), *v;
+    void *(*str)(void *, void *, const char *) = (void *(*)(void *, void *, const char *))objc_msgSend;
+    if (!set || !res || !class_getInstanceMethod(c, sel_registerName("displayBrightness"))) {
+        kperf_log("[J3BR] class not found\n");
+        return;
+    }
+    orig_bright_set = (void (*)(void *, void *, float, signed char))method_getImplementation(set);
+    orig_bright_restore = (void (*)(void *, void *))method_getImplementation(res);
+    method_setImplementation(set, (void *)hook_bright_set);
+    method_setImplementation(res, (void *)hook_bright_restore);
+    if (!copy || !s || !num)
+        return;
+    /* the value from before the restart, as backboardd itself reads it */
+    v = copy(str(s, sel_registerName("stringWithUTF8String:"), "SBBacklightLevel2"),
+             str(s, sel_registerName("stringWithUTF8String:"), "com.apple.springboard"));
+    if (v && ((signed char (*)(void *, void *, void *))objc_msgSend)(v, sel_registerName("isKindOfClass:"), num))
+        bright_send(((float (*)(void *, void *))objc_msgSend)(v, sel_registerName("floatValue")));
+}
+
 void mali_gles_init_screen(void *pipe_screen)
 {
     pthread_mutex_lock(&gles_mtx);
@@ -650,6 +706,7 @@ void mali_gles_init_screen(void *pipe_screen)
     if (!touchd_spawned && is_backboardd_proc()) {
         touchd_spawned = 1;     /* m0xnu's hooks are not used here: they keep the screen from switching off */
         (void)install_bk_touch_hooks;
+        install_brightness();
     }
     static int sb_hooked = 0;
     if (!sb_hooked) {

@@ -187,6 +187,8 @@ static void dsi_wr(uint32_t o, uint32_t v)
     __asm__ volatile("dsb sy" ::: "memory");
 }
 #include "panel.h"
+static volatile uint32_t bright;        /* 0 = iOS has not said yet, else 1 to 1025 */
+void j3_bright_set(uint32_t level) { bright = 1u + (level > 1024u ? 1024u : level); }     /* mali.c, for backboardd */
 
 static void disp_publish(void)
 {
@@ -202,6 +204,8 @@ static void disp_publish(void)
         /* upper halves (Run 217): times asleep; panel state | failed commands << 4 | not used any more << 7 | DSI: video mode bits 0, 1, 15 << 8 |
          * low power bit for commands << 11 | its status bits 0 to 3 << 12 */
         d.magic = 0x4a334453u;          /* J3DS */
+        /* requests: those of iOS (0 in every log), brightness << 8, times it was set << 20 (Run 219) */
+        d.power_req = (ds.power_req & 0xffu) | panel.sent << 8 | panel.sets << 20;
         d.offs = (ds.offs & 0xffffu) | panel.sleeps << 16;
         d.empty = (ds.empty & 0xffffu) | (panel.state | (panel.fails > 7u ? 7u : panel.fails) << 4 | panel.broken << 7) << 16;
         if (panel.checked) {
@@ -398,14 +402,15 @@ extern void j3_smp_publish(void);
 /* 60 times a second, only from the tick below */
 static void panel_care(void)
 {
-    static uint32_t busy, told;
+    static uint32_t busy, told, told_sets;
     uint32_t now;
     if (!dsi || __atomic_exchange_n(&busy, 1u, __ATOMIC_ACQUIRE))
         return;
-    panel_tick(!ds.dark, pace_now());
+    panel_tick(!ds.dark, bright, pace_now());
     now = panel.state | panel.sleeps << 4 | panel.fails << 24 | panel.broken << 31;
-    if (now != told) {
+    if (now != told || panel.sets != told_sets) {
         told = now;
+        told_sets = panel.sets;
         disp_publish();
     }
     __atomic_store_n(&busy, 0u, __ATOMIC_RELEASE);
