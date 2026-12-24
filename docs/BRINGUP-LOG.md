@@ -5225,3 +5225,16 @@ failed command; the screen comes back every time with the same colours; current 
 
 **Untested until it has booted.** Guesses: that the panel takes long commands the way it takes the short ones; that these values alone look right. To
 check: slider in Settings and Control Center, colours at low brightness, the same level after sleep and after a restart, current at both ends.
+
+**Seen on the phone (log still to be read):** the slider works. With a low brightness the screen flashes bright for a moment when it is turned on again,
+then takes the right level.
+
+## Run 220 (built 24 Dec, KERNEL only, not flashed): no bright flash when the screen comes back
+
+- **Cause (from what was seen):** the panel forgets its brightness while it sleeps. Run 219 lit it first and set the brightness a moment later.
+- `panel.h`: after the wake command and its 142 ms the brightness is set while the panel is still dark, then 20 ms for one picture, then display on. The
+  screen comes about 0.05 s later than before.
+- `tests/panel_test.c`: the simulated panel now forgets its brightness too. With the old code the test fails with exactly this flash; with the new
+  code it passes, also when the DSI host stops at any moment of waking.
+
+**Untested until it has booted.** To check: low brightness, screen off for 5 s, on again with power and with Home: no flash.

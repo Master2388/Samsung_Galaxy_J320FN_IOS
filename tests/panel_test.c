@@ -55,11 +55,12 @@ static void frame(void)                 /* the gap between two pictures: one com
         fifo[i - 1] = fifo[i];
     if (type == 0x15u) return;
     if (c == 0x28u) { assert(lit && !asleep && !open_); lit = 0; }
-    else if (c == 0x10u) { assert(!lit && !asleep && gap >= MS(19) && clock64 - woke_at >= MS(119)); asleep = 1; slept++; went_at = clock64; }
+    else if (c == 0x10u) { assert(!lit && !asleep && gap >= MS(19) && clock64 - woke_at >= MS(119)); asleep = 1; slept++; shown_n = 0x111u; went_at = clock64; }
     else if (c == 0x11u) { assert(asleep && clock64 - went_at >= MS(119)); asleep = 0; woke_at = clock64; }
     else if (c == 0x29u) {
         uint32_t early = asleep || (clock64 - woke_at < MS(119) && last_cmd != 0x28u);
         assert(panel.broken || (!early && !lit));               /* only after a failure may it come too early, and then it has no effect */
+        assert(early || panel.broken || !level || shown_n != 0x111u);          /* Run 219: lit with its own brightness first, a flash */
         lit |= !early;
     }
     else assert(0);
@@ -107,6 +108,12 @@ int main(void)
     start(5); level = 9; jam = 1; run(1, 2000); assert(panel.broken && nfifo <= 6u);   /* stuck while dimming: no second try */
     level = 99; run(1, 1500); jam = 0; run(1, 3000); assert(lit && !nfifo && !open_ && sets == 1);
     run(0, 2000); assert(lit);
+    for (i = 0; i < 60; i++) {                                  /* the host stops at any moment of waking: late, but it wakes */
+        start(5); level = 7; run(1, 300); run(0, 2000); assert(asleep);
+        run(1, i * 17u); jam = 1; run(1, 2500); jam = 0; run(1, 3000);
+        assert(lit && !asleep && !nfifo && !ndata && !open_);
+        k = (uint32_t)panel.broken; run(0, 2000); assert(k ? lit : asleep);
+    }
     start(5); jam = 1; run(0, 3000);                            /* the host sends nothing: the panel stays lit, and no second try */
     assert(lit && panel.broken && panel.fails && nfifo <= 3u);
     jam = 0; run(1, 2500); assert(lit && !asleep); run(0, 2000); assert(lit && !asleep && !nfifo);

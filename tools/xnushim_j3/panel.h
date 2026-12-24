@@ -82,8 +82,6 @@ static int panel_send(uint32_t cmd, uint32_t now, uint32_t ms, uint32_t state)
         return 0;                       /* again with the next tick */
     panel_low_power();
     dsi_wr(DSI_GEN_HDR, 0x05u | cmd << 8);
-    if (cmd == 0x29u)
-        panel.sent = 0;                 /* on again: set the brightness again, should the panel have forgotten it */
     panel.waits = 1;
     panel.tries = 0;
     panel.hold = 1;
@@ -150,9 +148,26 @@ static void panel_tick(uint32_t want_on, uint32_t level, uint32_t now)
         return;
     case PANEL_ASLEEP:
         if (want_on)
-            (void)panel_send(0x11u, now, 142u, PANEL_WAKING);
+            if (panel_send(0x11u, now, 142u, PANEL_WAKING))
+                panel.sent = 0;
         return;
     default:                            /* waking: lit even if it is to go off again, then it starts from the top */
+        /* The panel forgets its brightness while it sleeps (seen in Run 219): set it before there is light, one picture for it to take over */
+        if (!panel.step && level && !panel.sent && panel_host() && (dsi_rd(DSI_CMD_STATUS) & 5u) == 5u) {
+            panel_low_power();
+            panel.level = level;
+            panel.step = 1;
+            panel.tries = 0;
+        }
+        if (panel.step) {
+            panel_bright();
+            if (!panel.step) {
+                panel.hold = 1;
+                panel.ms = PANEL_MS(20u);
+                panel.due = now + panel.ms;
+            }
+            return;
+        }
         if (panel_send(0x29u, now, 20u, PANEL_ON))
             panel.dark = 0;
     }
