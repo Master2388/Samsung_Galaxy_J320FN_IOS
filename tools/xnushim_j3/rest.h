@@ -7,7 +7,7 @@
  * The provider defines rest_rd(block, offset) and rest_wr(block, offset, value); block 0 = AP AHB, 1 = PMU. */
 #define REST_REGS  10u
 #define REST_CLR   0x2000u              /* writing here clears the bits written */
-#define REST_START (150u * 60u)         /* 1/60 s after the display started: the lock screen is up by then */
+#define REST_START (5u * 60u)           /* 1/60 s after the display started (Run 224: 150 s).  Timers are only on time once idle cores rest */
 #define REST_AGAIN (60u * 60u)
 static const struct { uint8_t block, off; uint32_t bits; } rest_reg[REST_REGS] = {
     { 0, 0x0cu, 0x00003330u },          /* cores 0 and 1: automatic sleep, off while waiting, asleep */
@@ -46,7 +46,7 @@ static void rest_prepare(void)
     rest.state = rest.left ? REST_REFUSED : REST_READY;
 }
 
-/* 60 times a second.  1 = idle cores may rest.  Run 223 only with the screen off, since Run 224 always, but not while the phone starts.
+/* 60 times a second.  1 = idle cores may rest.  Run 223 only with the screen off, since Run 224 always, but not until shortly after the display has started.
  * The settings are looked at again when the screen goes on or off and once a minute: something else may have changed them. */
 static uint32_t rest_tick(uint32_t dark)
 {

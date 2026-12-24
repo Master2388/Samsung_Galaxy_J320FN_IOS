@@ -5413,3 +5413,12 @@ Both only while the screen is black, and both end with the first picture after t
 - **The fix does not work until the cores rest.** Overdue timers stayed at 54 to 156 a second until about 215 s, then fell. Before that an idle core runs round its loop and sets the timer
   anew each time, so the smallest value (10 ticks) never runs out. The first swipe came at 89 s. That fits the stutter of the first swipe (likely, not proven), and means
   that start-up itself still runs with late timers.
+
+## Run 226 (built 25 Dec, KERNEL only, not flashed): timers on time during start-up, slower debug timer
+
+- `rest.h`: idle cores rest from 5 s after the display started (was 150 s). Timers are only on time once they do (Run 225).
+- `emmc.c`: once the cores rest, the debug timer runs every 25 ms with the screen on too, instead of every 2 ms. If the rest is refused, it stays at 2 ms.
+- All host tests pass; no new code paths, only when they begin.
+- **Risk:** a freeze during start-up. Then Run 225 can be put back from TWRP.
+- **Wi-Fi at start-up (asked for by the user, for a later run):** `wifi_thread` waits 120 s before it touches the chip, a precaution from its first runs. Not changed here,
+  so that a problem at start-up has only one possible cause.

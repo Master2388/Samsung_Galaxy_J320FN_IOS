@@ -88,6 +88,7 @@ extern uintptr_t gicd;
 extern volatile uint32_t exy_smp_status[4], exy_core1_sample[2], exy_apt_ticks;
 extern volatile uint32_t disp_swaps;    /* disp.c */
 extern volatile uint32_t j3_dark;       /* disp.c: screen off */
+extern volatile uint32_t exy_rest;      /* smp.c: idle cores rest */
 static void fb_status(const char *s)
 {
     if (j3_dark)
@@ -239,8 +240,9 @@ void exy_debug_poll(void)
             cpu_look();
             if (exy_smp_status[0] == 4u)
                 *(volatile uint32_t *)(gicd + 0xf00u) = (2u << 16) | 15u;
-            /* Screen off (Run 222): only every 25 ms, as before Run 167.  Every 2 ms was 500 wake-ups a second for each core. */
-            if (!j3_dark && ++fine < 12u) {
+            /* Only every 25 ms, as before Run 167 (screen off since Run 222, always once idle cores rest since Run 226).  Every 2 ms
+             * was 500 wake-ups a second for each core, to serve timers that idle cores had thrown away (decr.h). */
+            if (!j3_dark && !exy_rest && ++fine < 12u) {
                 sc[0] = sc[3] + 2u;
                 sc[2] = 1u;
                 return;
@@ -262,7 +264,7 @@ void exy_debug_poll(void)
             if (i)
                 *(volatile uint32_t *)(gicd + 0xf00u) = (2u << 16) | 15u;
         }
-        step = exy_display_active && exy_ncpus > 1u && !j3_dark ? 2u : 25u;
+        step = exy_display_active && exy_ncpus > 1u && !j3_dark && !exy_rest ? 2u : 25u;
         if (++part < 10u) {
             sc[0] = sc[3] + step;
             sc[2] = 1u;
