@@ -39,7 +39,7 @@ supply your own legal iOS 9.3.5 IPSW and stock firmware/backups.
 
 ## What works and what does not
 
-As of Run 202 (24 December 2026). Every run is described in
+As of Run 203 (24 December 2026). Every run is described in
 [`docs/BRINGUP-LOG.md`](docs/BRINGUP-LOG.md).
 
 | Works | Not yet |
@@ -55,7 +55,7 @@ As of Run 202 (24 December 2026). Every run is described in
 | Two CPU cores, 491 MiB of RAM for iOS | Cores 3 and 4 |
 | eMMC storage, 4.9 GB for apps and data (Run 161), reading at 13 to 17 MB/s (Run 171) | Faster storage |
 | Battery level and charging symbol (Run 155) | iOS controlling the charging: the phone charges by itself |
-| Wi-Fi (2.4 GHz): on and off, list of networks (Run 196), connecting to a WPA2 network with a password, "incorrect password" (Run 202) | Internet: no IP address yet. Networks without a password or with WPA3 only |
+| Wi-Fi (2.4 GHz): on and off, list of networks (Run 196), connecting to a WPA2 network with a password, "incorrect password" (Run 202), IP address from the network (Run 203) | Internet; Settings still shows the wheel instead of the tick. Networks without a password or with WPA3 only |
 | Saved Wi-Fi passwords in iOS's keychain (Run 200) | |
 | Settings > General > About: model, serial number, Wi-Fi address (Run 198) | |
 | | Sound, Bluetooth, GPS, mobile network, sensors |

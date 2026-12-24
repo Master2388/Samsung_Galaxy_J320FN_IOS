@@ -4777,9 +4777,7 @@ iOS's own Wi-Fi service runs on this phone for the first time.
 - 33,597 GPU jobs, 0 failed; storage: file system check without errors.
 - **Next (5c):** repeat undelivered messages, pass iOS's data to and from the chip, then an IP address.
 
-## Run 203 (flashed 24 Dec, KERNEL only, started 13:34:31, result pending): iOS's own data to and from the Wi-Fi chip
-
-**Untested until it has booted.**
+## Run 203 (booted 24 Dec 13:34:31, KERNEL only): iOS has an IP address, Settings does not show it
 
 - **Found first (var205):** iOS's network settings have a Wi-Fi service for `en0` with DHCP, so nothing is missing there. `configd` starts asking for an address when it hears "link on".
 - **Sending:** `en0`'s output function puts frames into 32 places, the driver's thread sends them, also during a scan. Messages longer than 1024 bytes are filled up to 2048 bytes, as in Samsung's driver.
@@ -4788,3 +4786,10 @@ iOS's own Wi-Fi service runs on this phone for the first time.
 - `[J3W]` once connected: word 2 = frames sent << 16 | received. Word 5 with step 0x50: frames lost << 16 | what was seen << 8: 1 asked for an address, 2 answer, 4 ARP answer, 8 name answer, 0x10 TCP, 0x20 new group key, 0x40 a message to iOS was lost. Word 4, last 4 bits: last message that needed another try. No addresses, names or contents.
 - **Checked on the Mac:** frames of 14 to 1514 bytes come out unchanged in both directions at any offset; the kernel's packet functions were read in the disassembly (a packet that is refused is freed by the kernel, not by us).
 - **Expected:** an IP address and the tick. **Not expected yet:** web pages, because `mDNSResponder` (names) and `networkd` are still switched off.
+- **Result (user):** connected, but the wheel stays and Settings shows no IP address. The hotspot lists the phone with an IP address.
+- **Proven (var206): iOS got an IP address.** It saved a lease from the hotspot for `en0`: one hour, with router, name server and the router's hardware address. `[J3W]`: asked for an address, answer came, ARP answer came; 21 frames sent, 5 received, 0 lost, 0 failed transfers; no message to iOS needed another try. Connected at every sample from 214 s to 342 s.
+- **Proven:** no TCP and no answer to a name question was seen. After the address, no more frames went in either direction.
+- **Read in the code:** Settings shows the wheel when it is "joined but no IP" for itself. `configd` contains the check for login pages (`CaptiveNetworkSupport`): it fetches `http://captive.apple.com/hotspot-detect.html` and sets the rank of the connection.
+- **Very likely, not proven:** that check hangs because it needs names, and `mDNSResponder` is switched off. Until it is over, the connection is held back from the rest of iOS, and so from Settings.
+- 27,383 GPU jobs, 0 failed; storage: file system check without errors.
+- **Next:** switch on `mDNSResponder`, its helper, `networkd` and `networkd_privileged`. `/private/var/networkd` has to belong to user 24 (`_networkd`); our start program gives it to root.

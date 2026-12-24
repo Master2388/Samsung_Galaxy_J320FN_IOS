@@ -141,7 +141,7 @@ apps that use OpenGL on the graphics chip (Runs 178 to 186), Settings > About (R
   | Settings lists them, the switch works | done (Run 196) |
   | Passwords are saved | done (Run 200) |
   | Connecting to a WPA2 network, leaving it, "incorrect password" | done (Run 202) |
-  | iOS's own data, IP address | built, being tested (Run 203) |
+  | iOS's own data, IP address | done (Run 203), but Settings still shows the wheel |
   | Names (`mDNSResponder`) and `networkd`, then Safari and Maps | next |
 
 * Sound (Spreadtrum codec over ADI), charging control (SM5701; the phone charges by itself), sensors, saving time changes
