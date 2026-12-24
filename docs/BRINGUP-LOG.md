@@ -5263,3 +5263,17 @@ then takes the right level.
 - **No report from iOS:** the services that write crash reports (`com.apple.ReportCrash*`) are switched off in our system image, so none could come. The
   expectation above was wrong.
 - Still a guess: which service Music waits for. `mediaserverd` (sound), `mediaremoted`, `itunesstored` and `itunescloudd` are all switched off. This belongs to the sound batch.
+
+## Run 221 (built 24 Dec, KERNEL and SYSTEM, not flashed): what is awake with the screen off (measuring only)
+
+**From Run 218's log (about 200 s with the screen off, 270 mA):**
+- All programs together used 0.06 to 0.25 s of processor time in most 10 s stretches (one of 0.73 s, `configd` and `wifid`): about 1 % of one core. Programs are not what costs the current.
+- Core 0 was interrupted 517 to 523 times a second by timers, core 1 501 to 505 times. About 500 of these on each core are our own debug timer (`emmc.c`, every 2 ms since
+  Run 167, to catch late wake-ups). iOS itself needs about 20 a second on core 0 and 1 to 5 on core 1.
+- Nothing in this port changes the processor's clock: about 1.5 GHz (Run 141), also with the screen off.
+
+**Added, reading only:** line `[J3N]` every 32 s: power state of every part of the chip (processor, graphics, camera and video, modem), clocks that are on, timer
+interrupts of both cores, and how often each core was idle. `smp.c` (`j3_power_read`), selector 52 for SpringBoard only, `j3probe.c`. The torch now uses
+the same connection code (`svc_call`).
+
+**Untested until it has booted.** To check: line `[J3N]` with sensible values, torch still works, current with Wi-Fi on and off.

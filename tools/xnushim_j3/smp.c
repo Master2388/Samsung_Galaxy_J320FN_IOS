@@ -82,6 +82,30 @@ void j3_smp_publish(void)
     w[0] = SMP_MAGIC;
 }
 
+/* What is switched on, for j3probe's line [J3N] (Run 221).  Only reads, and only registers that stay on.
+ * Power: PMU 0xbc to 0xc4, four bits per part of the chip, 0 = on, 7 = off (__regs_pmu_apb_rf.h in Samsung's source). */
+void j3_power_read(uint64_t *out)
+{
+    static const struct { uint32_t pa; uint16_t off[6]; uint8_t n; } from[4] = {
+        { PMU_PA,      { 0xbcu, 0xc0u, 0xc4u, 0xb4u, 0xb0u, 0xd4u }, 6 },  /* power of the parts, modem asleep, resets, asleep */
+        { 0x402e0000u, { 0x00u, 0x04u, 0x10u, 0x44u }, 4 },                /* always-on clocks, 32 kHz clocks, processor clock */
+        { AP_AHB_PA,   { 0x00u }, 1 },                                     /* clocks: display, DSI, storage ... */
+        { 0x71300000u, { 0x00u }, 1 },                                     /* clocks: serial ports, I2C ... */
+    };
+    static uintptr_t va[4];
+    uint32_t i, k, n = 0;
+    for (i = 0; i < 4u; i++) {
+        if (!va[i])
+            va[i] = ml_io_map(from[i].pa, 0x1000u);
+        for (k = 0; k < from[i].n; k++)
+            out[n++] = va[i] ? rd(va[i] + from[i].off[k]) : 0xffffffffu;
+    }
+    out[12] = exy_fiq_sample[4];        /* timer interrupts of each core */
+    out[13] = exy_fiq_sample[5];
+    out[14] = exy_apt_ticks;            /* those of core 1 that iOS asked for */
+    out[15] = rd(syscnt + 0x0cu);       /* ms */
+}
+
 int j3_find_cpu(void *iocpu)
 {
     uint32_t *e = CPU_DATA_ENTRIES;

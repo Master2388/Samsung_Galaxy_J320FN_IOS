@@ -1022,7 +1022,7 @@ extern int usleep(unsigned int us);
 extern void *dlsym(void *handle, const char *name);
 static float torch_level;
 static unsigned torch_conn;
-static int torch_send(unsigned step)
+static int svc_call(unsigned sel, const unsigned long long *in, unsigned nin, unsigned long long *out, unsigned *nout)
 {
     void *(*matching)(const char *) = (void *(*)(const char *))dlsym((void *)-2, "IOServiceMatching");
     unsigned (*find)(unsigned, void *) = (unsigned (*)(unsigned, void *))dlsym((void *)-2, "IOServiceGetMatchingService");
@@ -1033,22 +1033,42 @@ static int torch_send(unsigned step)
         (int (*)(unsigned, unsigned, const unsigned long long *, unsigned, unsigned long long *, unsigned *))
         dlsym((void *)-2, "IOConnectCallScalarMethod");
     const unsigned *task = (const unsigned *)dlsym((void *)-2, "mach_task_self_");
-    unsigned long long in = step;
-    unsigned svc;
-    int kr = -1;
-    if (!matching || !find || !sopen || !release || !call || !task) { wmsg("TORCH no IOKit"); return -1; }
+    static volatile int opening;
+    int kr = -1, i;
+    if (!matching || !find || !sopen || !release || !call || !task) return -2;
+    for (i = 0; !torch_conn && i < 100 && __sync_lock_test_and_set(&opening, 1); i++) usleep(10000);
     if (!torch_conn) {
-        svc = find(0, matching("SGXDriver543"));
+        unsigned conn = 0, svc = find(0, matching("SGXDriver543"));
         if (svc) {
-            kr = sopen(svc, *task, 0, &torch_conn);
+            kr = sopen(svc, *task, 0, &conn);
             release(svc);
         }
-        if (kr) { torch_conn = 0; wkv("TORCH", "open", (unsigned long)kr); return -1; }
+        if (!kr) torch_conn = conn;
     }
-    kr = call(torch_conn, 50, &in, 1, 0, 0);
+    __sync_lock_release(&opening);
+    return torch_conn ? call(torch_conn, sel, in, nin, out, nout) : kr;
+}
+static int torch_send(unsigned step)
+{
+    unsigned long long in = step;
+    int kr = svc_call(50, &in, 1, 0, 0);
     wkv("TORCH", "step", step);
     wkv("TORCH", "kr", (unsigned long)kr);
     return kr;
+}
+/* Run 221: which parts are switched on, and how often the cores wake (tools/xnushim_j3/smp.c, j3_power_read); then what the
+ * cores do (emmc.c, cpu_look): looks, core 0 in programs, core 0 idle, core 1 in programs, core 1 idle. */
+static void log_power(void)
+{
+    const volatile unsigned *w = (const volatile unsigned *)0xffff4bc0u;
+    unsigned long long v[16];
+    unsigned n = 16, i;
+    int kr = svc_call(52, 0, 0, v, &n);
+    if (kr) { wkv("POWER", "kr", (unsigned long)kr); return; }
+    wstr("[J3N] pwr0,1,2,slp,rst,asleep,eb0,eb1,rtc,mpll,ahb,apb,fiq0,fiq1,own1,ms|looks,u0,i0,u1,i1");
+    for (i = 0; i < 16; i++) { wstr(" "); whex((unsigned)v[i]); }
+    for (i = 1; i < 6; i++) { wstr(" "); whex(w[0] == 0x4a334355u ? w[i] : 0); }
+    wraw("\n", 1);
 }
 /* Apple's init gives up without a camera, and its dealloc needs what init made: a small leak instead. */
 static id rep_fl_init(id self, SEL cmd) { (void)cmd; return self; }
@@ -1362,7 +1382,7 @@ static void *sampler_main(void *arg)
         wtime("SAMPLE");
         { struct timeval tv = { 0, 0 }; gettimeofday(&tv, 0); wkv("CLOCK", "us", (unsigned long)tv.tv_usec); }
         if (launch_watch) { launch_watch--; if (ticks % 4) log_io(); }
-        if (!in_setup) { log_touch(); if (ticks % 4 == 0) { log_smp(); log_io(); log_battery(); log_screen(); log_perf(); log_gpu(); log_wifi(); } }
+        if (!in_setup) { log_touch(); if (ticks % 4 == 0) { log_smp(); log_io(); log_battery(); log_screen(); log_perf(); log_gpu(); log_wifi(); log_power(); } }
         for (i = 0; i < count; i++) {
             int info[10];
             unsigned ic = 10;

@@ -23,8 +23,8 @@ a884c943e9723e97fea7f09e6977aca6c814143a
 923c5e44a6a03c4a324f348a5629235b1f671daf
 # /usr/libexec/j3touchd (Run160: power button, no system sleep)
 373cac862105a38b61926ea97fe7033c0898329f
-# libj3probe.dylib (Run220: an app that hangs is closed after 20 to 60 s, not 2 hours)
-7c355250099b3c5325cfbdf0f578ae71cf7951b2
+# libj3probe.dylib (Run221: closes hung apps, logs what is switched on)
+4ee68586c7b6624750434a85d84761b74a860b18
 # /usr/libexec/j3gltest (Run161: OpenGL ES test, speed breakdown)
 f3aef2965aa300c433c398fd7a3763d484268f5b
 # Mali400GLDriverEX.bundle (Run219: passes the brightness slider to the kernel)

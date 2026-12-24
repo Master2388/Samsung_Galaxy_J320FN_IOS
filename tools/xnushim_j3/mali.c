@@ -844,6 +844,7 @@ static int allowed(void)
 }
 extern int j3_torch_set(uint32_t want);
 extern void j3_bright_set(uint32_t level);
+extern void j3_power_read(uint64_t *out);
 static void *torch_uc;
 
 static uint32_t part_len(int s) { return J3_GL >= 2 && !s ? BB_SLOTS * APP_POOL : client[s].parts > 1u ? client[s].parts * APP_POOL : APP_POOL; }
@@ -1152,6 +1153,13 @@ uint32_t exy_mali_external_method(void *self, uint32_t sel, struct ext_args *a, 
             return KR_BAD_ARG;
         torch_uc = self;
         return j3_torch_set((uint32_t)a->scalar_in[0]) ? KR_IO : KR_OK;
+    }
+    if (sel == 52u) {                   /* what is switched on: read only */
+        if (allowed() != 2 || !a->scalar_out || a->scalar_out_cnt < 16u)
+            return KR_BAD_ARG;
+        j3_power_read(a->scalar_out);
+        a->scalar_out_cnt = 16;
+        return KR_OK;
     }
     if (sel == 51u) {                   /* brightness, 0 to 1024 */
         if (allowed() != 1 || !a->scalar_in || a->scalar_in_cnt < 1u)
