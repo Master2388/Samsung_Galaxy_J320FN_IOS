@@ -319,13 +319,14 @@ static void net_iokit(void)
     if (!j3_display_service || kext_load("com.apple.iokit.IO80211Family"))
         return;
     net_state |= 8u;
-    chip = os_alloc("IOService");       /* About takes the address from a network controller's parent called wlan */
+    chip = os_alloc("IOService");       /* where MobileGestalt looks for the address */
     if (!chip || !svc_init(chip, 0))
         return;
     entry_name(chip, "wlan", 0);
     prop(chip, "local-mac-address", os_data(mac, 6));
     if (!svc_attach(chip, j3_display_service))
         return;
+    svc_register(chip, 0);              /* else a search by name does not find it */
     ctl = os_alloc("IOService");
     if (!ctl || !svc_init(ctl, 0))
         return;
@@ -337,6 +338,7 @@ static void net_iokit(void)
         return;
     prop(ctl, "IOModel", os_string("SC2331"));
     prop(ctl, "IOVendor", os_string("Spreadtrum"));
+    prop(ctl, "IOMACAddress", os_data(mac, 6));     /* SCNetworkInterface, and so About, reads it here */
     svc_register(ctl, 0);
     net_state |= 2u;
 

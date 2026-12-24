@@ -4683,9 +4683,7 @@ iOS's own Wi-Fi service runs on this phone for the first time.
   `wifid` (Run 194). There are no samples of Settings from this run.
 - Graphics: 40,168 jobs, 0 failed. Storage: no errors.
 
-## Run 197 (flashed 24 Dec, KERNEL and SYSTEM, started 11:25:48, result pending): About shows address, model and serial number; Settings without the loop
-
-**Untested until it has booted.**
+## Run 197 (booted 24 Dec 11:25:48, KERNEL and SYSTEM): About shows address, model and serial number; Settings without the loop
 
 - Read in `libMobileGestalt`: the Wi-Fi address is `local-mac-address` of a network controller's parent called `wlan` (or `sdio`); the model is
   `model-number` and the serial number `IOPlatformSerialNumber` of `IOPlatformExpertDevice`. None of the three was in iOS's saved answers on the phone.
@@ -4697,3 +4695,22 @@ iOS's own Wi-Fi service runs on this phone for the first time.
   `/var/mobile/Library/Logs/j3settings.log`, in case the loop is something else.
 - SYSTEM: three files changed. boot.img sha256 `64ec88ebd5b678b05c5c8cf480797406fa68d33c64fce7a789c4b3423eac7700`. All host tests pass.
 - **Expected:** the three lines in About; `Preferences` and `launchd` quiet with the Wi-Fi page open.
+
+**Result: the serial number shows, Settings is quiet; Wi-Fi address and model still empty. Last `[J3W] 00170017 0849ffdb 1f000000 00030002 00000000 00b40014 000d0000`.**
+
+- **Seen by the user:** serial number there, no Wi-Fi address, no model; everything smooth and normal.
+- **Proven:** the loop in Settings was `MCProfileConnection`: one connection skipped, and `Preferences` used 6.0 s of CPU instead of 236 s, `launchd` 6.8 s
+  instead of 28.5 s. 180 requests from iOS, no fault. Graphics: 40,002 jobs, 0 failed. Storage: no errors.
+- **Model, correction:** the line above that none of the three was in iOS's saved answers is wrong for the model; the wrong key was looked up. Run 196's
+  `/var/mobile/Library/Caches/com.apple.MobileGestalt.plist` holds an empty `ModelNumber`, saved before the kernel had one.
+- **Wi-Fi address (read in the code):** About does not ask `libMobileGestalt`. `-[AboutDataSource _macAddress]` takes the first `IEEE80211` interface of
+  `SCNetworkInterfaceCopyAll`, and that gets `IOMACAddress` from the *controller's* properties. Ours was only on the interface object.
+
+## Run 198: address on the controller, old saved model removed (built, not flashed yet)
+
+**Untested until it has booted.**
+
+- `wifi_net.h`: `IOMACAddress` on our controller as well. The `wlan` object is now registered, so that a search by name finds it.
+- `libj3probe.dylib`: removes the file with the saved answers once, when SpringBoard starts (marker `/var/mobile/Library/Caches/j3-model-cleared`); iOS writes a new one.
+- SYSTEM: one file changed. boot.img sha256 `57a5b7e5b7667d014613626ff9aafaf6ff39ede63989dcf36a46da8c250c406a`. All host tests pass.
+- **Expected:** Wi-Fi address and model in About.

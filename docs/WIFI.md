@@ -97,7 +97,7 @@ half has to be written new after Samsung's GPL driver (`drivers/net/wireless/sc2
    - 4c. **Done (Run 189):** main firmware and radio settings from a file on SYSTEM.
    - 4d. **Done (Run 193):** three scans in a row, 11 networks, no faults; the log gets only the number of networks, channels and signal strength.
 5. Wi-Fi in iOS:
-   - 5a. **Done (Run 196):** Settings > Wi-Fi lists the networks, and the switch works. It needed `en0` (Run 194), `wifid` without its reconnect loop (Run 195) and a device ID for `configd` (Run 196). Run 197 (built, not tested) stops the same loop in Settings.
+   - 5a. **Done (Run 196):** Settings > Wi-Fi lists the networks, and the switch works. It needed `en0` (Run 194), `wifid` without its reconnect loop (Run 195) and a device ID for `configd` (Run 196). Run 197 stopped the same loop in Settings.
    - 5b. Join a WPA2 network.
    - 5c. Internet: Safari, Maps.
 

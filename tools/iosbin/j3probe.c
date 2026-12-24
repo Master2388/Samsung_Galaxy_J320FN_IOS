@@ -1446,6 +1446,18 @@ static void clear_old_wallpaper(void)
     wkv("WALLPAPER", "old copies removed", done);
 }
 
+/* iOS saved its answers about the device while the kernel had no model number yet, and uses them again until the file is gone.
+ * Remove it once (Run 198); iOS writes a new one.  The marker lies beside it. */
+#define MGFILE "/var/mobile/Library/Caches/com.apple.MobileGestalt.plist"
+static void clear_old_answers(void)
+{
+    extern int unlink(const char *);
+    int fd = open("/var/mobile/Library/Caches/j3-model-cleared", 0x0a01 /* WRONLY|CREAT|EXCL */, 0644);
+    if (fd < 0) return;
+    close(fd);
+    wkv("GESTALT", "old answers removed", unlink(MGFILE) == 0);
+}
+
 /* The switcher's card of the home screen: when the animation ends, iOS on older chips (this one passes for an A5) hides the
  * live icons and shows a picture of the card, which has no icons here.  Keep the live view, as on newer chips.
  * Run 171 changed the switcher of iOS 8 (SBAppSwitcherController), which iOS 9 does not use. */
@@ -1479,6 +1491,7 @@ __attribute__((constructor)) static void probe_init(void)
     start_sampler();
     install_class("SBFDeviceLockController", "_selectDeviceLockModel", (IMP)rep_select_model, (IMP *)&orig_select_model);
     clear_old_wallpaper();
+    clear_old_answers();
     install_inst("SBSoundController", "_playAVItem:forSound:", (IMP)rep_play_av, (IMP *)&orig_play_av);
     install_class("SBSwitcherMetahostingHomePageContentView", "_usesSnapshots", (IMP)rep_home_snap, (IMP *)&orig_home_snap);
     install_inst("SBFStaticWallpaperView", "_setupWallpaperImage:treated:forceNoTreatment:", (IMP)rep_wp_setup, (IMP *)&orig_wp_setup);
