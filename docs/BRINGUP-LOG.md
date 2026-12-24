@@ -4759,7 +4759,7 @@ iOS's own Wi-Fi service runs on this phone for the first time.
 - 0 failed transfers to the Wi-Fi chip; 29,910 GPU jobs, 0 failed; storage: 0 errors.
 - **Next:** repeat the message until `wifid` has fetched the result, count the joins, and do the key exchange.
 
-## Run 202 (built 24 Dec, KERNEL only, not flashed yet): the WPA2 key exchange
+## Run 202 (flashed 24 Dec, KERNEL only, started 13:01:44, result pending): the WPA2 key exchange
 
 **Untested until it has booted.**
 
