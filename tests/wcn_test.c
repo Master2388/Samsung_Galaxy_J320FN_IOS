@@ -93,6 +93,12 @@ int main(void)
         memset(&s, 0, sizeof(s));
         wcn_take(&s, rx, n);
         assert(s.other_first == 0x190 && s.other_last == 0x190 && !s.open_ok && s.done == 1);
+        {   /* the end of a scan as this firmware reports it: a scan report with 1 in front and no frame */
+            static const uint32_t e[5] = { 0, 0, 0x00088a00u, 1, 0 };
+            memset(&s, 0, sizeof(s));
+            wcn_take(&s, e, sizeof(e));
+            assert(s.done == 1 && s.messages == 1 && !s.frames && !s.nets && !s.other_first);
+        }
         for (cut = 0; cut < n; cut++) {                         /* cut off anywhere: never reads past the end */
             uint32_t *c = malloc((cut + 3) & ~3u);
             memcpy(c, rx, cut);

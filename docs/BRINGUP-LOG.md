@@ -4600,12 +4600,21 @@ As Run 190, with two changes in `wifi.c` and `wcn_msg.h`:
   driver does not know; Run 191 had two as well.
 - 0 of 188,223 drawing jobs failed; storage healthy.
 
-## Run 193 (flashed 24 Dec, KERNEL only, started 02:00:42, result pending): the data line can be read
-
-**Untested until it has booted.**
+## Run 193 (booted 24 Dec 02:00:42, KERNEL only): three scans, 11 networks, no faults
 
 - GPIO 132 is made readable and an input; with a silent line the driver looks every 0.1 s instead of every second.
 - A scan without an end no longer stops the test: always three scans, 8 s each at most.
 - The log gets the numbers of the first and the last unknown message, the time of the last data, and whether the data line works.
 - **Expected:** step `16`, error `00`, scans `03`, flag 32 set.
 - **Only KERNEL changes.** boot.img sha256 `e375147c60f4d624e5b310f7c72a023e9a4f82a26a60ea6faaf46530b9ff44c0`. All host tests pass.
+
+**Result: scanning works. `[J3W] 00176115 0b26ffdb 57fa003c ecf70090 00000000 29620027 2e907f59`.**
+
+- **Proven:** three scans in 32.6 s without one fault; the chip answered all 60 wake-ups; data came only while GPIO 132 was high, so that line works.
+  11 networks in 38 frames, channels 1, 5, 6, 8, 11 and 13; strongest signal -37.
+- **Error `61` was wrong:** in Samsung's driver (`cfg80211_report_scan_frame`) a scan report whose first byte is 1 is the end of the scan. The driver
+  skipped it and waited for another message. The numbers fit: 46 messages = 38 frames, 4 answers, 1 version report (event 144) and 3 left, one for
+  each scan. That event 144 came only once is assumed; the log has only its number.
+- The last data of the third scan came about 0.5 s after it was asked for: 13 channels take about half a second.
+- **Fixed, not yet run:** `wcn_msg.h` takes that report as the end, with a test.
+- 0 of 76,208 drawing jobs failed; storage healthy.

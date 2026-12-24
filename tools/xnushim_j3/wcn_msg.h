@@ -55,6 +55,8 @@ static void wcn_scan_frame(struct wcn_seen *s, const volatile uint32_t *p, uint3
     ch = wcn_h(p, o + 2u);
     sig = (int16_t)wcn_h(p, o + 4u);
     len = wcn_h(p, o + 6u);
+    if (wcn_b(p, o) == 1u)              /* this firmware ends a scan so, not with EV_SCAN_DONE (Run 193) */
+        s->done = 1;
     if (wcn_b(p, o) != 0 || len < 37u || len + 8u > n)
         return;
     if (!s->frames || sig > s->best)
