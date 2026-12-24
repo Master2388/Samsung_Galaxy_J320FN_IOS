@@ -20,7 +20,7 @@ analysis and differences from those Qualcomm/Exynos ports.
 | M2 SPRD sdhost eMMC driver, partition/rootfs layout | **validated on SM-J320FN** (Runs 3–5): CID/CSD/EXT_CSD, 7456 MB eMMC, full 27-partition GPT map, 24 MHz SDR12, CMD18 multi-block reads, KERNEL header + ext4 SYSTEM superblock verified, CMD24 write + non-destructive CACHE save/restore PASS |
 | M3 patched iOS 9.3.5 iPhone4,1 kernelcache + SC9830 shim boots | **done (Run 149)**. **M3a done** (`docs/M3A-FIRMWARE.md`); **M3b done (Run 24)**: XNU boots with console, timers/FIQ, IOKit kexts (corecrypto POST, AppleKeyStore, AIC, AppleS5L8940XIO, AppleFSCompression) and waits for HFS root media (`docs/M3B-XNU-SHIM.md`, `docs/BRINGUP-LOG.md`); **M3c done (Run 26)**: eMMC md0 rootfs + md1 /private/var mounted, launchd runs; **M3d done (Run 149)**: iOS starts through to the Home Screen, 1 to 2 minutes after a reboot. Setup and activation are skipped (`docs/BRINGUP-LOG.md`) |
 | M4 framebuffer/HID/storage + launchd/backboardd/Lock Screen | **done (Run 154)**: display, eMMC storage, touch, home and volume buttons, launchd, backboardd and the Lock Screen all work. The power button switches the screen off and on (Run 160) |
-| M5 SpringBoard/Home Screen, Mali-400 MP2 GPU (Mesa Lima), daily drivers | **in progress**. Done: Home Screen and several apps (Run 149 on), two CPU cores (Run 152), battery level and charging symbol (Run 155), date and time from the phone's own clock (Run 159), flashlight (Run 160), 4.9 GB of storage (Run 161), the screen put together by the GPU (Run 162), wallpaper (Run 167), app switcher (Run 172), stopwatch and timers (Run 177), apps with OpenGL drawing on the GPU, up to 56 pictures a second (Runs 178 to 184), Settings > About (Run 198), web pages in Safari over a lasting Wi-Fi connection (Run 206). To do: map tiles, sound, faster app opening, charging control, real sleep |
+| M5 SpringBoard/Home Screen, Mali-400 MP2 GPU (Mesa Lima), daily drivers | **in progress**. Done: Home Screen and several apps (Run 149 on), two CPU cores (Run 152), battery level and charging symbol (Run 155), date and time from the phone's own clock (Run 159), flashlight (Run 160), 4.9 GB of storage (Run 161), the screen put together by the GPU (Run 162), wallpaper (Run 167), app switcher (Run 172), stopwatch and timers (Run 177), apps with OpenGL drawing on the GPU, up to 56 pictures a second (Runs 178 to 184), Settings > About (Run 198), web pages in Safari over a lasting Wi-Fi connection (Run 206), Maps with streets (Run 207). To do: sound, faster app opening, charging control, real sleep |
 | M6 Camera, mobile network and the remaining hardware | **future plans, not started**: rear and front camera, video, calls, SMS and mobile data, Bluetooth, GPS, NFC, cores 3 and 4 (`docs/MILESTONES.md`) |
 
 There is **no UART cable** requirement: M1 uses the AMOLED as its console,
@@ -39,14 +39,14 @@ supply your own legal iOS 9.3.5 IPSW and stock firmware/backups.
 
 ## What works and what does not
 
-As of Run 206 (24 December 2026). Every run is described in
+As of Run 207 (24 December 2026). Every run is described in
 [`docs/BRINGUP-LOG.md`](docs/BRINGUP-LOG.md).
 
 | Works | Not yet |
 |---|---|
 | Lock Screen, Home Screen, search, keyboard, app switcher (Run 172) | Apps take about a second to open |
 | Control Center (Run 163), opened by a workaround | iOS's own detection of the swipe for it |
-| Settings, Calculator, Clock, Calendar, Health; Safari with web pages (Run 205), Weather and Stocks with data from the internet (Run 204), finding cities in Weather and Notes (Run 206) | Maps shows no map tiles; Notes crashes once at the iCloud sign-in, Camera does not start, some apps have black bars |
+| Settings, Calculator, Clock, Calendar, Health; Safari with web pages (Run 205), Weather and Stocks with data from the internet (Run 204), finding cities in Weather and Notes (Run 206), Maps with streets and the right colours (Run 207) | New map tiles take a while to appear; Notes crashed once at the iCloud sign-in (Run 206), Camera does not start, some apps have black bars |
 | Clock: stopwatch and timers (Run 177) | Timers end without a sound; do not set alarms yet: they need sound too |
 | Date and time from the phone's own clock (Run 159) | Time changes made in iOS are not saved to that clock |
 | The graphics chip puts the screen together (Run 162) and draws for apps that use OpenGL: Maps, and a test cube at 56 pictures a second (Run 184) | Fully smooth: often 35 to 50 pictures a second, fewer at busy moments. Ordinary apps and the Home Screen still draw their parts with the CPU. All apps share one set of graphics memory tables |

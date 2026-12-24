@@ -4851,9 +4851,28 @@ iOS's own Wi-Fi service runs on this phone for the first time.
 - 83,958 GPU jobs, 0 failed; storage: file system check without errors.
 - **Next (Run 207):** make these shaders usable, log refused shaders; log why Notes crashes.
 
-## Run 207 (flashed 24 Dec, KERNEL and SYSTEM, started 15:02:10, result pending): Maps' shaders, and why Notes ends
+## Run 207 (booted 24 Dec 15:02:10, KERNEL and SYSTEM): Maps shows its map
 
-**Untested until it has booted.** So far checked on the Mac only; both partitions were read back and match.
+**Result: Maps draws streets with the right colours.** It moves smoothly and without flicker. New tiles take a while to load.
+Everything else behaves as before. Both partitions were read back after writing and matched.
+
+Proven:
+
+- The chip can read the picture: all three checks in the cube app are right (over a clear, over an earlier picture, twice in one go),
+  with red, green and blue in the right order. Mesa's notes on this instruction are correct.
+- Not one shader or program was refused in Maps, and one that reads the picture was in use. 45,109 GPU jobs, 0 failed.
+- Tiles are saved: 47 in the map database, 10 before. During this visit to Maps at least 37 tiles (about 0.33 MB) came in over 32 s.
+- `geod`, Apple's tile downloader, used 10.8 s of processor time, Maps itself 7.9 s.
+- Wi-Fi stayed connected: 6,106 packets sent, 6,541 received. **42 were lost in our driver** (none in Run 206), and for up to 119 ms
+  the chip had no free channel.
+
+Not proven, still a guess:
+
+- Before this run the shaders were refused. It fits, but was never logged.
+- Why new tiles are slow. Candidates: the lost packets (each makes the other side wait and send again), `geod`'s own work, slow
+  storage. The counter does not tell sending from receiving; the likeliest place is the full sending queue (128 packets) while the
+  chip has no free channel. There were also far more packets than the saved tiles explain; their sizes are not logged.
+- Why Notes crashed in Run 206: the iCloud page did not come up this time, so nothing ended. The crash log was in place.
 
 Found before building:
 
