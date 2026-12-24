@@ -4683,7 +4683,7 @@ iOS's own Wi-Fi service runs on this phone for the first time.
   `wifid` (Run 194). There are no samples of Settings from this run.
 - Graphics: 40,168 jobs, 0 failed. Storage: no errors.
 
-## Run 197: About shows address, model and serial number; Settings without the loop (built, not flashed yet)
+## Run 197 (flashed 24 Dec, KERNEL and SYSTEM, started 11:25:48, result pending): About shows address, model and serial number; Settings without the loop
 
 **Untested until it has booted.**
 
