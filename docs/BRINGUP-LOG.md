@@ -4794,7 +4794,7 @@ iOS's own Wi-Fi service runs on this phone for the first time.
 - 27,383 GPU jobs, 0 failed; storage: file system check without errors.
 - **Next:** switch on `mDNSResponder`, its helper, `networkd` and `networkd_privileged`. `/private/var/networkd` has to belong to user 24 (`_networkd`); our start program gives it to root.
 
-## Run 204 (built 24 Dec, KERNEL and SYSTEM, not flashed yet): iOS's network services are switched on
+## Run 204 (flashed 24 Dec, KERNEL and SYSTEM, started 13:50:24, result pending): iOS's network services are switched on
 
 **Untested until it has booted.**
 
