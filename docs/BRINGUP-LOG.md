@@ -4969,7 +4969,7 @@ in all logs up to Run 209 means nothing. None of the 145 Maps shaders that compi
 Still a guess: that the changed `geod` of Run 208 keeps the streets away. Between Run 207 and Run 208 only `geod`, `libj3wifid.dylib` and the
 Wi-Fi driver changed.
 
-## Run 210 (built 24 Dec, KERNEL and SYSTEM, not flashed yet): Apple's own `geod` again, and where the chip wants to write
+## Run 210 (flashed 24 Dec, KERNEL and SYSTEM, started 16:12:15, result pending): Apple's own `geod` again, and where the chip wants to write
 
 **Untested until it has booted.**
 
