@@ -5385,7 +5385,7 @@ Both only while the screen is black, and both end with the first picture after t
   the screen on 90 to 200 a second. So timers of iOS often ran late: up to about 2 ms with the screen on, 25 ms with it off, and before Run 167 up to 25 ms always.
 - Still a guess: how much smoother or more economical the phone gets with this fixed. The fix: when a timer that has already gone off is set anew, keep its interrupt waiting.
 
-## Run 225 (flashed 25 Dec, KERNEL only, started 00:53:14, result pending): timers of iOS no longer go off late
+## Run 225 (flashed 25 Dec, KERNEL only, started 00:53:14): timers of iOS no longer go off late
 
 - `decr.h` (new, was part of `exy_set_decrementer`): before the timer is set anew, look whether its interrupt is still waiting in the interrupt controller. If so, keep it
   waiting (`GICD_ISPENDR`), so that the handler runs as soon as interrupts are allowed and the kernel serves the timers that are due. Both cores.
@@ -5396,3 +5396,20 @@ Both only while the screen is black, and both end with the first picture after t
 - To make room in the small area for early code: the restart function moved to the later area, and the green block at the bottom during start-up blinks instead of moving.
 - `[J3N]` 0x5733 and 0x5734, word 5: bits 15:4 count the interrupts kept, / 16.
 - **Risk:** every wait on the phone depends on this code. If it is wrong, the phone may freeze or be slow from the start. Then Run 224 can be put back from TWRP.
+
+**Result (var228, about 14 minutes of iOS, unplugged): the fix works.** User report: apart from the first time, swiping on the lock screen is much smoother; nothing abnormal.
+
+| Each core | Run 224 | Run 225 |
+|---|---|---|
+| Ends of its rest by its own timer, screen off | 1,100 to 1,250 a second | about 200 a second |
+| Looks that found a timer overdue, screen off | about 40 a second (nearly all) | 1 to 2 a second |
+| The same, screen on, hardly used | 170 to 180 a second | 17 to 28 a second |
+| Rested, screen off | 88 to 90 % | 92 % |
+
+- **Current:** screen off with Wi-Fi on 220 to 222 mA (Run 223: 223 to 229). Screen on, Home Screen, not touched, Wi-Fi on: 363 to 366 mA. There is no earlier value
+  under the same conditions to compare that with (Run 224 was on the charger).
+- The 200 timers a second on each core are ones that somebody asked for; some are our Wi-Fi driver, which looks for data every 10 ms.
+- **Start-up is not faster:** the user saw the lock screen after about 1 minute, but by the log iOS built it 55.7 s after its start, and 55.5 s in Run 224.
+- **The fix does not work until the cores rest.** Overdue timers stayed at 54 to 156 a second until about 215 s, then fell. Before that an idle core runs round its loop and sets the timer
+  anew each time, so the smallest value (10 ticks) never runs out. The first swipe came at 89 s. That fits the stutter of the first swipe (likely, not proven), and means
+  that start-up itself still runs with late timers.
