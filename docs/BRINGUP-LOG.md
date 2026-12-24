@@ -5329,3 +5329,18 @@ Both only while the screen is black, and both end with the first picture after t
   The note in Run 151 that the idle code "has no WFI" was wrong too: it had one, and we had removed it.
 - Still a guess: that this loop is the largest part of the 215 mA (likely, not measured), and why WFI froze the phone. First suspect: the chip's power management
   switches a core, or the whole processor block, off when it waits, unless told not to (Run 151 already noted a core's auto-shutdown bit).
+
+## Run 223 (built 25 Dec, KERNEL only, not flashed): idle cores really rest while the screen is off
+
+- **Likely reason for the freeze of Run 125** (from Samsung's `pm-scx35.c`, not proven): this chip can stop the clock of the whole processor block when all its cores
+  wait. The interrupt controller, which has to wake them, is in that block. Samsung opens a second way to wake it; this port has none. The chip can also take the power
+  from a waiting core, the block or the bus.
+- `rest.h` (new): when the screen has been dark for 3 s, all these settings are switched off (10 registers, only the listed bits) and read back. If one bit stays, the
+  cores never rest. Otherwise the idle routine executes a real WFI again. With the first picture after that it goes back to the loop.
+- The kernel's WFI (0x800c838c, a nop since Run 125) now branches to `exy_idle_wait` (`taps.S`). Interrupts are masked there, so one that is already waiting ends the
+  WFI at once. The debug timer still wakes the cores every 25 ms.
+- Start-up and use with the screen on are unchanged, apart from that branch.
+- `[J3N]`: of three lines one is as before, one shows the rest settings from before the first rest, one those of now, with the number of rests of each core.
+- **Tested on the Mac:** `tests/rest_test.c` (only the listed bits change, a bit that stays means no rest, screen on ends it, clock wrap); the branch and the code it
+  leads to checked in the finished image; all host tests pass.
+- **Risk:** the phone may freeze with the screen off. Then battery out, and Run 222 can be put back from TWRP.

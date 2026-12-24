@@ -399,6 +399,8 @@ static int vbl_gated_action(void *owner, void *a0, void *a1, void *a2, void *a3)
 
 extern void j3_smp_publish(void);
 extern void j3_mali_dark(void);
+extern void j3_rest_care(uint32_t dark, uint32_t now);
+extern volatile uint32_t exy_rest;          /* smp.c: idle cores may rest */
 
 /* 60 times a second, only from the tick below */
 static void panel_care(void)
@@ -410,6 +412,7 @@ static void panel_care(void)
     panel_tick(!ds.dark, bright, pace_now());
     if (ds.dark)
         j3_mali_dark();
+    j3_rest_care(ds.dark, pace_now());
     now = panel.state | panel.sleeps << 4 | panel.fails << 24 | panel.broken << 31;
     if (now != told || panel.sets != told_sets) {
         told = now;
@@ -606,7 +609,7 @@ void exy_clcd_swap_begin(uint8_t *self)
         ds.empty++;
         go_dark();
     } else if (nz && ds.dark) {
-        ds.dark = j3_dark = 0;
+        ds.dark = j3_dark = exy_rest = 0;
         ds.ons++;
         disp_publish();
     }

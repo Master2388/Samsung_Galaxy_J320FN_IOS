@@ -85,6 +85,27 @@ void j3_smp_publish(void)
 /* What is switched on, for j3probe's line [J3N] (Run 221).  Only reads, and only registers that stay on.
  * Power: PMU 0xbc to 0xc4, four bits per part of the chip, 0 = on, 7 = off (__regs_pmu_apb_rf.h in Samsung's source). */
 extern volatile uint32_t j3_chip_log;
+volatile uint32_t exy_rest;                                     /* idle cores may rest (taps.S) */
+volatile uint32_t exy_rests[2][16] __attribute__((aligned(64)));
+static uintptr_t rest_va[2];
+static uint32_t rest_rd(uint32_t b, uint32_t off) { return rd(rest_va[b] + off); }
+static void rest_wr(uint32_t b, uint32_t off, uint32_t v) { wr(rest_va[b] + off, v); __asm__ volatile("dsb" ::: "memory"); }
+#include "rest.h"
+static int rest_maps(void)
+{
+    if (!rest_va[0])
+        rest_va[0] = ml_io_map(AP_AHB_PA, 0x4000u);
+    if (!rest_va[1])
+        rest_va[1] = ml_io_map(PMU_PA, 0x4000u);
+    return rest_va[0] && rest_va[1];
+}
+/* disp.c, 60 times a second */
+void j3_rest_care(uint32_t dark, uint32_t now)
+{
+    if (rest_maps())
+        exy_rest = rest_tick(dark, now);
+}
+
 void j3_power_read(uint64_t *out)
 {
     static const struct { uint32_t pa; uint16_t off[6]; uint8_t n; } from[4] = {
@@ -100,6 +121,21 @@ void j3_power_read(uint64_t *out)
             va[i] = ml_io_map(from[i].pa, 0x1000u);
         for (k = 0; k < from[i].n; k++)
             out[n++] = va[i] ? rd(va[i] + from[i].off[k]) : 0xffffffffu;
+    }
+    /* Run 223: the words 1 to 10 hardly ever change, so of three calls one shows them, one the rest settings as they were before
+     * the first rest, one as they are now.  Marks: word 5 = 0x57310000 or 0x57320000 | state << 8; word 10 = rests of core 0 or 1. */
+    static uint32_t turn;
+    k = turn++ % 3u;
+    if (k && rest_maps()) {
+        rest_look();
+        for (i = 0; i < 8u; i++) {      /* registers 3 and 4 (one bit each) are in the mark */
+            static const uint8_t which[8] = { 0, 1, 2, 5, 6, 7, 8, 9 };
+            n = i < 4u ? 1u + i : 2u + i;
+            out[n] = k == 1u ? rest.was[which[i]] : rest_rd(rest_reg[which[i]].block, rest_reg[which[i]].off);
+        }
+        out[5] = 0x57300000u | k << 16 | rest.state << 8 | exy_rest << 4 |
+                 ((k == 1u ? rest.was[3] : rest_rd(0, 0x44u)) & 1u) | ((k == 1u ? rest.was[4] : rest_rd(0, 0x48u)) & 1u) << 1;
+        out[10] = exy_rests[k - 1u][0];
     }
     out[11] = j3_chip_log;              /* since Run 222, in place of the serial port clocks: the graphics chip's sleep (chip.h) */
     out[12] = exy_fiq_sample[4];        /* timer interrupts of each core */

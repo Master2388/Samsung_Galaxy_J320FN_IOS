@@ -85,3 +85,26 @@ exy_div0_usec:
         bx      lr
 1:      movs    r0, #0
         bx      lr
+
+/* The wait in the kernel's idle helper (0x800c835c, entered with interrupts masked, so one that is already there ends the WFI at
+ * once).  Its WFI at 0x800c838c, a nop since Run 125, branches here (mkxnu_j3.py).  Rests only when exy_rest is set (rest.h).
+ * May use r3 and r12: the helper is called from C and keeps its own values in r0 to r2. */
+        .arm
+        .balign 4
+        .global exy_idle_wait
+exy_idle_wait:
+        ldr     r3, =exy_rest
+        ldr     r3, [r3]
+        cmp     r3, #0
+        beq     1f
+        mrc     p15, 0, r3, c0, c0, 5
+        and     r3, r3, #3
+        ldr     r12, =exy_rests         @ how often, one cache line for each core
+        add     r12, r12, r3, lsl #6
+        ldr     r3, [r12]
+        add     r3, r3, #1
+        str     r3, [r12]
+        dsb
+        wfi
+1:      ldr     pc, =0x800c8390
+        .ltorg

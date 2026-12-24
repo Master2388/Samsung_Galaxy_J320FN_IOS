@@ -101,9 +101,6 @@ KPATCH = {
     # regions so IOSurfaceCreate falls back to system RAM.
     0x80616806: (bytes.fromhex("d0b1"), bytes.fromhex("1ae0")),
     0x80616850: (bytes.fromhex("e0b1"), bytes.fromhex("1ce0")),
-    # Run 125: replace only the idle-loop WFI instruction with a NOP
-    # (keep the surrounding helper/delay/ACTLR sequence intact).
-    0x800c838c: (bytes.fromhex("03f020e3"), bytes.fromhex("00f020e3")),
 }
 
 HOOKS = {
@@ -738,6 +735,10 @@ def build(cmdline, emmc_root=False, emmc_var=False, trust_cache=()):
         put(tc_phys, tc)
         put(syms["exy_tc_head"], struct.pack("<I", tc_phys))
     put(DRV_AREA[0], drv)
+    # The idle helper's WFI (a nop since Run 125): b exy_idle_wait, ARM to ARM (taps.S)
+    site, d = 0x800c838c, syms["exy_idle_wait"] - (0x800c838c + 8)
+    assert img[site - start:site - start + 4] == bytes.fromhex("03f020e3") and not d & 3 and abs(d) < 1 << 25, "idle WFI moved"
+    put(site, struct.pack("<I", 0xea000000 | (d >> 2 & 0xffffff)))
     # pmap_startup: cmp r9, r3; beq 0x800330f2 -> bl exy_page_skip (Thumb to Thumb)
     site, old = 0x80033086, bytes.fromhex("994533d0")
     assert img[site - start:site - start + 4] == old, "pmap_startup loop moved"
