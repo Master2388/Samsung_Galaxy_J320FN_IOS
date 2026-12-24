@@ -239,7 +239,8 @@ void exy_debug_poll(void)
             cpu_look();
             if (exy_smp_status[0] == 4u)
                 *(volatile uint32_t *)(gicd + 0xf00u) = (2u << 16) | 15u;
-            if (++fine < 12u) {
+            /* Screen off (Run 222): only every 25 ms, as before Run 167.  Every 2 ms was 500 wake-ups a second for each core. */
+            if (!j3_dark && ++fine < 12u) {
                 sc[0] = sc[3] + 2u;
                 sc[2] = 1u;
                 return;
@@ -261,7 +262,7 @@ void exy_debug_poll(void)
             if (i)
                 *(volatile uint32_t *)(gicd + 0xf00u) = (2u << 16) | 15u;
         }
-        step = exy_display_active && exy_ncpus > 1u ? 2u : 25u;
+        step = exy_display_active && exy_ncpus > 1u && !j3_dark ? 2u : 25u;
         if (++part < 10u) {
             sc[0] = sc[3] + step;
             sc[2] = 1u;

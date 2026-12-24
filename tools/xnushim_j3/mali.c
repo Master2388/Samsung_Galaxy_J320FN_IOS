@@ -152,26 +152,17 @@ uint32_t j3_mali_publish(void) { return 0; }
 volatile uint32_t j3_scan_binds, j3_mali_stat[8], j3_mali_perf[10], j3_mali_cycles[2];
 uint32_t j3_scan_lookup(uint32_t surf) { (void)surf; return 0; }
 uint32_t j3_mali_queued(void) { return 0; }
+volatile uint32_t j3_chip_log;
+void j3_mali_dark(void) { }
 int j3_mali_done(uint32_t seq) { (void)seq; return 1; }
 #else
 #define GPU_PA      0x60000000u
-#define M_L2        0x1000u
-#define M_MMU(i)    (0x3000u + 0x1000u * (i))   /* 0 = geometry, 1 and 2 = pixel processors */
-#define M_PP(i)     (0x8000u + 0x2000u * (i))
-#define PP_STATUS   0x1008u
-#define PP_CTRL     0x100cu
-#define PP_RAW      0x1020u
-#define PP_CLEAR    0x1024u
-#define PP_MASK     0x1028u
-#define PP_LIMIT    0x1088u
-#define PP_ERRORS   0x0f18u
 #define GP_CMD      0x20u
 #define GP_RAW      0x24u
 #define GP_CLEAR    0x28u
 #define GP_MASK     0x2cu
 #define GP_ERRORS   0x706e44u
 #define GP_NO_ROOM  0x4u
-#define MS(n)       ((n) * 32768u / 1000u + 1u)
 
 #define ml_io_map         ((uintptr_t (*)(uintptr_t, uint32_t))0x800c0bf5)
 #define ioservice_start    ((int  (*)(void *, void *))0x80332405)
@@ -245,60 +236,7 @@ static inline void wr(uintptr_t a, uint32_t v)
 }
 static inline uint32_t ticks(void) { return ~rd(gpt0 + 0x30u); }
 
-/* Spin for a short while, then let other threads run between looks. */
-static int wait_reg(uintptr_t a, uint32_t mask, uint32_t want, uint32_t limit)
-{
-    uint32_t t0 = ticks(), t;
-    for (;;) {
-        t = ticks() - t0;
-        if ((rd(a) & mask) == want)
-            return 0;
-        if (t >= limit)
-            return -1;
-        if (t > MS(4))
-            iosleep(1);
-    }
-}
-
-static int l2_clear(void)
-{
-    wr(gpu + M_L2 + 0x10u, 1u);
-    return wait_reg(gpu + M_L2 + 0x08u, 1u, 0, MS(10));
-}
-
-static uint32_t stuck;                  /* a part did not take its reset: chip_restart() */
-static int mmu_on(uint32_t i)
-{
-    uintptr_t m = gpu + M_MMU(i);
-    wr(m + 8u, 6u);
-    if (wait_reg(m, ~0u, 0, MS(10)))
-        return -1;
-    wr(m + 0x1cu, 0);
-    wr(m, WORK_PA);
-    wr(m + 8u, 4u);
-    wr(m + 8u, 0);
-    return wait_reg(m + 4u, 1u, 1u, MS(10));
-}
-
-static int pp_reset(uint32_t i)
-{
-    uintptr_t p = gpu + M_PP(i);
-    uint32_t t0;
-    wr(p + PP_LIMIT, 0xc0ffe000u);
-    wr(p + PP_MASK, 0);
-    wr(p + PP_CTRL, 1u);
-    (void)wait_reg(p + PP_STATUS, 1u << 4, 1u << 4, MS(10));    /* reset it even if its bus does not stop (Run 208) */
-    wr(p + PP_CTRL, 1u << 5);
-    t0 = ticks();
-    do {
-        wr(p + PP_LIMIT, 0xc01a0000u);
-        if (ticks() - t0 > MS(10))
-            return -1;
-    } while (rd(p + PP_LIMIT) != 0xc01a0000u);
-    wr(p + PP_LIMIT, 0);
-    wr(p + PP_CLEAR, 0x1fffu);
-    return 0;
-}
+#include "chip.h"
 
 static int gp_reset(void)
 {
@@ -365,25 +303,9 @@ static uint32_t run_gp(const uint32_t *r)
 
 /* Clock: 256 MHz while starting (gpu.c), 384 MHz after the first job (Run 163: no failures).  Only between jobs.
  * After any failed job back to 256 MHz for good. */
-#define GPU_APB_PA  0x60100000u
-#define CLK_LOW     2u
-#define CLK_HIGH    4u
-#define CLK_WAIT    0u
 /* for the log: [4..7] full-screen jobs, their ticks, other jobs, their ticks;
  * [8] clock register, [9] low half: sleeps while waiting for pixels; high half: the chip was finished first */
 volatile uint32_t j3_mali_perf[10], j3_mali_cycles[2];
-static uintptr_t apb, pmu;
-static uint32_t clk_high, clk_t0;
-
-static void set_clock(uint32_t sel)
-{
-    uint32_t t0;
-    wr(apb + 4u, (rd(apb + 4u) & ~0x37u) | sel);
-    __asm__ volatile("dsb" ::: "memory");
-    for (t0 = ticks(); ticks() - t0 < 5u;)      /* Samsung waits 100 us */
-        ;
-    j3_mali_perf[8] = rd(apb + 4u);
-}
 static void clock_step(uint32_t failed)
 {
     static uint32_t given_up;
@@ -397,72 +319,6 @@ static void clock_step(uint32_t failed)
         clk_high = 1;
         set_clock(CLK_HIGH);
     }
-}
-
-/* Page tables, cache and all cores from the start; 0 = they answer. */
-static int chip_on(void)
-{
-    uint32_t i;
-    if (l2_clear())
-        return -2;
-    wr(gpu + M_L2 + 0x1cu, 3u);
-    wr(gpu + M_L2 + 0x18u, 0x1cu);
-    for (i = 0; i < 1u + PPS; i++)
-        if (mmu_on(i))
-            return -3;
-    for (i = 0; i < PPS; i++)
-        if (pp_reset(i))
-            return -4;
-    return 0;
-}
-
-/* Run 208: a pixel core hung, did not take its own reset, and every picture after it failed.  So the whole chip: first its
- * reset line, then off and on, as gpu.c switches it on.  Worker only, between jobs. */
-#define PMU_APB_PA   0x402b0000u
-#define PMU_GPU_CFG  0x20u              /* bit 25: off */
-#define PMU_SOFT_RST 0xb0u              /* bit 4: graphics */
-#define PMU_STATUS0  0xbcu              /* 27:24: 0 = on */
-#define PMU_SET      0x1000u
-#define PMU_CLR      0x2000u
-static uint32_t restarts;
-static int chip_restart(void)
-{
-    uint32_t off, way;
-    int e = -1;
-    if (!pmu || !apb)
-        return -1;
-    restarts++;
-    for (way = 0; way < 2u && e; way++) {
-        wr(pmu + PMU_SET + PMU_SOFT_RST, 1u << 4);
-        if (way) {
-            wr(pmu + PMU_SET + PMU_GPU_CFG, 1u << 25);
-            iosleep(5);
-            wr(pmu + PMU_CLR + PMU_GPU_CFG, 1u << 25);
-        }
-        iosleep(2);
-        if (wait_reg(pmu + PMU_STATUS0, 0xfu << 24, 0, MS(20)))
-            continue;
-        wr(pmu + PMU_CLR + PMU_SOFT_RST, 1u << 4);
-        iosleep(2);
-        set_clock(CLK_LOW);
-        clk_high = 0;
-        clk_t0 = ticks();
-        wr(gpu + 0x200cu, 0);           /* the chip's own power switch, see gpu.c */
-        wr(gpu + 0x201cu, 0xffffu);
-        off = rd(gpu + 0x2008u);
-        if (off) {
-            wr(gpu + 0x2018u, 1u);
-            wr(gpu + 0x2000u, off);
-            if (wait_reg(gpu + 0x2010u, 1u, 1u, MS(20)))
-                continue;
-            wr(gpu + 0x2018u, 1u);
-        }
-        e = chip_on();
-    }
-    /* for the log: restarts 14:9, 15 = the last one did not help */
-    j3_mali_stat[7] = (j3_mali_stat[7] & 0xffff01ffu) | restarts << 9 | (e ? 0x8000u : 0);
-    stuck = e != 0;                     /* then again after the next job */
-    return e;
 }
 
 static uint32_t run_pp(const struct pp_submit *p)
@@ -592,6 +448,25 @@ static void wait_panel(const struct job *j)
     }
 }
 
+/* It did not come back after a sleep: this picture is lost, the next one tries again. */
+static uint32_t no_chip(void)
+{
+    if (!j3_mali_stat[1]++)
+        j3_mali_stat[2] = 0xd0u << 8;
+    j3_mali_stat[2] = (j3_mali_stat[2] & ~0xffu) | 0xd0u;
+    return 0xd0u;
+}
+
+/* disp.c, 60 times a second while the screen is off.  After a second without a job the worker switches the chip off. */
+static volatile uint32_t want_off, job_end;
+void j3_mali_dark(void)
+{
+    if (J3_GL < 2 || !ready || chip_off || busy || q_head != q_tail || ticks() - job_end < 32768u)
+        return;
+    want_off = 1;
+    wakeup((void *)&q_head, 0, 0);
+}
+
 static void worker(void *arg, int r)
 {
     static struct job j;
@@ -601,6 +476,16 @@ static void worker(void *arg, int r)
         while (q_head == q_tail) {
             busy = 0;
             wakeup((void *)&done_seq, 0, 0);
+            if (want_off) {
+                want_off = 0;
+                if (j3_dark && !chip_off) {
+                    busy = 1;           /* nobody else looks at the chip meanwhile */
+                    mtx_unlock(mtx);
+                    chip_sleep();
+                    mtx_lock(mtx);
+                    continue;
+                }
+            }
             mtx_sleep(mtx, 0, (void *)&q_head, 0);
         }
         busy = 1;
@@ -611,7 +496,8 @@ static void worker(void *arg, int r)
         job_limit = j.app ? MS(500) : MS(2000);
         if (J3_GL >= 2)
             wait_panel(&j);
-        err = run_job(&j);
+        err = chip_wake() ? no_chip() : run_job(&j);
+        job_end = ticks();
         if (stuck && restarts < 50u)
             chip_restart();
         if (!j.app || !err)             /* an app's mistake does not slow down the screen */
@@ -1199,7 +1085,6 @@ uint32_t exy_mali_external_method(void *self, uint32_t sel, struct ext_args *a, 
         a->scalar_out_cnt = 4;
         break;
     case 2: {                           /* map (va, pa, size): only its own memory, at its fixed place */
-        uint32_t i;
         if (!a->scalar_in || a->scalar_in_cnt < 3u ||
             !j3_mali_range_ok((uint32_t)a->scalar_in[1], (uint32_t)a->scalar_in[2], base, size) ||
             (uint32_t)a->scalar_in[0] != va + ((uint32_t)a->scalar_in[1] - base)) {
@@ -1212,9 +1097,8 @@ uint32_t exy_mali_external_method(void *self, uint32_t sel, struct ext_args *a, 
             ret = KR_IO;
             break;
         }
-        for (i = 0; i < 1u + PPS; i++)
-            wr(gpu + M_MMU(i) + 8u, 4u);
-        ret = l2_clear() ? KR_IO : KR_OK;
+        zap = 1;                        /* the worker tells the chip before the next job; it may be switched off now */
+        ret = KR_OK;
         break;
     }
     case 3:                             /* geometry only, wait for it */

@@ -5294,3 +5294,17 @@ the same connection code (`svc_call`).
 - The torch works through the shared code (step 10, then 0, no error).
 - Still a guess: how much each of these parts draws, and whether the bootloader left the modem blocks on for a reason. Any change to them needs care; the modem's
   partitions are not touched in any case.
+
+## Run 222 (built 24 Dec, KERNEL only, not flashed): graphics chip off and fewer wake-ups while the screen is off
+
+Both only while the screen is black, and both end with the first picture after that.
+- **Debug timer** (`emmc.c`): looks for late wake-ups every 25 ms instead of every 2 ms. It caused about 500 interrupts a second on each core. A late wake-up can
+  then last up to 25 ms, as before Run 167.
+- **Graphics chip** (`chip.h`, new; the chip's own part of `mali.c` moved there): after a second without a job the worker thread puts it into reset and takes its power
+  away. Before the next job it is switched on like at the start; page tables and memory stay, the chip is told about them again. If it does not answer, its power is
+  cut once more; if that fails too, that picture is lost and the next one tries again.
+- A service call that wrote to the chip directly now leaves that to the worker, since the chip may have no power at that moment (the phone would hang).
+- `[J3N]`, 12th word: times switched off (upper half), failed wake-ups (15:12), longest wake-up in ms (11:0).
+- **Tested on the Mac** (`tests/chip_test.c`): a simulated chip that stops the test at any access without power or in reset; 3,000 rounds of sleep, wake and restart,
+  a chip without power, and one that does not answer. All host tests pass.
+- **Not known until the phone has run it:** whether the real chip comes back every time, how long that takes, and how much current either change saves.

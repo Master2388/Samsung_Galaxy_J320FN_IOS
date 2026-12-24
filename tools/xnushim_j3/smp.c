@@ -84,6 +84,7 @@ void j3_smp_publish(void)
 
 /* What is switched on, for j3probe's line [J3N] (Run 221).  Only reads, and only registers that stay on.
  * Power: PMU 0xbc to 0xc4, four bits per part of the chip, 0 = on, 7 = off (__regs_pmu_apb_rf.h in Samsung's source). */
+extern volatile uint32_t j3_chip_log;
 void j3_power_read(uint64_t *out)
 {
     static const struct { uint32_t pa; uint16_t off[6]; uint8_t n; } from[4] = {
@@ -100,6 +101,7 @@ void j3_power_read(uint64_t *out)
         for (k = 0; k < from[i].n; k++)
             out[n++] = va[i] ? rd(va[i] + from[i].off[k]) : 0xffffffffu;
     }
+    out[11] = j3_chip_log;              /* since Run 222, in place of the serial port clocks: the graphics chip's sleep (chip.h) */
     out[12] = exy_fiq_sample[4];        /* timer interrupts of each core */
     out[13] = exy_fiq_sample[5];
     out[14] = exy_apt_ticks;            /* those of core 1 that iOS asked for */
