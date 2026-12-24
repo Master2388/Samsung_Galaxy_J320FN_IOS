@@ -4832,7 +4832,7 @@ iOS's own Wi-Fi service runs on this phone for the first time.
 - 69,819 GPU jobs, 0 failed; storage: file system check without errors.
 - **Next (Run 206):** never wait for a free channel, read before each frame, more places for waiting frames; log the longest wait and whether a search ran before a loss; `accountsd` loads `libj3wifid.dylib`.
 
-## Run 206 (built 24 Dec, KERNEL and SYSTEM, not flashed yet): the Wi-Fi driver reads before it sends
+## Run 206 (flashed 24 Dec, KERNEL and SYSTEM, started 14:33:18, result pending): the Wi-Fi driver reads before it sends
 
 **Untested until it has booted.**
 
