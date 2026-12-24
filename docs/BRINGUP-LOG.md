@@ -4812,9 +4812,7 @@ iOS's own Wi-Fi service runs on this phone for the first time.
 - **Also switched off, possible causes for Safari and Notes (guess):** `accountsd` and Safari's `webbookmarksd`. The web page engine itself (`com.apple.WebKit.*.xpc`) is in the image.
 - **Next (Run 205):** switch on `SCHelper`, `geod`, `accountsd` and `webbookmarksd`; log what Safari waits for if it stays black.
 
-## Run 205 (flashed 24 Dec, KERNEL and SYSTEM, started 14:12:23, result pending): helper for network settings, accounts and maps switched on
-
-**Untested until it has booted.**
+## Run 205 (booted 24 Dec 14:12:23, KERNEL and SYSTEM): Safari opens web pages, Settings shows tick and address
 
 - **SYSTEM:** `SCHelper` (Settings reads the network settings through it), `geod` (map data), `accountsd` and Safari's `webbookmarksd` are switched on. All four are Apple's own, unchanged. The start program no longer lists `geod` as switched off.
 - **Safari and Notes** now load `libj3wifid.dylib` like Settings does. In these two it stops the endless connecting to `profiled` and `identityservicesd`, waits at most 2 s for `accountsd` instead of for ever, and writes to `Library/Logs/j3app.log` in the app's own folder where the threads are (addresses only). It does not touch passwords there.
@@ -4823,3 +4821,13 @@ iOS's own Wi-Fi service runs on this phone for the first time.
 - **What the log will show:** `hook accounts`, then in each `time` line how often the app waited for `accountsd` and how often the limit ended the wait.
 - **Guesses to be tested:** the tick and the address appear in Settings; Safari and Notes get past the black screen; Maps shows tiles and Weather finds cities.
 - **Risk:** `accountsd` depends on services that are still off and may restart again and again.
+- **Result (user):** after about 30 s an Apple logo with a progress bar, which moved and gave way to the Lock Screen. **Tick and IP address appear in Settings. Safari opens and shows a web page.** The connection is lost soon, for example after a search. Notes, map tiles and the city search were not reported.
+- **Proven: `SCHelper` was the reason for the missing tick.** It runs when Settings opens the Wi-Fi page.
+- **Progress bar:** `datamigrator` was started at the same time as `accountsd` and used 32 s of processor time, then ended. In its code `accountsd` asks for this when it finds no note that the accounts were migrated. Whether it comes again at the next start is open.
+- **Safari (var208):** starts `WebKit.Networking` and `WebContent`. It waited for `accountsd` 8 times and the time limit was never needed, so `accountsd` answers. That its absence kept Safari black in Run 204 fits, but was not tested alone.
+- **`accountsd` is too busy:** 302 s of processor time in about 7 minutes, most of one core. **Guess:** the same endless connecting to switched-off services as in `wifid` (Run 194).
+- **Connection lost (proven):** three times seen in the log, each time reported by the chip (step 0x51), reasons 199, 199 and 193; our driver had no transfer error and connected again each time. 1,637 frames sent, 1,739 received. Before two of the losses 29 and 73 frames had been dropped.
+- **What the reasons mean:** in the chip's firmware (0x3c10e to 0x3c152) both come from the same place: a counter is above its limit, then the connection is given up. The reference driver calls 193 "AP leaving". Very likely it is the count of missed beacons, so the chip no longer hears the network.
+- **Likely cause (guess):** our driver sends up to 8 frames in a row and waits up to 0.6 s for each when the chip has no free channel, without reading what the chip has received. The reference driver reads before every single frame and never waits there. With much data both sides then wait for each other, the chip's memory fills up and it hears no beacons. The 32 places for waiting frames also fill up, which are the dropped frames. A search for networks while connected could play a part as well.
+- 69,819 GPU jobs, 0 failed; storage: file system check without errors.
+- **Next (Run 206):** never wait for a free channel, read before each frame, more places for waiting frames; log the longest wait and whether a search ran before a loss; `accountsd` loads `libj3wifid.dylib`.
