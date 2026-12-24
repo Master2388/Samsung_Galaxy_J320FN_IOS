@@ -5385,7 +5385,7 @@ Both only while the screen is black, and both end with the first picture after t
   the screen on 90 to 200 a second. So timers of iOS often ran late: up to about 2 ms with the screen on, 25 ms with it off, and before Run 167 up to 25 ms always.
 - Still a guess: how much smoother or more economical the phone gets with this fixed. The fix: when a timer that has already gone off is set anew, keep its interrupt waiting.
 
-## Run 225 (built 25 Dec, KERNEL only, not flashed): timers of iOS no longer go off late
+## Run 225 (flashed 25 Dec, KERNEL only, started 00:53:14, result pending): timers of iOS no longer go off late
 
 - `decr.h` (new, was part of `exy_set_decrementer`): before the timer is set anew, look whether its interrupt is still waiting in the interrupt controller. If so, keep it
   waiting (`GICD_ISPENDR`), so that the handler runs as soon as interrupts are allowed and the kernel serves the timers that are due. Both cores.
