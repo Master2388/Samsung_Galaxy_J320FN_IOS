@@ -5161,7 +5161,7 @@ Proven by the logs:
 Still a guess: the chip's power saving may be part of the 89 ms. Not measured: how long saving and drawing a tile take. Maps' log had only
 the first picture times in it, so reading and scaling cannot be judged yet.
 
-## Run 217 (built 24 Dec, KERNEL only, not flashed): the panel sleeps when the screen is off
+## Run 217 (flashed 24 Dec, KERNEL only, started 22:16:51, result pending): the panel sleeps when the screen is off
 
 Until now "off" meant black pixels; the panel, an S6E8AA5X01 OLED without backlight, stayed on (about 268 mA with a black screen, Run 160).
 
