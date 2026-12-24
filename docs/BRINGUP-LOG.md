@@ -5099,9 +5099,7 @@ Proven:
 
 Still a guess: that iOS drops a street tile because its file of names was rejected.
 
-## Run 215 (flashed 24 Dec, KERNEL and SYSTEM, started 21:41:36, result pending): files of names accepted, more room for Satellite's geometry
-
-**Untested until it has booted.**
+## Run 215 (flashed 24 Dec, KERNEL and SYSTEM, started 21:41:36; streets, names and Satellite work): files of names accepted, more room for Satellite's geometry
 
 - `geod`: if a download with a missing MD5 is a complete gzip file (its own checksum and length are right) and holds `VLOC` data, the MD5 iOS expects is
   added and the file stays packed. For these files gzip's checksum replaces Apple's; everything else goes through iOS's check as it came.
@@ -5111,3 +5109,16 @@ Still a guess: that iOS drops a street tile because its file of names was reject
 - The system image differs from Run 214 in two files. 32 hashes, all host tests pass.
 - KERNEL sha256 `7bc12210c7d4c039f87ffb7d9c8c31a63fc4880b4cd0aa6e2909bf6bfe628522`, SYSTEM sha256
   `66ec2a296685d54804492c91ae390432b59ab81284fac3f0e567cc2fe2f3c57a`.
+
+**Result (pull 218).** World view, streets, names and Satellite all show correctly and load in, but slowly (user's observation).
+
+Proven:
+
+- **iOS dropped street tiles because of their files of names.** 53 of those files got their checksum; not one download was rejected (Run 214: 235).
+- **Satellite draws:** 200 pictures made, 294 scaled, none failed; 50,504 jobs of the graphics chip, none failed. The 8 MB for geometry are enough so far.
+- Maps used up its 112 MB of graphics memory once (`used=0x6f48000/0x7000000`, one request of 960 KB refused). It went on, but a refused request
+  ended Maps in Run 212, so a long look around in Satellite may still end it.
+- Downloads: 239, median 0.3 s, nine in ten within 0.72 s, the slowest 11.2 s. 0.26 s of the median pass before the server's first answer. At best
+  15 tiles finished in a second.
+
+Still open: why tiles appear slowly. Most of a download is waiting for the server's answer; how much the processor adds is not measured yet.

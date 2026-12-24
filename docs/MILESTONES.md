@@ -124,7 +124,7 @@ IOKit HID driver. The power button switches the screen off and on (Run 160). Lef
 Working: Home Screen and several apps, starting from eMMC without a host, two CPU cores (Run 152), battery level
 (reading only, Run 155), the phone's own clock (Run 159), flashlight and screen off and on (Run 160), 4.9 GB of storage
 (Run 161), Control Center (Run 163), wallpaper (Run 167), the app switcher (Run 172), stopwatch and timers (Run 177),
-apps that use OpenGL on the graphics chip (Runs 178 to 186), Settings > About (Run 198), web pages in Safari over a lasting Wi-Fi connection (Run 206), and Maps with streets (Run 207).
+apps that use OpenGL on the graphics chip (Runs 178 to 186), Settings > About (Run 198), web pages in Safari over a lasting Wi-Fi connection (Run 206), and Maps with streets, names and Satellite (Run 215).
 
 * Mali-400 MP2 GPU driver + Mesa Lima GLES bundle (adapt m0xnu's Mali-400
   MP4 work: PP count 2 vs 4, same job/MMU architecture). **iOS puts its screen together with it since Run 162**, at up
@@ -145,7 +145,8 @@ apps that use OpenGL on the graphics chip (Runs 178 to 186), Settings > About (R
   | Names (`mDNSResponder`) and `networkd`; Weather and Stocks load data | done (Run 204) |
   | Tick and address in Settings, Safari opens web pages | done (Run 205) |
   | Connection that lasts with much data | done (Run 206) |
-  | Map tiles: Maps draws streets, the graphics driver lets shaders read the picture | works for some tiles (Runs 207, 210); many stay empty, probably those over Apple's limit of 500 KB |
+  | Map tiles: Maps draws streets, the graphics driver lets shaders read the picture | **done (Run 215)**: world view, streets and names load; iOS had thrown tiles away because the server no longer puts a checksum behind their files of names |
+  | Satellite in Maps: the work of the iPhone's JPEG and scaler chips in software | **done (Run 215)**; 3D buildings untested, and Maps can fill its 112 MB of graphics memory |
   | Graphics chip restarts itself after a hang (Run 208: opening a place in Maps froze the screen) | place pages are drawn without a failed job (Run 211); the restart itself was never needed |
   | Wi-Fi without lost packets | first run without losses (Run 208), a longer test is still to come |
   | Map tiles appear quickly | next: find out what they wait for |
@@ -163,7 +164,7 @@ Things that share hardware or iOS services are done together. Risky parts still 
 
 | Batch | Contents |
 |---|---|
-| 1. Maps and graphics (**now**) | streets, the place page that makes the graphics chip fail, quicker tiles |
+| 1. Maps and graphics (**now**) | done: streets, names, place pages, Satellite (Run 215); left: quicker tiles, graphics memory in Satellite, the icon stretch if it still happens |
 | 2. Power | real screen sleep, then processor sleep, then charging control (in a run of its own, reading only at first) |
 | 3. Sound and vibration | vibration, speaker, headphones, volume buttons, alarm sounds, microphone |
 | 4. Sensors and GPS | turning the screen with the phone, screen off at the ear, own position in Maps |
