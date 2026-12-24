@@ -489,8 +489,10 @@ static void ready_done(void)
 }
 
 /* ---- the main firmware's messages ---- */
+#include "wcn_join.h"
 static struct wcn_seen seen;
-static uint32_t sent;
+static uint32_t sent, sent_data;
+static uint32_t join_step, join_info;   /* for w[5] */
 
 #include "wifi_net.h"
 
@@ -501,6 +503,9 @@ static void show_seen(void)
         w[2] = (aps->n & 0xffu) << 24 | (seen.frames & 0xffu) << 16 | ((uint32_t)seen.best & 0xffffu);
         w[3] = net_state << 24 | (unknown_req & 0xffffu) << 8 | (faults > 255u ? 255u : faults);
         w[4] = (scans & 0xffffu) << 16 | (asked_scan & 0xffffu);
+        if (join_step)
+            w[5] = join_step << 24 | (join_info & 0xffffu) << 8 | (seen.logins > 15u ? 15u : seen.logins) << 4 | (seen.login1 ? 1u : 0) |
+                   (sent_data ? 2u : 0) | (seen.rsn[0] ? 4u : 0) | (seen.left ? 8u : 0);
         w[6] = (asked_ios & 0xffffu) << 16 | (given & 0xffffu);
         w[7] = (w[7] & 0xffffu) | (wakes & 0x7fffu) << 17 | net_power << 16;
         publish();
@@ -555,10 +560,11 @@ static int fault(void)
     return ++in_a_row > 20u;
 }
 
-static uint32_t send_msg(uint32_t cmd, const uint8_t *d, uint32_t n)
+/* one message block of len bytes, at most MSG_TX */
+static uint32_t send_block(const uint32_t *p, uint32_t len)
 {
     volatile uint32_t *dma = (volatile uint32_t *)DMA_PA;
-    uint32_t p[(MSG_HEAD + 36u) / 4u], i, k, len;
+    uint32_t i, k;
     int c = -1, v;
     for (i = 0; i < 300u; i++) {
         (void)wake(0);
@@ -572,10 +578,26 @@ static uint32_t send_msg(uint32_t cmd, const uint8_t *d, uint32_t n)
     }
     if (i == 300u)
         return 90u;
-    len = wcn_msg(p, cmd, d, n, sent++);
     for (k = 0; k < MSG_TX / 4u; k++)
         dma[k] = k < len / 4u ? p[k] : 0;
     return sd_move(1, (uint32_t)c, MSG_TX) ? 91u : 0;
+}
+
+static uint32_t send_msg(uint32_t cmd, const uint8_t *d, uint32_t n)
+{
+    uint32_t p[(MSG_HEAD + 4u + MSG_DATA) / 4u];
+    return send_block(p, wcn_msg(p, cmd, d, n, sent++));
+}
+
+static uint32_t send_frame(const uint8_t *f, uint32_t n)
+{
+    uint32_t p[(MSG_HEAD + 40u + FRAME_MAX) / 4u], e;
+    if (n > FRAME_MAX)
+        return 0;
+    e = send_block(p, wcn_data(p, f, n, sent++, sent_data));
+    if (!e)
+        sent_data++;
+    return e;
 }
 
 /* read what the chip has until *what is set or the time is over */
@@ -664,6 +686,69 @@ static uint32_t scan(void)
     return 0;
 }
 
+/* Join the network that iOS asked for, up to the first key message of the login.  The key exchange is not done yet (Run 200),
+ * so this always ends with "could not join".  0 = go on, else the chip does not answer.
+ * join_step: 2 to 6 = refused (wcn_join.h), 0x10 + command = no answer to it, 0x30 no result, 0x31 refused by the network,
+ * 0x32 joined but no key message, 0x40 = key message there and our own frame sent, 0x41 = another one after our frame. */
+static uint32_t join(void)
+{
+    struct wcn_want t;
+    uint8_t d[MSG_DATA], f[18];
+    uint32_t e, i, n, cmd = 0;
+    lock();
+    join_want = 0;
+    join_step = wcn_want(&t, join_req, join_len);
+    if (!join_step)
+        join_step = wcn_find(&t, aps);
+    unlock();
+    seen.joined = seen.left = seen.logins = seen.login1 = sent_data = 0;
+    seen.rsn[0] = 0;
+    join_info = t.auth >> 16;
+    if (join_step)
+        return 0;
+    join_info = 0;
+    for (i = 0; (n = wcn_step(&t, i, &cmd, d)) != 0xffffu; i++) {
+        join_step = 0x10u + cmd;
+        seen.answer = 0;
+        seen.cmd = cmd;
+        if ((e = send_msg(cmd, d, n)) || (e = listen(&seen.answer, 1500u)))
+            return e == 95u ? 0 : e;
+        if (seen.answer & 0xffu)        /* Samsung's driver goes on as well */
+            join_info = cmd << 8 | (seen.answer & 0xffu);
+    }
+    join_step = 0x30u;
+    e = listen(&seen.joined, 5000u);
+    if (!e) {
+        join_step = 0x31u;
+        if (seen.joined & 0xffu) {
+            join_info = seen.joined & 0xffu;
+            return 0;
+        }
+        join_step = 0x32u;
+        if ((e = listen(&seen.login1, 1500u)) && e != 95u)
+            return e;
+        n = seen.login1;
+        if ((e = send_frame(f, wcn_login_start(f, t.bssid, mac))))
+            return e;
+        seen.login1 = 0;                /* does the network begin again? */
+        e = listen(&seen.login1, 1500u);
+        if (seen.login1 || n)
+            join_step = seen.login1 ? 0x41u : 0x40u;
+        seen.login1 |= n;
+    }
+    if (e && e != 95u)
+        return e;
+    if (seen.left)
+        join_info = seen.left & 0xffffu;
+    d[0] = 3;                           /* reason: we leave; also when no result came, so that the chip stops trying */
+    d[1] = 0;
+    seen.answer = 0;
+    seen.cmd = MSG_DISCONNECT;
+    if ((e = send_msg(MSG_DISCONNECT, d, 2)) || ((e = listen(&seen.answer, 1000u)) && e != 95u))
+        return e;
+    return 0;
+}
+
 /* the chip as iOS's Wi-Fi from here on; comes back only when the chip does not answer any more */
 static uint32_t run(void)
 {
@@ -695,7 +780,14 @@ static uint32_t run(void)
     step(23);
     show_seen();
     for (;;) {
-        if (scan_want) {
+        if (join_want) {
+            iosleep(30);                /* wifid first has to wait for the answer */
+            e = net_power ? join() : 0;
+            join_want = 0;
+            join_result = 9;            /* could not join */
+            show_seen();
+            post_80211(9);              /* joining is over */
+        } else if (scan_want) {
             scan_want = 0;
             iosleep(30);                /* wifid first has to wait for the answer */
             e = net_power ? scan() : 0;
@@ -965,6 +1057,11 @@ static void wifi_thread(void *arg, int r)
     publish();
     for (;;) {
         iosleep(running ? 100u : 3600000u);
+        if (join_want) {
+            join_want = 0;
+            join_result = 9;
+            post_80211(9);
+        }
         if (scan_want) {
             scan_want = 0;
             post_80211(10);

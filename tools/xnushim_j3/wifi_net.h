@@ -50,6 +50,9 @@ static uint8_t mac[8];
 static uint32_t net_state;              /* 1 en0 attached, 2 controller, 4 interface object, 8 family loaded, 16 device ID given */
 static volatile uint32_t net_power = 1, scan_want, ap_next, asked_ios, asked_scan, given, unknown_req, table_lock;
 
+static uint8_t join_req[JOIN_REQ];      /* iOS's last request to join, without the key */
+static volatile uint32_t join_want, join_len, join_result;
+
 static void lock(void)
 {
     while (__sync_lock_test_and_set(&table_lock, 1u))
@@ -152,7 +155,7 @@ static int get_80211(struct a80211req *r)
         r->val = 2;
         return 0;
     case 21:                            /* result of joining */
-        r->val = 0;
+        r->val = (int32_t)join_result;
         return 0;
     case 6:
         return give(r, t, 12);
@@ -254,7 +257,26 @@ static int set_80211(struct a80211req *r)
         asked_scan++;
         scan_want = 1;
         return 0;
-    case 5: case 18: case 22: case 51:
+    case 20: {                          /* join: the driver's own thread does it */
+        uint8_t q[JOIN_REQ];
+        uint32_t i;
+        if (!r->data || r->len < JOIN_REQ)
+            return 22;
+        if (copy_in(r->data, q, sizeof(q)))
+            return 14;
+        lock();
+        for (i = 0; i < JOIN_REQ; i++)
+            join_req[i] = q[i];
+        join_len = r->len;
+        join_result = 0xffffu;          /* under way */
+        join_want = 1;
+        unlock();
+        return 0;
+    }
+    case 22:                            /* leave */
+        join_want = 0;
+        return 0;
+    case 5: case 18: case 51:
         return 0;
     }
     unknown_req = 0x8000u | ((uint32_t)r->type & 0x7fffu);

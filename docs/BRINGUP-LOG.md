@@ -4706,11 +4706,24 @@ iOS's own Wi-Fi service runs on this phone for the first time.
 - **Wi-Fi address (read in the code):** About does not ask `libMobileGestalt`. `-[AboutDataSource _macAddress]` takes the first `IEEE80211` interface of
   `SCNetworkInterfaceCopyAll`, and that gets `IOMACAddress` from the *controller's* properties. Ours was only on the interface object.
 
-## Run 198 (flashed 24 Dec, KERNEL and SYSTEM, started 12:03:22, result pending): address on the controller, old saved model removed
-
-**Untested until it has booted.**
+## Run 198 (booted 24 Dec 12:03:22, KERNEL and SYSTEM): Settings > About is complete
 
 - `wifi_net.h`: `IOMACAddress` on our controller as well. The `wlan` object is now registered, so that a search by name finds it.
 - `libj3probe.dylib`: removes the file with the saved answers once, when SpringBoard starts (marker `/var/mobile/Library/Caches/j3-model-cleared`); iOS writes a new one.
 - SYSTEM: one file changed. boot.img sha256 `57a5b7e5b7667d014613626ff9aafaf6ff39ede63989dcf36a46da8c250c406a`. All host tests pass.
 - **Expected:** Wi-Fi address and model in About.
+- **Result (user):** About shows Wi-Fi address, model and serial number; the network list still appears; the phone runs as in the last run.
+- **Proven (log, var201):** iOS's saved device answers were removed once and written again. 4 scans of 4 asked for, 11 networks in the last one, 198 requests from iOS, no driver error. Settings was started three times and used 1.1, 3.4 and 2.8 s of CPU. 51,657 GPU jobs, 0 failed. Storage: 0 errors.
+
+## Run 199 (built 24 Dec, KERNEL only): joining a network, first half
+
+**Untested until it has booted.**
+
+- `wcn_join.h` (new): reads iOS's join request (20), finds the network in the list of the last scan, and makes the ten commands that Samsung's driver sends (WPA2, open login, AES, group cipher, password login, empty key, channel, address, name). Only WPA2 with a password and AES is accepted.
+- `wifi.c`: the driver's thread sends them, waits for each answer, then for the chip's "joined" report and for the router's first login message (first of four). It sends one frame of our own ("please begin the login"), the first data to leave the phone, and disconnects.
+- **iOS will still say that it cannot join:** the key exchange is Run 200. The password's key, which iOS sends along, is not read yet.
+- `wcn_msg.h`: reads the chip's joined / thrown out reports and received data. Everything except login messages is still dropped.
+- Checked in `wifid`'s code: request 20 with 464 bytes, security flags at 8 and the network's address at 48. **Still a guess:** the name at 12/16 and the key length at 60 (from m0xnu), and the whole exchange with the chip.
+- `[J3W]` word 5 after a join: step << 24, detail << 8, login messages << 4, then bits: 1 first login message seen, 2 our frame sent, 4 the chip's cipher list kept, 8 thrown out by the network. Steps: 02 to 06 refused by us (name, security, key length, not in the list, no AES), 10 + command = no answer, 30 no result, 31 refused by the network, 32 joined without a login message, 40 login message seen, 41 another one after our frame. No name, address or key is logged.
+- Host tests: request, choice of network, all commands, a data frame, the reports, and 40,000 damaged reports, with the address and undefined-behaviour checks. boot.img sha256 `615db4419ca91aa43f90c5be21b2b1ce05e665007b992cb3cf4eff9892023db9`. SYSTEM is unchanged.
+- **Expected:** 40 or 41 in word 5.

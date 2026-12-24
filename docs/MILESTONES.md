@@ -132,7 +132,7 @@ Working: Home Screen and several apps, starting from eMMC without a host, two CP
 * Wi-Fi (SDIO Marlin; from TWRP the chip runs its main firmware and has been sent its radio settings; iOS's kernel starts the chip and its main firmware with our own SDIO driver, Run 189, and scans for networks, Run 193; Settings lists them, Run 196; joining one is next, see `WIFI.md`), audio (SPRD codec/ADI), charging control (SM5701),
   sensors, saving time changes to the clock.
 * Faster app opening (mostly the programs' own work on the CPU), automatic lock.
-* Complete Settings > General > About, together with Wi-Fi in iOS: Wi-Fi address, serial number and model name. All three are read or
+* **Done (Run 198):** Settings > General > About with Wi-Fi address, serial number and model name. All three are read or
   set on the phone itself; the real address and serial number never go into this repository.
 * Done: Home Screen, apps, stable boot from eMMC without a host.
 

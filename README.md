@@ -39,7 +39,7 @@ supply your own legal iOS 9.3.5 IPSW and stock firmware/backups.
 
 ## What works and what does not
 
-As of Run 196 (24 December 2026). Every run is described in
+As of Run 198 (24 December 2026). Every run is described in
 [`docs/BRINGUP-LOG.md`](docs/BRINGUP-LOG.md).
 
 | Works | Not yet |
@@ -52,9 +52,10 @@ As of Run 196 (24 December 2026). Every run is described in
 | Wallpaper on both screens (Run 167), see-through Dock (Run 169) | Choosing a wallpaper in Settings crashes Settings |
 | Touch, Home, volume and power buttons, screen off and on, flashlight | Real sleep (the screen only goes black for now), automatic lock |
 | Two CPU cores, 491 MiB of RAM for iOS | Cores 3 and 4 |
-| eMMC storage, 4.9 GB for apps and data (Run 161), reading at 13 to 17 MB/s (Run 171) | Serial number and model name in Settings |
+| eMMC storage, 4.9 GB for apps and data (Run 161), reading at 13 to 17 MB/s (Run 171) | Faster storage |
 | Battery level and charging symbol | Charging control by iOS |
 | Settings > Wi-Fi lists the networks nearby, and the switch works (Run 196) | Joining a network, internet |
+| Settings > General > About shows model, serial number and Wi-Fi address (Run 198) | |
 | | Bluetooth, mobile network, sound, sensors |
 
 ## Build and install iOS

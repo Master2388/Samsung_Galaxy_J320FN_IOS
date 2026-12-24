@@ -3,24 +3,27 @@
 #define MSG_SCAN        4u
 #define MSG_OPEN        22u
 #define MSG_CLOSE       23u
+#define EV_JOIN         128u
+#define EV_LEFT         129u
 #define EV_SCAN_DONE    130u
 #define EV_SCAN_FRAME   138u
 #define MSG_HEAD        64u             /* one block in front: interface, count, length, 14 message heads, counter */
 #define MSG_TX          1024u           /* always sent in pieces of this size */
 #define MSG_RX_MAX      12288u
+#define MSG_DATA        64u             /* longest command */
 
-/* one command with up to 32 bytes into p, MSG_HEAD + 36 bytes; returns the length in whole words */
+/* one command with up to MSG_DATA bytes into p, MSG_HEAD + 4 + MSG_DATA bytes; returns the length in whole words */
 static uint32_t wcn_msg(uint32_t *p, uint32_t cmd, const uint8_t *d, uint32_t n, uint32_t count)
 {
     uint8_t *b = (uint8_t *)p;
     uint32_t i, len = MSG_HEAD + 4u + ((n + 3u) & ~3u);
-    for (i = 0; i < (MSG_HEAD + 36u) / 4u; i++)
+    for (i = 0; i < (MSG_HEAD + 4u + MSG_DATA) / 4u; i++)
         p[i] = 0;
     p[0] = 1u << 8 | len << 16;         /* interface 0, one message */
     p[1] = cmd << 8 | n << 16;          /* type 0 = command */
     p[15] = count;
     p[16] = p[1];
-    for (i = 0; i < n && i < 32u; i++)
+    for (i = 0; i < n && i < MSG_DATA; i++)
         b[MSG_HEAD + 4u + i] = d[i];
     return len;
 }
@@ -42,6 +45,10 @@ struct wcn_seen {
     uint32_t other_first, other_last;           /* 0x100 | number of a message that is not known here */
     uint32_t net[32][2];                        /* to count each network once */
     struct wcn_aps *aps;                        /* 0, or the list for iOS */
+    uint32_t cmd, answer;                       /* the command that is waited for; 0x100 | code of its answer */
+    uint32_t joined, left;                      /* 0x100 | status; 0x10000 | reason */
+    uint32_t logins, login1;                    /* login frames; those that are the first key message */
+    uint8_t rsn[2 + 64];                        /* what the chip told the network about ciphers, needed for the login */
 };
 
 /* the received data is in strongly ordered memory: only aligned words are read there */
@@ -82,6 +89,39 @@ static void wcn_scan_frame(struct wcn_seen *s, const volatile uint32_t *p, uint3
     }
 }
 
+/* the result of joining: 1, again?, status, length of the address, address, length and parts of our own request */
+static void wcn_join_frame(struct wcn_seen *s, const volatile uint32_t *p, uint32_t o, uint32_t n)
+{
+    uint32_t i, k, len, end = o + n;
+    if (n < 3u || wcn_b(p, o) != 1u)
+        return;
+    s->rsn[0] = 0;
+    if (n >= 6u && !wcn_b(p, o + 2u) && (k = wcn_h(p, o + 3u)) <= 8u && 6u + k <= n) {
+        i = o + 6u + k;
+        len = wcn_b(p, i - 1u);
+        for (end = i + len < end ? i + len : end; i + 2u <= end; i += 2u + len) {
+            len = wcn_b(p, i + 1u);
+            if (i + 2u + len > end)
+                break;
+            if (wcn_b(p, i) == 48u && len <= 64u)
+                for (k = 0; k < 2u + len; k++)
+                    s->rsn[k] = (uint8_t)wcn_b(p, i + k);
+        }
+    }
+    s->joined = 0x100u | wcn_b(p, o + 2u);
+}
+
+/* one received Ethernet frame; only login frames count so far, the rest is dropped */
+static void wcn_data_frame(struct wcn_seen *s, const volatile uint32_t *p, uint32_t o, uint32_t n)
+{
+    if (n < 18u || wcn_h(p, o + 12u) != 0x8e88u)
+        return;
+    s->logins++;
+    /* key message, wants an answer, not signed: the first of four */
+    if (n >= 21u && wcn_b(p, o + 15u) == 3u && wcn_b(p, o + 20u) & 0x80u && !(wcn_b(p, o + 19u) & 1u))
+        s->login1++;
+}
+
 /* one block from channel 8 or 9 with several messages */
 static void wcn_take(struct wcn_seen *s, const volatile uint32_t *p, uint32_t n)
 {
@@ -95,6 +135,8 @@ static void wcn_take(struct wcn_seen *s, const volatile uint32_t *p, uint32_t n)
         s->messages++;
         if (type == 1u) {
             uint32_t code = 0x100u | (len ? wcn_b(p, o + 4u) : 0);
+            if (sub == s->cmd)
+                s->answer = code;
             if (sub == MSG_OPEN)
                 s->open_ok = code;
             if (sub == MSG_SCAN)
@@ -103,7 +145,14 @@ static void wcn_take(struct wcn_seen *s, const volatile uint32_t *p, uint32_t n)
             s->done = 1;
         else if (type == 0 && sub == EV_SCAN_FRAME)
             wcn_scan_frame(s, p, o + 4u, len);
-        else if (type > 2u)
+        else if (type == 0 && sub == EV_JOIN)
+            wcn_join_frame(s, p, o + 4u, len);
+        else if (type == 0 && sub == EV_LEFT)
+            s->left = 0x10000u | (len >= 2u ? wcn_h(p, o + 4u) : 0);
+        else if (type == 2u) {          /* data: sub = bytes in front of the frame */
+            if (sub <= len)
+                wcn_data_frame(s, p, o + 4u + sub, len - sub);
+        } else if (type > 2u)
             return;
         else {
             s->other_last = 0x100u | sub;

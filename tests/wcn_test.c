@@ -7,6 +7,7 @@
 #include "../tools/xnushim_j3/wcn_frame.h"
 #include "../tools/xnushim_j3/wcn_sdio.h"
 #include "../tools/xnushim_j3/wcn_msg.h"
+#include "../tools/xnushim_j3/wcn_join.h"
 #include "../tools/xnushim_j3/hostid.h"
 
 static uint32_t feed(struct wcn_rx *r, const uint8_t *b, uint32_t n)
@@ -67,7 +68,7 @@ int main(void)
     }
     {   /* messages: made after the driver's structures; two beacons of one network, one of another, an answer, scan done */
         static const uint8_t open[8] = { 1, 0, 2, 0x4a, 0x33, 0, 0, 1 };
-        uint32_t p[25], rx[256], n = 8, k, cut;
+        uint32_t p[33], rx[256], n = 8, k, cut;
         uint8_t *b = (uint8_t *)rx;
         struct wcn_seen s;
         assert(wcn_free(0) == 0 && wcn_free(1) == 1 && wcn_free(3) == 2 && wcn_free(7) == -1);
@@ -182,6 +183,79 @@ int main(void)
         assert(strlen(a) == 36 && !strcmp(a, b) && strcmp(a, c) && a[14] == '4' && strchr("89AB", a[19]));
         for (k = 0; k < 36; k++)
             assert(k == 8 || k == 13 || k == 18 || k == 23 ? a[k] == '-' : !!strchr("0123456789ABCDEF", a[k]));
+    }
+    {   /* joining */
+        static const uint8_t name[4] = { 't', 'e', 's', 't' };
+        static struct wcn_aps l;
+        struct wcn_want t;
+        struct wcn_seen s;
+        uint8_t q[JOIN_REQ], d[MSG_DATA], f[18], *b;
+        uint32_t p[100], rx[64], n, i, cmd, k;
+        static const uint8_t rsn[22] = { 48, 20, 1, 0, 0, 15, 0xac, 2, 1, 0, 0, 15, 0xac, 4, 1, 0, 0, 15, 0xac, 2, 0, 0 };
+        memset(q, 0, sizeof(q));
+        q[8] = 8; q[12] = 4; memcpy(q + 16, name, 4); q[60] = 32;
+        assert(!wcn_want(&t, q, 104) && t.ssid_len == 4 && !memcmp(t.ssid, name, 4) && t.auth == 0x80000);
+        assert(wcn_want(&t, q, 103) == 4);
+        q[8] = 2; assert(wcn_want(&t, q, 104) == 3); q[8] = 8;
+        q[12] = 33; assert(wcn_want(&t, q, 104) == 2);
+        q[12] = 0; assert(wcn_want(&t, q, 104) == 2);
+        q[12] = 32; assert(!wcn_want(&t, q, 104));              /* longest name fits into the command */
+        for (i = 0; (n = wcn_step(&t, i, &cmd, d)) != 0xffff; i++)
+            assert(n <= MSG_DATA);
+        assert(i == 10 && cmd == MSG_ESSID);
+        q[12] = 4; assert(!wcn_want(&t, q, 104));
+        assert(wcn_find(&t, &l) == 5);
+        l.n = 3;
+        for (i = 0; i < 3; i++) {
+            l.ap[i].ssid_len = 4; memcpy(l.ap[i].ssid, name, 4); l.ap[i].channel = (uint8_t)(1 + i); l.ap[i].bssid[5] = (uint8_t)(1 + i);
+            l.ap[i].rssi = i == 1 ? -40 : -60;
+            memcpy(l.ap[i].ies, rsn, 22); l.ap[i].ie_len = 22;
+        }
+        l.ap[2].ssid[0] = 'x'; l.ap[2].rssi = -10;
+        assert(!wcn_find(&t, &l) && t.channel == 2 && t.bssid[5] == 2 && t.group == TKIP);      /* the strongest of that name */
+        q[53] = 1; assert(!wcn_want(&t, q, 104) && !wcn_find(&t, &l) && t.channel == 1);        /* the one that was asked for */
+        l.ap[0].ies[13] = 2; assert(wcn_find(&t, &l) == 6);     /* no AES */
+        l.ap[0].ies[8] = 0xff; l.ap[0].ies[9] = 0xff; assert(wcn_find(&t, &l) == 6);            /* wrong count */
+        l.ap[0].ie_len = 21; assert(wcn_find(&t, &l) == 6);
+        n = wcn_step(&t, 9, &cmd, d);
+        assert(n == 6 && cmd == 12 && !memcmp(d, "\x04\x00test", 6));
+        assert(wcn_msg(p, cmd, d, n, 9) == 76 && p[1] == 0x00060c00u);
+        assert(wcn_step(&t, 0, &cmd, d) == 4 && cmd == 6 && d[0] == 2);
+        assert(wcn_step(&t, 6, &cmd, d) == 2 && cmd == 24 && !d[0]);
+        n = wcn_login_start(f, (const uint8_t *)"abcdef", (const uint8_t *)"ghijkl");
+        k = wcn_data(p, f, n, 5, 3);
+        b = (uint8_t *)p;
+        assert(n == 18 && k == 64 + 56 && p[0] == (0x100u | k << 16) && p[1] == 0x00120002u && p[16] == p[1] && p[15] == 5 && p[17] == 3);
+        assert(!memcmp(b + 64 + 38, "abcdefghijkl\x88\x8e\x01\x01\0\0", 18));
+        /* the chip's reports: joined with our own request, first key message with 2 bytes in front, thrown out, answer */
+        memset(rx, 0, sizeof(rx));
+        b = (uint8_t *)rx;
+        b[9] = EV_JOIN; b[10] = 3 + 2 + 6 + 1 + 24;
+        b[12] = 1; b[15] = 6; b[23] = 24; b[24] = 1; b[25] = 0; memcpy(b + 26, rsn, 22);
+        n = 12 + 36;
+        b[n] = 2; b[n + 1] = 2; b[n + 2] = 2 + 21; b[n + 4 + 2 + 12] = 0x88; b[n + 4 + 2 + 13] = 0x8e; b[n + 4 + 2 + 15] = 3; b[n + 4 + 2 + 20] = 0x8a;
+        k = n;
+        n += 4 + 24;
+        b[n + 1] = EV_LEFT; b[n + 2] = 2; b[n + 4] = 15; n += 8;
+        b[n] = 1; b[n + 1] = MSG_ESSID; b[n + 2] = 4; n += 8;
+        memset(&s, 0, sizeof(s));
+        s.cmd = MSG_ESSID;
+        wcn_take(&s, rx, n);
+        assert(s.joined == 0x100 && !memcmp(s.rsn, rsn, 22) && s.logins == 1 && s.login1 == 1 && s.left == 0x1000f && s.answer == 0x100);
+        b[k + 4 + 2 + 19] = 1; b[14] = 17;                      /* signed: not the first one; refused */
+        memset(&s, 0, sizeof(s));
+        wcn_take(&s, rx, n);
+        assert(s.joined == 0x111 && !s.rsn[0] && s.logins == 1 && !s.login1);
+        b[14] = 0;
+        for (i = 0; i < 40000; i++) {                           /* damaged reports: never outside */
+            uint32_t len = (uint32_t)rand() % (n + 1), *c = malloc((len + 3) & ~3u), j;
+            memcpy(c, rx, len);
+            for (j = 0; j < 3 && len; j++)
+                ((uint8_t *)c)[(uint32_t)rand() % len] = (uint8_t)rand();
+            memset(&s, 0, sizeof(s));
+            wcn_take(&s, c, len);
+            free(c);
+        }
     }
     puts("wcn OK");
     return 0;
