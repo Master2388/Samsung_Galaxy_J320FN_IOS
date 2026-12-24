@@ -4794,9 +4794,7 @@ iOS's own Wi-Fi service runs on this phone for the first time.
 - 27,383 GPU jobs, 0 failed; storage: file system check without errors.
 - **Next:** switch on `mDNSResponder`, its helper, `networkd` and `networkd_privileged`. `/private/var/networkd` has to belong to user 24 (`_networkd`); our start program gives it to root.
 
-## Run 204 (flashed 24 Dec, KERNEL and SYSTEM, started 13:50:24, result pending): iOS's network services are switched on
-
-**Untested until it has booted.**
+## Run 204 (booted 24 Dec 13:50:24, KERNEL and SYSTEM): internet over Wi-Fi
 
 - **SYSTEM:** the start files of `mDNSResponder`, `mDNSResponderHelper`, `networkd` and `networkd_privileged` lose their `.disabled`. All four are Apple's own, unchanged.
 - **Start program:** `/private/var/networkd` now belongs to user 24 (`_networkd`), as in Apple's image; it was given to root. New code hash in the kernel, the old one stays in for going back.
@@ -4804,3 +4802,11 @@ iOS's own Wi-Fi service runs on this phone for the first time.
 - **Checked on the Mac:** the old and the new system image differ in these four names and the start program, nothing else; all host tests pass.
 - **What the log will show:** `[J3W]` word 5: 8 = answer to a name question, 0x10 = TCP. The process list shows whether the four services stay alive.
 - **Guess to be tested:** Settings shows the tick and the address once the check for login pages can look up names.
+- **Result (user):** Lock Screen as quickly as usual (13:51). The Wi-Fi symbol is in the status bar. **Weather shows temperatures and Stocks shows prices.** Still no tick and no IP address in Settings. Maps has no tiles, Weather finds no other cities. Safari stays black.
+- **Proven (var207): internet.** `[J3W]` word 5 = `50001f27`: address, ARP, **answers to name questions and TCP data** came in, 0 frames lost, 0 failed transfers. While Weather was open 26 more frames were sent and 25 received, with Stocks 74 and 59; 195 and 139 in all, connected to the end of the log (599 s).
+- **Proven:** `mDNSResponder`, `networkd` and `networkd_privileged` ran the whole time with the same process numbers.
+- **My guess from Run 203 was wrong or only half of it:** names work now, but Settings still shows the wheel. Read in the code: Settings looks up the Wi-Fi service in iOS's network settings and then this service's `IPv4` entry in `configd`'s state. One of these two steps fails for Settings; which one is not logged yet.
+- **Safari:** started twice, used 0.3 to 0.8 s of processor time and then waited for something; no web page process (`WebContent`) was ever started. So it is not a network fault. The same may be true for Notes (guess).
+- **Maps and the city search (guess):** both use `geod`, which is still switched off.
+- 73,708 GPU jobs, 0 failed; storage: file system check without errors.
+- **Next:** log where Settings' lookup fails and what Safari and Notes wait for; switch on `geod`.

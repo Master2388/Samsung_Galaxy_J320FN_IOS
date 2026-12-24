@@ -83,7 +83,7 @@ next 5 s neither the chip nor the kernel reported an error. The chip does not an
 m0xnu has a Wi-Fi driver for another chip (BCM4334) but the same iOS kernel: `tools/xnushim/wifi.c`, `wifi_wpa.h` (GPL-3.0). It adds `en0` through
 the kernel's network functions, answers the 802.11 requests of `wifid`, and does the WPA2 key exchange itself. That half can be adapted; the chip
 half has to be written new after Samsung's GPL driver (`drivers/net/wireless/sc2331`, `drivers/misc/sdiodev`).
-`wifid` is switched on since Run 194; `mDNSResponder` and `networkd` with their helpers are in the build for Run 204 (untested).
+`wifid` is switched on since Run 194; `mDNSResponder` and `networkd` with their helpers run since Run 204.
 
 ## Steps
 
@@ -99,7 +99,7 @@ half has to be written new after Samsung's GPL driver (`drivers/net/wireless/sc2
 5. Wi-Fi in iOS:
    - 5a. **Done (Run 196):** Settings > Wi-Fi lists the networks, and the switch works. It needed `en0` (Run 194), `wifid` without its reconnect loop (Run 195) and a device ID for `configd` (Run 196). Run 197 stopped the same loop in Settings.
    - 5b. **Done (Run 202):** joining a WPA2 network with a password, leaving it, joining again, "incorrect password". Networks that offer WPA2 and WPA3 together are shown to iOS as WPA2 only (Run 201), because iOS 9 gives up on them otherwise. Settings still shows the wheel, not the tick.
-   - 5c. iOS's own data goes to and from the chip and iOS gets an IP address (Run 203), but Settings does not show it yet. Next: `mDNSResponder` and `networkd`, Safari, Maps.
+   - 5c. iOS's own data goes to and from the chip and iOS gets an IP address (Run 203). **Internet works in apps (Run 204):** Weather and Stocks load their data. Open: Settings shows the wheel and no address, Safari stays black, Maps needs `geod`.
 
 ## Sources
 
