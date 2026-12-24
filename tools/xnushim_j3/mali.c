@@ -308,7 +308,7 @@ static uint32_t fail(uint32_t code, uint32_t mmu, uint32_t raw)
     if (!j3_mali_stat[1]++) {
         j3_mali_stat[2] = code << 8 | (rd(gpu + M_MMU(mmu) + 4u) & 0xffu) << 16 | rd(gpu + M_MMU(mmu) + 0x14u) << 24;
         j3_mali_stat[3] = raw;
-        j3_mali_stat[6] = rd(gpu + M_MMU(mmu) + 0x10u);
+        j3_mali_stat[6] = rd(gpu + M_MMU(mmu) + 0x0cu);    /* until Run 209 0x10, which always reads 0 */
     }
     j3_mali_stat[2] = (j3_mali_stat[2] & ~0xffu) | (code & 0xffu);
     if (rd(gpu + M_MMU(mmu) + 0x14u) & 3u && mmu_on(mmu))
@@ -494,6 +494,8 @@ static uint32_t run_pp(const struct pp_submit *p)
             raw = rd(gpu + M_PP(i) + PP_RAW);
             if (raw & PP_ERRORS)
                 err = fail(0xb0u + i, 1u + i, raw);
+            else if (!(raw & 1u) && rd(gpu + M_MMU(1u + i) + 0x14u) & 3u)
+                err = fail(0xc0u + i, 1u + i, raw);     /* an address it may not use: it would wait for ever */
             else if (!(raw & 1u) && t > job_limit)
                 err = fail(0xa0u + i, 1u + i, raw);
             else if (!(raw & 1u))

@@ -749,6 +749,19 @@ int drmIoctl(int fd, unsigned long request, void *arg)
                 if (pe++ < 5)
                     mali_log("[MALI] PP err=0x%x n=%u plbu0=%x rsw=%x wb0=%x:%x st0=%x\n",
                              kr, gpp.pp.num_pp, gpp.pp.plbu[0], gpp.pp.frame[1], gpp.pp.wb[0], gpp.pp.wb[1], gpp.pp.stack[0]);
+                if (pe <= 5) {          /* the outputs in full: type, address, format, averaging, layout, line, flags, samples, their distance */
+                    struct mali_bo_slot *b = 0;
+                    pthread_mutex_lock(&bo_mtx);
+                    for (int i = 0; i < MAX_BOS; i++)
+                        if (bos[i].handle && gpp.pp.wb[1] - bos[i].va < bos[i].size)
+                            b = &bos[i];
+                    mali_log("[MALI]  size %ux%u, memory %x+%x\n", gpp.pp.frame[10] + 1u, gpp.pp.frame[11] + 1u, b ? b->va : 0u, b ? b->size : 0u);
+                    pthread_mutex_unlock(&bo_mtx);
+                    for (int i = 0; i < 3; i++) {
+                        const uint32_t *o = &gpp.pp.wb[i * 12];
+                        mali_log("[MALI]  out %d: %x %x %x %x %x %x %x %x %x\n", i, o[0], o[1], o[2], o[3], o[4], o[5], o[6], o[7], o[8]);
+                    }
+                }
             }
             return kr == 0 ? 0 : -EIO;
         }

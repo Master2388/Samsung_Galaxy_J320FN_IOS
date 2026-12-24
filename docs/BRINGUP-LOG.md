@@ -4937,9 +4937,7 @@ Still a guess:
 - Whether Run 208 has anything to do with it: no place was opened in Run 207.
 - Why Maps did not ask for more tiles.
 
-## Run 209 (flashed 24 Dec, KERNEL and SYSTEM, started 15:56:30, result pending): the graphics chip restarts after a hang
-
-**Untested until it has booted.** The restart itself can only be tested by a real hang.
+## Run 209 (flashed 24 Dec, KERNEL and SYSTEM, started 15:56:30; no freeze, no streets): the graphics chip restarts after a hang
 
 - When a core does not take its reset, the driver restarts the whole chip between two jobs: first with its reset line, and if that does not
   help by switching it off and on, then page tables, cache and cores as at the start.
@@ -4950,3 +4948,36 @@ Still a guess:
 - The system image differs from Run 208 in one file. 31 hashes, all host tests pass; the chip restart has no host test.
 - KERNEL sha256 `1d77eba2b1e438a3eb7ca38bd1827a1357dfeaed6ad592af419a9808e99b4c4a`, SYSTEM sha256
   `eda996b51fad8520afa93e249135fa030ec1ac6a398caad5f71559bb94c0d594`.
+
+**Result (pull 212).** Opening a place no longer froze the screen. Maps showed no streets, neither in a new city nor where it first opened.
+
+Proven:
+
+- **The graphics chip failed again at the same point, and the screen went on.** Three jobs of Maps failed (counted once for each core, so 6),
+  right after Maps had made its small view for the place page (720 x 280). The cores took their reset this time; the restart of the whole
+  chip was not needed and is still untested.
+- **The first error:** both cores reported a write to an address they may not use, then waited until the time limit.
+- **After three failed jobs our driver gives an app no more graphics time**, so Maps' pictures stood still from then on.
+- Later Maps' 56 MB of graphics memory were full and three requests were refused. This came after the failures.
+- **No streets were drawn although tiles were saved.** The street shader that reads the picture was used in Run 207, not in Runs 208 and 209.
+- The satellite pictures Maps fetched in both runs came when a place was opened.
+- Again no Wi-Fi packet was lost.
+
+Corrected: the driver read the faulty address from the wrong register (`0x10` instead of `0x0c`), which always gives 0. The "fault address"
+in all logs up to Run 209 means nothing. None of the 145 Maps shaders that compile on the Mac needs scratch memory, so that is not the cause either.
+
+Still a guess: that the changed `geod` of Run 208 keeps the streets away. Between Run 207 and Run 208 only `geod`, `libj3wifid.dylib` and the
+Wi-Fi driver changed.
+
+## Run 210 (built 24 Dec, KERNEL and SYSTEM, not flashed yet): Apple's own `geod` again, and where the chip wants to write
+
+**Untested until it has booted.**
+
+- `geod` is Apple's file again, byte for byte. If the streets come back, the change of Run 208 was the cause. The Wi-Fi changes stay.
+  Its old log `j3geod.log` is still in the `GeoServices` folder on the phone.
+- The faulty address comes from the right register. A core that reports a forbidden address is stopped at once (error `0xc0`), not after 0.5 s.
+- The app's log lists all outputs of a failed job, their size and the memory they belong to.
+- Not fixed: the forbidden write itself.
+- The system image differs from Run 209 in two files. 30 hashes, all host tests pass.
+- KERNEL sha256 `681831b8d47557c3f8acb1b29c7f49ab5ea640abb72274a8eaad3b4a64038f73`, SYSTEM sha256
+  `56035c044881c623d139e700062bd40b3b30e7ef47becd8fefca906424198bfd`.
