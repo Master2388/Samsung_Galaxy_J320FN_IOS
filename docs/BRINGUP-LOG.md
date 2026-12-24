@@ -4731,7 +4731,7 @@ iOS's own Wi-Fi service runs on this phone for the first time.
 - Checked in `wifid`'s code: name length at 12, key at 72, key length 32 at 60, flag 8 for WPA2 with a password, and the ability bits that we report allow WPA2. These are no longer guesses.
 - **Still a guess:** that the join stops because the password cannot be saved or read back. The error code is not logged anywhere yet. The keychain did accept a key in Run 90.
 
-## Run 200 (built 24 Dec, KERNEL and SYSTEM): Wi-Fi password in memory when the keychain fails, and a log of why a join ends
+## Run 200 (flashed 24 Dec, KERNEL and SYSTEM, started 12:31:32, result pending): Wi-Fi password in memory when the keychain fails, and a log of why a join ends
 
 **Untested until it has booted.**
 
