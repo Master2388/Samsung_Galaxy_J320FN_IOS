@@ -4731,9 +4731,7 @@ iOS's own Wi-Fi service runs on this phone for the first time.
 - Checked in `wifid`'s code: name length at 12, key at 72, key length 32 at 60, flag 8 for WPA2 with a password, and the ability bits that we report allow WPA2. These are no longer guesses.
 - **Still a guess:** that the join stops because the password cannot be saved or read back. The error code is not logged anywhere yet. The keychain did accept a key in Run 90.
 
-## Run 200 (flashed 24 Dec, KERNEL and SYSTEM, started 12:31:32, result pending): Wi-Fi password in memory when the keychain fails, and a log of why a join ends
-
-**Untested until it has booted.**
+## Run 200 (booted 24 Dec 12:31:32, KERNEL and SYSTEM): the keychain works; iOS finds no login type that it knows
 
 - How iOS passes the password on (read from its code): Settings saves it in the keychain (`SecItemAdd` in the MobileWiFi library), `wifid` reads it from there. Both programs still have Apple's permissions for the keychain, so our signing is not the cause.
 - `wifipass.h` (new, in `libj3wifid.dylib`): the calls to the keychain in `wifid` and MobileWiFi go through our library. The real keychain is always asked first. Settings also hands the password to `wifid` over a local socket (`/var/run/j3wifi.sock`, only for the user `mobile` and root), and `wifid` uses it when the keychain gives nothing. It stays in memory only: after a restart it has to be typed again.
@@ -4742,3 +4740,9 @@ iOS's own Wi-Fi service runs on this phone for the first time.
 - Tests: the password store, 200,000 damaged messages, the log texts, and the redirection on Apple's own `wifid` and MobileWiFi (on the Mac): all four keychain calls and the lock check are led to us. All host tests pass.
 - SYSTEM: one file changed. KERNEL: only the new fingerprint of the library; the join code is that of Run 199. boot.img sha256 `cc8cdaad050599441c79293562ec8a96957d3c4de4cbe6566d5389fb5b3715c5`.
 - **Expected:** still "unable to join" (the key exchange is not there yet), but after a few seconds, with step 40 or 41 in word 5 of `[J3W]`.
+- **Result (user):** "Unable to join" as quickly as in Run 199.
+- **Proven (log, var203):** the password was saved and read back (`keychain` results 0; "not found", -25300, before it was saved), so **the guess of Run 199 was wrong**. The answers from memory were never needed. "Lock state" is 3, no passcode, without our help.
+- **Proven:** both tries ended in `wifid` with "Failed to associate: -3900", before any join request (20) to our driver. 7 scans, 13 networks in the last one, no driver error; 23,163 GPU jobs, 0 failed; storage: 0 errors.
+- Read from `wifid`'s code: after reading the password it goes through the login types that the network offers (`IE_KEY_RSN_AUTHSELS`) and takes only 1 (WPA2 with a server) and 2 (WPA2 with a password), and 3 to 6 only under conditions. If nothing is left, the result is -3900.
+- **Very likely, not proven:** the test network offers only WPA3 (type 8) or another newer type. iOS 9 does not know WPA3, so an iPhone 4s could not join it either. The offered types are not logged yet.
+- **Next:** the same build with a network that is set to WPA2.
