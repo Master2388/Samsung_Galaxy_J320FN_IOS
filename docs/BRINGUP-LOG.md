@@ -4776,3 +4776,15 @@ iOS's own Wi-Fi service runs on this phone for the first time.
 - **Not proven:** that the wheel is only the missing address; it is expected, since iOS's own data is still dropped.
 - 33,597 GPU jobs, 0 failed; storage: file system check without errors.
 - **Next (5c):** repeat undelivered messages, pass iOS's data to and from the chip, then an IP address.
+
+## Run 203 (built 24 Dec, KERNEL only, not flashed yet): iOS's own data to and from the Wi-Fi chip
+
+**Untested until it has booted.**
+
+- **Found first (var205):** iOS's network settings have a Wi-Fi service for `en0` with DHCP, so nothing is missing there. `configd` starts asking for an address when it hears "link on".
+- **Sending:** `en0`'s output function puts frames into 32 places, the driver's thread sends them, also during a scan. Messages longer than 1024 bytes are filled up to 2048 bytes, as in Samsung's driver.
+- **Receiving:** every frame that is not a login frame goes to iOS as a packet, IP head at a whole word. Our own broadcasts that come back are dropped. Both directions are shown to iOS's packet filter, which DHCP and ARP use.
+- **Messages to iOS** ("joined", "link on" and so on) are tried again up to 25 times, 20 ms apart, when the kernel has no buffer for them.
+- `[J3W]` once connected: word 2 = frames sent << 16 | received. Word 5 with step 0x50: frames lost << 16 | what was seen << 8: 1 asked for an address, 2 answer, 4 ARP answer, 8 name answer, 0x10 TCP, 0x20 new group key, 0x40 a message to iOS was lost. Word 4, last 4 bits: last message that needed another try. No addresses, names or contents.
+- **Checked on the Mac:** frames of 14 to 1514 bytes come out unchanged in both directions at any offset; the kernel's packet functions were read in the disassembly (a packet that is refused is freed by the kernel, not by us).
+- **Expected:** an IP address and the tick. **Not expected yet:** web pages, because `mDNSResponder` (names) and `networkd` are still switched off.

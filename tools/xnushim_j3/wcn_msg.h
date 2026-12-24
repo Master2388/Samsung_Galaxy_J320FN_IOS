@@ -52,6 +52,7 @@ struct wcn_seen {
     uint32_t joined, left;                      /* 0x100 | status; 0x10000 | reason */
     uint32_t logins, login1;                    /* login frames; those that are the first key message */
     struct wcn_logins *login;                   /* 0, or where login frames go */
+    void (*data)(const volatile uint32_t *p, uint32_t o, uint32_t n);       /* 0, or who takes all other frames */
     uint8_t rsn[2 + 64];                        /* what the chip told the network about ciphers, needed for the login */
 };
 
@@ -115,11 +116,27 @@ static void wcn_join_frame(struct wcn_seen *s, const volatile uint32_t *p, uint3
     s->joined = 0x100u | wcn_b(p, o + 2u);
 }
 
-/* one received Ethernet frame; only login frames are used so far, the rest is dropped */
+/* n bytes at o in the chip's memory to dst, each word read only once */
+static void wcn_copy(uint8_t *dst, const volatile uint32_t *p, uint32_t o, uint32_t n)
+{
+    uint32_t i, v = 0;
+    for (i = 0; i < n; i++, o++) {
+        if (!i || !(o & 3u))
+            v = p[o >> 2];
+        dst[i] = (uint8_t)(v >> (8u * (o & 3u)));
+    }
+}
+
+/* one received Ethernet frame: login frames for the key exchange, the others for iOS */
 static void wcn_data_frame(struct wcn_seen *s, const volatile uint32_t *p, uint32_t o, uint32_t n)
 {
-    if (n < 18u || wcn_h(p, o + 12u) != 0x8e88u)
+    if (n < 18u)
         return;
+    if (wcn_h(p, o + 12u) != 0x8e88u) {
+        if (s->data)
+            s->data(p, o, n);
+        return;
+    }
     s->logins++;
     /* key message, wants an answer, not signed: the first of four */
     if (n >= 21u && wcn_b(p, o + 15u) == 3u && wcn_b(p, o + 20u) & 0x80u && !(wcn_b(p, o + 19u) & 1u))

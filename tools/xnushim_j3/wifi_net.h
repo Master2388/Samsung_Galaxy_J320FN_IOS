@@ -1,7 +1,7 @@
 /*
  * The chip as iOS's Wi-Fi connection en0 (part of wifi.c): network interface, IOKit objects that wifid looks for, answers to its
  * 802.11 requests.  Adapted from m0xnu's tools/xnushim/wifi.c (GPL-3.0), which is for a BCM4334 but the same iOS kernel.
- * iOS can look for networks (Run 194) and join one with WPA2 (Run 202); no other data goes through yet.  No names or addresses go to the log.
+ * iOS can look for networks (Run 194), join one with WPA2 (Run 202) and send and receive (Run 203).  No names or addresses go to the log.
  */
 #define if_allocate   ((int (*)(const void *, void **))0x80141a89)
 #define if_attach     ((int (*)(void *, const void *))0x80127be5)
@@ -18,7 +18,19 @@
 #define ETHER_MULTI   0x80130b29u
 #define ether_ioctl   ((int (*)(void *, uint32_t, void *))0x80130b4d)
 #define bpf_attach    ((int (*)(void *, uint32_t, uint32_t, void *, void *))0x80117499)
+#define if_input      ((int (*)(void *, void *, const void *))0x80125755)
+#define bpf_out       ((void (*)(void *, uint32_t, void *, void *, uint32_t))0x80117455)
+#define bpf_in        ((void (*)(void *, uint32_t, void *, void *, uint32_t))0x8011746d)
 #define mbuf_free     ((void (*)(void *))0x802ba901)
+#define mbuf_alloc    ((int (*)(int, uint32_t, unsigned *, void **))0x802bb109)
+#define mbuf_copy     ((int (*)(void *, uint32_t, uint32_t, void *))0x802baaad)
+#define mbuf_data     ((uint8_t *(*)(void *))0x802ba009)
+#define mbuf_setdata  ((int (*)(void *, void *, uint32_t))0x802ba029)
+#define mbuf_adj      ((void (*)(void *, int))0x802baa09)
+#define mbuf_len      ((uint32_t (*)(void *))0x802bac1d)                 /* of the whole packet */
+#define mbuf_setlen   ((void (*)(void *, uint32_t))0x802bac21)
+#define mbuf_setif    ((void (*)(void *, void *))0x802bac31)
+#define mbuf_sethead  ((void (*)(void *, void *))0x802bac3d)
 #define io_malloc     ((void *(*)(uint32_t))0x80327d4d)
 #define copy_in       ((int (*)(uint32_t, void *, uint32_t))0x800c86b4)          /* these two are ARM code */
 #define copy_out      ((int (*)(const void *, uint32_t, uint32_t))0x800c87a4)
@@ -54,7 +66,19 @@ static volatile uint32_t net_power = 1, scan_want, ap_next, asked_ios, asked_sca
 static uint8_t join_req[JOIN_REQ];      /* iOS's last request to join; the key is wiped when it has been taken over */
 static volatile uint32_t join_want, join_len, join_result, leave_want, link_up, link_auth, asked_join;
 static volatile uint32_t join_due, scan_due;    /* iOS has not yet fetched the result: how often it may be told again */
-static uint32_t post_bad;
+static uint32_t post_late, kinds;       /* last message to iOS that needed another try; wcn_kind()s seen, 0x40 one was lost */
+static volatile uint32_t tx_all, tx_lost, rx_all, rx_lost, busy_at;
+static uint32_t linked_once;
+
+/* Frames from iOS until the driver's thread sends them.  Any thread may put one in: it takes the next place, fills it and
+ * sets len last. */
+#define TX_SLOTS 32u
+struct tx_ring {
+    volatile uint32_t head, tail;
+    struct { volatile uint32_t len; uint8_t f[NET_MAX + 2u]; } slot[TX_SLOTS];
+    uint32_t block[(MSG_HEAD + 40u + NET_MAX + 3u) / 4u];               /* the message being made from one */
+};
+static struct tx_ring *tx;
 static struct wcn_ap *cur;              /* the network that iOS is connected to */
 
 static void lock(void)
@@ -63,6 +87,19 @@ static void lock(void)
         iosleep(1);
 }
 static void unlock(void) { __sync_lock_release(&table_lock); }
+
+/* A message to the rest of iOS fails when there is no memory buffer at that moment (Run 202).  Those who listen need it, so
+ * again; that some may get it twice does no harm. */
+static void post(uint32_t *m)
+{
+    uint32_t i;
+    for (i = 0; i < 25u && kev_post(m); i++) {
+        post_late = m[3];
+        iosleep(20);
+    }
+    if (i == 25u)
+        kinds |= 0x40u;
+}
 
 static void post_80211(uint32_t code)
 {
@@ -76,8 +113,7 @@ static void post_80211(uint32_t code)
     m[3] = code;
     m[4] = sizeof(name);
     m[5] = (uint32_t)(uintptr_t)name;
-    if (kev_post(m))
-        post_bad++;
+    post(m);
 }
 
 /* the connection as the rest of iOS sees it: 13 = there, 12 = gone */
@@ -93,8 +129,7 @@ static void post_link(uint32_t code)
     m[3] = code;
     m[4] = sizeof(en);
     m[5] = (uint32_t)(uintptr_t)&en;
-    if (kev_post(m))
-        post_bad++;
+    post(m);
 }
 
 struct a80211req {
@@ -376,10 +411,63 @@ static int en0_ioctl(void *ifp, uint32_t cmd, void *data)
 
 static int en0_output(void *ifp, void *m)
 {
-    (void)ifp;
-    if (m)
-        mbuf_free(m);                   /* sending iOS's own data is not done yet */
+    uint32_t n, h;
+    if (!m)
+        return 0;
+    n = mbuf_len(m);
+    if (!link_up || n < 14u || n > NET_MAX) {
+        mbuf_free(m);
+        return 0;
+    }
+    bpf_out(ifp, 1, m, 0, 0);
+    do {
+        h = tx->head;
+        if (h - tx->tail >= TX_SLOTS) {
+            tx_lost++;
+            mbuf_free(m);
+            return 0;
+        }
+    } while (!__sync_bool_compare_and_swap(&tx->head, h, h + 1u));
+    h %= TX_SLOTS;
+    if (mbuf_copy(m, 0, n, tx->slot[h].f))
+        n = 1;                          /* nothing to send, but the place has to be given back */
+    __sync_synchronize();
+    tx->slot[h].len = n;
+    mbuf_free(m);
     return 0;
+}
+
+/* a frame from the chip for iOS */
+static void en0_input(const volatile uint32_t *p, uint32_t o, uint32_t n)
+{
+    unsigned parts = 1;
+    uint8_t *d;
+    void *m = 0;
+    if (!link_up || !en0)
+        return;
+    if (n > NET_MAX || mbuf_alloc(1, n + 2u, &parts, &m) || !m) {
+        rx_lost++;
+        return;
+    }
+    d = mbuf_data(m) + 2;               /* so that the IP head behind the 14 bytes is at a whole word */
+    wcn_copy(d, p, o, n);
+    if (wcn_same(d + 6, mac, 6)) {      /* our own broadcast, sent round by the network */
+        mbuf_free(m);
+        return;
+    }
+    kinds |= wcn_kind(d, n);
+    if (mbuf_setdata(m, d, n)) {
+        rx_lost++;
+        mbuf_free(m);
+        return;
+    }
+    mbuf_setlen(m, n);
+    mbuf_setif(m, en0);
+    bpf_in(en0, 1, m, 0, 0);
+    mbuf_sethead(m, d);
+    mbuf_adj(m, 14);
+    rx_all++;
+    (void)if_input(en0, m, 0);          /* takes the packet in any case */
 }
 
 static void en0_detach(void *ifp) { (void)ifp; }
@@ -509,7 +597,12 @@ static int net_memory(void)
         cur = io_malloc(sizeof(*cur));
     if (!logins)
         logins = io_malloc(sizeof(*logins));
-    if (!aps || !ctl_vt || !cur || !logins)
+    if (!tx) {
+        tx = io_malloc(sizeof(*tx));
+        if (tx)
+            wcn_wipe(tx, sizeof(*tx));
+    }
+    if (!aps || !ctl_vt || !cur || !logins || !tx)
         return -1;
     logins->n = 0;
     aps->n = 0;

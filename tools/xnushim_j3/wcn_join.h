@@ -16,7 +16,8 @@
 #define TKIP            3u
 #define CCMP            4u
 #define JOIN_REQ        104u            /* so much of the request is read; the last 32 bytes are the key (PMK) */
-#define FRAME_MAX       200u            /* only login frames so far */
+#define FRAME_MAX       200u            /* login frames */
+#define NET_MAX         1514u           /* iOS's frames: 1500 bytes and the Ethernet head */
 
 struct wcn_want {
     uint8_t ssid[32], bssid[6], ssid_len, channel, group, key_len;
@@ -129,6 +130,25 @@ static uint32_t wcn_data(uint32_t *p, const uint8_t *f, uint32_t n, uint32_t cou
     for (i = 0; i < n; i++)
         b[MSG_HEAD + 38u + i] = f[i];
     return len;
+}
+
+/* What kind of frame it is, for the log; nothing of its content: 1 asks for an IP address, 2 answer to that, 4 ARP answer,
+ * 8 answer to a name question, 0x10 TCP */
+static uint32_t wcn_kind(const uint8_t *f, uint32_t n)
+{
+    uint32_t h, from, to;
+    if (n >= 42u && f[12] == 8u && f[13] == 6u)
+        return f[21] == 2u ? 4u : 0;
+    if (n < 34u || f[12] != 8u || f[13] || f[14] >> 4 != 4u)
+        return 0;
+    h = 14u + 4u * (f[14] & 15u);
+    if (f[23] == 6u)
+        return 0x10u;
+    if (f[23] != 17u || h < 34u || h + 8u > n)
+        return 0;
+    from = (uint32_t)f[h] << 8 | f[h + 1u];
+    to = (uint32_t)f[h + 2u] << 8 | f[h + 3u];
+    return from == 68u && to == 67u ? 1u : from == 67u && to == 68u ? 2u : from == 53u ? 8u : 0;
 }
 
 /* "please begin the login" from us to the network; returns its length */

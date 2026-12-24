@@ -37,6 +37,61 @@ static uint32_t key_in(struct wcn_key *k, const uint8_t *f, uint32_t n, uint8_t 
     return e;
 }
 
+static uint32_t got_n;
+static uint8_t got[1600];
+static void got_data(const volatile uint32_t *p, uint32_t o, uint32_t n)
+{
+    assert(n <= sizeof(got));
+    wcn_copy(got, p, o, n);
+    got_n = n;
+}
+
+static void data(void)
+{
+    static struct tx_block { uint32_t w[(MSG_HEAD + 40 + NET_MAX + 3) / 4], after; } t;
+    static uint32_t rx[500];
+    uint8_t f[NET_MAX], *b = (uint8_t *)rx;
+    struct wcn_seen s;
+    uint32_t i, k, n;
+    for (i = 0; i < sizeof(f); i++)
+        f[i] = (uint8_t)rand();
+    f[12] = 8; f[13] = 0;
+    t.after = 0x12345678;
+    for (n = 14; n <= NET_MAX; n += n < 80 ? 1 : 239) {         /* what goes out has the same bytes behind the heads */
+        k = wcn_data(t.w, f, n, 7, 8);
+        assert(k <= sizeof(t.w) && !(k & 3) && k >= MSG_HEAD + 38 + n && t.w[1] >> 16 == n && !memcmp((uint8_t *)t.w + MSG_HEAD + 38, f, n));
+    }
+    assert(wcn_data(t.w, f, NET_MAX, 7, 8) > 1024 && t.after == 0x12345678);
+    memset(&s, 0, sizeof(s));
+    s.data = got_data;
+    for (k = 0; k < 8; k++)                                     /* received: any offset, two in one block */
+        for (n = 18; n <= NET_MAX; n += 187) {
+            uint32_t at = 8 + 4 + k, len = k + n;
+            memset(rx, 0, sizeof(rx));
+            b[8] = 2; b[9] = (uint8_t)k; b[10] = (uint8_t)len; b[11] = (uint8_t)(len >> 8);
+            memcpy(b + at, f, n);
+            got_n = 0;
+            wcn_take(&s, rx, 12 + ((len + 3) & ~3u));
+            assert(got_n == n && !memcmp(got, f, n));
+        }
+    memset(f, 0, 60);
+    f[12] = 8; f[14] = 0x45; f[23] = 17; f[35] = 68; f[37] = 67;
+    assert(wcn_kind(f, 60) == 1); f[35] = 67; f[37] = 68; assert(wcn_kind(f, 60) == 2);
+    f[35] = 53; assert(wcn_kind(f, 60) == 8); f[23] = 6; assert(wcn_kind(f, 60) == 0x10);
+    f[23] = 17; assert(!wcn_kind(f, 41)); f[14] = 0x4f; assert(!wcn_kind(f, 60)); f[14] = 0x44; assert(!wcn_kind(f, 60));
+    f[13] = 6; f[21] = 2; assert(wcn_kind(f, 42) == 4 && !wcn_kind(f, 41)); f[21] = 1; assert(!wcn_kind(f, 42));
+    for (i = 0; i < 100000; i++) {
+        uint8_t *c;
+        n = (uint32_t)rand() % 80;
+        c = malloc(n ? n : 1);
+        for (k = 0; k < n; k++)
+            c[k] = (uint8_t)rand();
+        if (n > 14) { c[12] = 8; c[13] = 0; c[14] = (uint8_t)(0x40 | (rand() & 15)); }
+        (void)wcn_kind(c, n);
+        free(c);
+    }
+}
+
 static void keys(void)
 {
     static const uint8_t kek[16] = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15 };                /* RFC 3394, 4.1 */
@@ -283,6 +338,7 @@ int main(void)
         static const uint8_t rsn[22] = { 48, 20, 1, 0, 0, 15, 0xac, 2, 1, 0, 0, 15, 0xac, 4, 1, 0, 0, 15, 0xac, 2, 0, 0 };
         memset(q, 0, sizeof(q));
         keys();
+        data();
         q[8] = 8; q[12] = 4; memcpy(q + 16, name, 4); q[60] = 32;
         assert(!wcn_want(&t, q, 104) && t.ssid_len == 4 && !memcmp(t.ssid, name, 4) && t.auth == 0x80000);
         assert(wcn_want(&t, q, 103) == 4);
