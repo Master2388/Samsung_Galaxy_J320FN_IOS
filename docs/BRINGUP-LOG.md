@@ -4665,12 +4665,35 @@ iOS's own Wi-Fi service runs on this phone for the first time.
   thread that loads `configd`'s parts. An iPhone gets this ID from its NVRAM controller; this phone has none, so nobody publishes it.
 - That this is what keeps `en0` out of the list fits everything seen, but only the next run can prove it.
 
-## Run 196 (flashed 24 Dec, KERNEL only, started 11:10:42, result pending): the device ID that `configd` waits for
-
-**Untested until it has booted.**
+## Run 196 (booted 24 Dec 11:10:42, KERNEL only): the device ID that `configd` waits for
 
 - `hostid.h` (new): an ID made from the storage chip's number, always the same on one phone; the number cannot be read back from it, and neither is logged.
 - The kernel sets and publishes it as `IOPlatformUUID`, with the calls of `IOPlatformExpert::registerNVRAMController`, soon after the display starts.
 - **This lets `configd` finish starting for the first time**, with everything it does for the network, so the start of iOS itself can change.
 - **Only KERNEL changes.** boot.img sha256 `58ecd1382e747c7a7934b95d6fbe1a236d15bb2b04739a5cb374045bbf1cadda`. All host tests pass.
 - **Expected:** `configd` in state `S`, `[J3W]` word 3 begins with `1f`, requests from iOS.
+
+**Result: Settings > Wi-Fi shows the networks. Last `[J3W] 00170017 0685ffe6 1f000000 001d001c 00000000 02070090 00750000`.**
+
+- **Seen by the user:** the list is there and comes back after switching Wi-Fi off and on; start time and feel as before; no Wi-Fi address in About.
+- **Proven:** `configd` is in state `S` for the first time. `wifid` sent 519 requests; 28 of 29 scans were asked for by iOS and 144 network records
+  handed over, without a fault or controller error. So the missing device ID was the blocker. Part 5a works.
+- **New problem:** from the time the Wi-Fi page was opened, Settings (`Preferences`) used a whole core, 236 s in total, and `launchd` 28.5 s instead of 5.9 s.
+  Guess: `MCProfileConnection`, which that page uses, reconnects to the switched-off `profiled` without a pause, as in SpringBoard (Run 137) and
+  `wifid` (Run 194). There are no samples of Settings from this run.
+- Graphics: 40,168 jobs, 0 failed. Storage: no errors.
+
+## Run 197: About shows address, model and serial number; Settings without the loop (built, not flashed yet)
+
+**Untested until it has booted.**
+
+- Read in `libMobileGestalt`: the Wi-Fi address is `local-mac-address` of a network controller's parent called `wlan` (or `sdio`); the model is
+  `model-number` and the serial number `IOPlatformSerialNumber` of `IOPlatformExpertDevice`. None of the three was in iOS's saved answers on the phone.
+- `wifi_net.h`: a new object `wlan` with the address, between the display service and our controller; the model number (`SM-J320FN`) together with the device ID.
+  Only what About shows changes: iOS itself still sees an iPhone4,1.
+- The serial number was read once from `efs` (mounted read-only). It is in the git-ignored `fw/wifi/serial.txt` and in `/usr/share/j3wifi.bin` on SYSTEM,
+  behind the Wi-Fi address; not in the kernel image, the log or this repository.
+- Settings loads `libj3wifid.dylib` as `wifid` does (entitlements unchanged) and skips those connections. It writes where its threads are to
+  `/var/mobile/Library/Logs/j3settings.log`, in case the loop is something else.
+- SYSTEM: three files changed. boot.img sha256 `64ec88ebd5b678b05c5c8cf480797406fa68d33c64fce7a789c4b3423eac7700`. All host tests pass.
+- **Expected:** the three lines in About; `Preferences` and `launchd` quiet with the Wi-Fi page open.

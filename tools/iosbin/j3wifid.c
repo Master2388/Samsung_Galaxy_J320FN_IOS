@@ -1,8 +1,9 @@
-/* /usr/lib/libj3wifid.dylib, loaded by wifid (tools/iosbin/patch_sb_probe.py adds the load command).
+/* /usr/lib/libj3wifid.dylib, loaded by wifid and, since Run 197, by Settings (tools/iosbin/patch_sb_probe.py adds the load command).
  * identityservicesd and profiled are switched off on this port.  IDSDaemonController and MCProfileConnection then connect
  * again and again without a pause: in Run 194 wifid used most of a core for that, was ended after about a minute, and never
  * asked our driver anything.  Same cure as for SpringBoard since Run 138 (j3probe.c): do not connect.
- * Also writes where wifid's threads are to /var/log/j3wifid.log, every 10 s for five minutes: addresses only, no names. */
+ * Settings did the same from its Wi-Fi page on in Run 196: one core busy until the phone was switched off.
+ * Also writes where the threads are to /var/log/j3wifid.log (Settings: /var/mobile/Library/Logs/j3settings.log), every 10 s for five minutes: addresses only, no names. */
 typedef signed char BOOL;
 typedef void *id, *SEL, *Class, *Method;
 typedef void (*IMP)(void);
@@ -129,7 +130,9 @@ __attribute__((constructor)) static void start(void)
     void *d = (void *)-2, *t;           /* RTLD_DEFAULT */
     int (*make)(void **, const void *, void *(*)(void *), void *);
     out = open("/var/log/j3wifid.log", 0x0209, 0644);                   /* write, append, create */
-    put("wifid starts\n");
+    if (out < 0)                        /* Settings is not root */
+        out = open("/var/mobile/Library/Logs/j3settings.log", 0x0209, 0644);
+    put("program starts\n");
     hooks();
     *(void **)&p_threads = dlsym(d, "task_threads");
     *(void **)&p_info = dlsym(d, "thread_info");

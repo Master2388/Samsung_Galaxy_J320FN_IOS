@@ -194,7 +194,7 @@ static uint32_t load(void)
 #define FW_FILE       "/usr/share/j3wifi.bin"
 #define FW_LEN        0xc0000u
 #define RF_LEN        0x1000u
-#define MAC_LEN       4096u             /* this phone's Wi-Fi address in the first 6 bytes */
+#define MAC_LEN       4096u             /* this phone's Wi-Fi address in the first 6 bytes, serial number from byte 8 (or 0) */
 #define FW_PART       0x20000u
 #define ctx_kernel    ((void *(*)(void))0x80103365)
 #define ctx_cred      ((void *(*)(void *))0x801033e9)
@@ -202,6 +202,7 @@ static uint32_t load(void)
 #define vnode_close   ((int (*)(void *, int, void *))0x800ec919)
 #define vn_rdwr       ((int (*)(int, void *, void *, int, uint32_t, uint32_t, int, int, void *, int *, void *))0x80100161)
 #define kernproc      (*(void *volatile *)0x80412134)
+static void give_serial(char *sn);
 static void *file;
 static uint32_t chunk[1024];
 
@@ -222,7 +223,10 @@ static uint32_t file_open(void)
             return 41u;
         sum = wcn_sum(sum, chunk, sizeof(chunk));
     }
-    return sum == WCN_FILE_SUM ? 0 : 42u;
+    if (sum != WCN_FILE_SUM)
+        return 42u;
+    give_serial((char *)chunk + 8);     /* the last piece is still there */
+    return 0;
 }
 
 static void file_close(void)

@@ -36,6 +36,7 @@
 #define CTL_METACLASS 0x809cac09u       /* IO80211Controller::getMetaClass */
 #define VT_WORDS      220u
 
+#define entry_name    ((void (*)(void *, const char *, void *))0x8032e6a5)
 #define publish_res   ((void (*)(const char *, void *))0x80333d61)
 #define io_platform   (*(void *volatile *)0x804587c4)                   /* gIOPlatform */
 extern uint32_t j3_cid[4];                      /* emmc.c */
@@ -297,14 +298,34 @@ static void prop(void *svc, const char *k, void *v)
     }
 }
 
+/* A property of the device itself (IOPlatformExpertDevice), where Settings > About looks */
+static void *device(void)
+{
+    void *pe = io_platform;
+    return pe ? (*(void *(**)(void *))(*(uintptr_t *)pe + 0x1ccu))(pe) : 0;     /* getProvider */
+}
+static void device_prop(const char *k, void *v)
+{
+    void *dev = device();
+    if (dev && v)
+        (*(int (**)(void *, const char *, void *))(*(uintptr_t *)dev + 0x60u))(dev, k, v);
+}
+
 /* wifid looks for an IO80211Interface whose parent is an IO80211Controller */
 static void net_iokit(void)
 {
-    void *ctl, *ifc;
+    void *ctl, *ifc, *chip;
     uint32_t i;
     if (!j3_display_service || kext_load("com.apple.iokit.IO80211Family"))
         return;
     net_state |= 8u;
+    chip = os_alloc("IOService");       /* About takes the address from a network controller's parent called wlan */
+    if (!chip || !svc_init(chip, 0))
+        return;
+    entry_name(chip, "wlan", 0);
+    prop(chip, "local-mac-address", os_data(mac, 6));
+    if (!svc_attach(chip, j3_display_service))
+        return;
     ctl = os_alloc("IOService");
     if (!ctl || !svc_init(ctl, 0))
         return;
@@ -312,7 +333,7 @@ static void net_iokit(void)
         ctl_vt[i] = (*(const uint32_t **)ctl)[i];
     ctl_vt[7] = CTL_METACLASS;
     *(uint32_t **)ctl = ctl_vt;
-    if (!svc_attach(ctl, j3_display_service))
+    if (!svc_attach(ctl, chip))
         return;
     prop(ctl, "IOModel", os_string("SC2331"));
     prop(ctl, "IOVendor", os_string("Spreadtrum"));
@@ -350,19 +371,34 @@ static void net_iokit(void)
  * no en0 in it (Runs 194, 195).  As IOPlatformExpert::registerNVRAMController does it. */
 static void give_host_id(void)
 {
+    static const char model[32] = "SM-J320FN";
     char id[37];
-    void *pe = io_platform, *dev, *s;
-    if (!pe || !(j3_cid[0] | j3_cid[1] | j3_cid[2] | j3_cid[3]))
+    void *s;
+    if (!device() || !(j3_cid[0] | j3_cid[1] | j3_cid[2] | j3_cid[3]))
         return;
-    dev = (*(void *(**)(void *))(*(uintptr_t *)pe + 0x1ccu))(pe);       /* getProvider */
     host_id(j3_cid, id);
-    s = dev ? os_string(id) : 0;
+    s = os_string(id);
     if (!s)
         return;
-    (*(int (**)(void *, const char *, void *))(*(uintptr_t *)dev + 0x60u))(dev, "IOPlatformUUID", s);
+    device_prop("IOPlatformUUID", s);
     publish_res("IOPlatformUUID", s);
     os_free(s);
+    s = os_data(model, sizeof(model));  /* only what About shows; iOS itself still sees an iPhone4,1 */
+    device_prop("model-number", s);
+    if (s)
+        os_free(s);
     net_state |= 0x10u;
+}
+
+/* the phone's own serial number for Settings > About; never logged */
+static void give_serial(char *sn)
+{
+    void *s;
+    sn[23] = 0;
+    s = sn[0] ? os_string(sn) : 0;
+    device_prop("IOPlatformSerialNumber", s);
+    if (s)
+        os_free(s);
 }
 
 /* memory first, before the chip is touched */
