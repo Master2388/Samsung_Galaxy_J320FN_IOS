@@ -5073,7 +5073,7 @@ Proven:
 
 Still a guess: why iOS unpacks some tiles and not others; and that the rejected tiles are all that is missing.
 
-## Run 214 (built 24 Dec, KERNEL and SYSTEM, not flashed yet): tiles unpacked, satellite pictures in software
+## Run 214 (flashed 24 Dec, KERNEL and SYSTEM, started 21:19:56, result pending): tiles unpacked, satellite pictures in software
 
 **Untested on the phone.**
 
