@@ -4812,7 +4812,7 @@ iOS's own Wi-Fi service runs on this phone for the first time.
 - **Also switched off, possible causes for Safari and Notes (guess):** `accountsd` and Safari's `webbookmarksd`. The web page engine itself (`com.apple.WebKit.*.xpc`) is in the image.
 - **Next (Run 205):** switch on `SCHelper`, `geod`, `accountsd` and `webbookmarksd`; log what Safari waits for if it stays black.
 
-## Run 205 (built 24 Dec, KERNEL and SYSTEM, not flashed yet): helper for network settings, accounts and maps switched on
+## Run 205 (flashed 24 Dec, KERNEL and SYSTEM, started 14:12:23, result pending): helper for network settings, accounts and maps switched on
 
 **Untested until it has booted.**
 
