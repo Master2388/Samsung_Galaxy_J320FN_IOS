@@ -5240,7 +5240,7 @@ then takes the right level.
   minutes to start Setup.
 - Still a guess: why Music hangs. The sound services are missing on this port, and SpringBoard's own sound controller is not available either.
 
-## Run 220 (built 24 Dec, KERNEL and SYSTEM, not flashed): no bright flash when the screen comes back, hung apps are closed
+## Run 220 (flashed 24 Dec, KERNEL and SYSTEM, started 22:53:58, result pending): no bright flash when the screen comes back, hung apps are closed
 
 - **Cause (from what was seen):** the panel forgets its brightness while it sleeps. Run 219 lit it first and set the brightness a moment later.
 - `panel.h`: after the wake command and its 142 ms the brightness is set while the panel is still dark, then 20 ms for one picture, then display on. The
