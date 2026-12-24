@@ -4600,7 +4600,7 @@ As Run 190, with two changes in `wifi.c` and `wcn_msg.h`:
   driver does not know; Run 191 had two as well.
 - 0 of 188,223 drawing jobs failed; storage healthy.
 
-## Run 193: the data line can be read (built, not flashed yet)
+## Run 193 (flashed 24 Dec, KERNEL only, started 02:00:42, result pending): the data line can be read
 
 **Untested until it has booted.**
 
