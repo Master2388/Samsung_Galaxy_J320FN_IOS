@@ -4937,7 +4937,7 @@ Still a guess:
 - Whether Run 208 has anything to do with it: no place was opened in Run 207.
 - Why Maps did not ask for more tiles.
 
-## Run 209 (built 24 Dec, KERNEL and SYSTEM, not flashed yet): the graphics chip restarts after a hang
+## Run 209 (flashed 24 Dec, KERNEL and SYSTEM, started 15:56:30, result pending): the graphics chip restarts after a hang
 
 **Untested until it has booted.** The restart itself can only be tested by a real hang.
 
