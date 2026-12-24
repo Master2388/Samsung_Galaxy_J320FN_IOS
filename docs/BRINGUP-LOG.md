@@ -4646,7 +4646,7 @@ iOS's own Wi-Fi service runs on this phone for the first time.
 - Why `wifid` ended each time is not known (a limit of iOS on wake-ups or CPU time is a guess).
 - The user noticed no difference in speed. 0 of 14,528 drawing jobs failed; storage healthy.
 
-## Run 195: `wifid` without the reconnect loops (built, not flashed yet)
+## Run 195 (flashed 24 Dec, KERNEL and SYSTEM, started 10:57:38, result pending): `wifid` without the reconnect loops
 
 **Untested until it has booted.**
 
