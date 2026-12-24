@@ -4715,7 +4715,7 @@ iOS's own Wi-Fi service runs on this phone for the first time.
 - **Result (user):** About shows Wi-Fi address, model and serial number; the network list still appears; the phone runs as in the last run.
 - **Proven (log, var201):** iOS's saved device answers were removed once and written again. 4 scans of 4 asked for, 11 networks in the last one, 198 requests from iOS, no driver error. Settings was started three times and used 1.1, 3.4 and 2.8 s of CPU. 51,657 GPU jobs, 0 failed. Storage: 0 errors.
 
-## Run 199 (built 24 Dec, KERNEL only): joining a network, first half
+## Run 199 (flashed 24 Dec, KERNEL only, started 12:13:16, result pending): joining a network, first half
 
 **Untested until it has booted.**
 
