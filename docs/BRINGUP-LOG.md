@@ -4706,7 +4706,7 @@ iOS's own Wi-Fi service runs on this phone for the first time.
 - **Wi-Fi address (read in the code):** About does not ask `libMobileGestalt`. `-[AboutDataSource _macAddress]` takes the first `IEEE80211` interface of
   `SCNetworkInterfaceCopyAll`, and that gets `IOMACAddress` from the *controller's* properties. Ours was only on the interface object.
 
-## Run 198: address on the controller, old saved model removed (built, not flashed yet)
+## Run 198 (flashed 24 Dec, KERNEL and SYSTEM, started 12:03:22, result pending): address on the controller, old saved model removed
 
 **Untested until it has booted.**
 
