@@ -5145,5 +5145,18 @@ Changes:
 To check: tiles quicker, symbol with strength, Wi-Fi stays connected (iOS may now act on a weak signal), no crash
 in Satellite. Not changed: the chip's power saving, which may add to the waiting; the new times should show it.
 
-**Result (user; the logs are not read yet).** The Wi-Fi symbol shows the strength, Maps loads much quicker, Satellite works well, web pages load
-well, and app icons are no longer stretched when apps open and close. Numbers for the downloads, the memory and the round trip follow with pull 219.
+**Result (user, and pull 219).** The Wi-Fi symbol shows the strength, Maps loads much quicker, Satellite works well, web pages load
+well, and app icons are no longer stretched when apps open and close.
+
+Proven by the logs:
+
+- **Nine files at once:** the new list was in place and reached nine. At best 24 files finished in a second (Run 215: 15). Each file took longer,
+  median 0.54 s instead of 0.30 s, so the gain is less than threefold. Other places were looked at than in Run 215, so this is no exact comparison.
+- 250 downloads, none failed. 69 were empty: the server itself announced 0 bytes for them, so they are not lost files.
+- **Signal:** the chip answers, values from -57 to -44 dBm.
+- **Graphics memory:** Maps got 168 MB; the last mark in the log is 48 MB, and no request was refused. This session needed less than the one in Run 215, so
+  the full 112 MB there were not reached again. No failed graphics job.
+- **Round trip:** 89 ms on average for 43 new connections. No frame lost.
+
+Still a guess: the chip's power saving may be part of the 89 ms. Not measured: how long saving and drawing a tile take. Maps' log had only
+the first picture times in it, so reading and scaling cannot be judged yet.
