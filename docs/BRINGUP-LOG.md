@@ -4831,3 +4831,15 @@ iOS's own Wi-Fi service runs on this phone for the first time.
 - **Likely cause (guess):** our driver sends up to 8 frames in a row and waits up to 0.6 s for each when the chip has no free channel, without reading what the chip has received. The reference driver reads before every single frame and never waits there. With much data both sides then wait for each other, the chip's memory fills up and it hears no beacons. The 32 places for waiting frames also fill up, which are the dropped frames. A search for networks while connected could play a part as well.
 - 69,819 GPU jobs, 0 failed; storage: file system check without errors.
 - **Next (Run 206):** never wait for a free channel, read before each frame, more places for waiting frames; log the longest wait and whether a search ran before a loss; `accountsd` loads `libj3wifid.dylib`.
+
+## Run 206 (built 24 Dec, KERNEL and SYSTEM, not flashed yet): the Wi-Fi driver reads before it sends
+
+**Untested until it has booted.**
+
+- **Sending (`wifi.c`):** iOS's frames never wait for a free channel any more; a frame that finds none stays in the queue, and the driver goes on reading. After each frame it looks whether the chip has data. A frame that finds no channel for 2 s is dropped. Before: 0.6 s of waiting for each frame, up to 8 in a row, without reading.
+- **Commands and login frames** still wait for a channel, now up to 3 s, but read meanwhile.
+- **Queue:** 128 places instead of 32.
+- **`accountsd`** loads `libj3wifid.dylib`: no endless connecting to `profiled` and `identityservicesd`, and a log of where its threads are (`j3accountsd.log`, addresses only).
+- **What the log will show:** `[J3W]` last word 15:0 = longest time without a free channel since the last join in ms; the reason behind step 0x51 has bit 15 set when a search for networks ran in the 10 to 15 s before.
+- **Checked on the Mac:** all host tests pass, but they do not cover this part of the driver; it can only be tested on the phone. The old and the new system image differ in `accountsd` and the library, nothing else.
+- **Guesses to be tested:** the connection lasts while a search page loads; `accountsd` becomes quiet; the progress bar does not come again.

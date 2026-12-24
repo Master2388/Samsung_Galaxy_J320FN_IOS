@@ -78,6 +78,8 @@ static uint32_t ticks(void) { return ~rd(gpt0 + 0x30u); }
  * message to iOS that needed another try, controller error, requests from iOS << 16 | networks given to iOS, times
  * woken << 17 | Wi-Fi switch << 16.  Last word 15:0: time in ms. * Once connected (Run 203): the second word is frames sent << 16 | received, and with step 0x50 the error field in the fifth is
  * frames lost << 8 | what was seen (wcn_kind(), 0x20 new group key, 0x40 a message to iOS was lost).
+ * Since Run 206: last word 15:0 = longest time without a free channel since the last join, ms; the reason in step 0x51 has bit 15
+ * set when a search for networks ran shortly before.
  * No names or addresses of networks. */
 #define WIFI_SHARE_OFF 0xce0u
 static uint32_t w[8];
@@ -503,6 +505,7 @@ static uint32_t join_step, join_info;   /* for w[5] */
 
 #include "wifi_net.h"
 
+static uint32_t full_max, scan_near;    /* longest time without a free channel, ms; a search in the last 10 to 15 s */
 static uint32_t in_a_row, running, scans, faults, wakes, unasked, asked, when, scan_t0;
 static void show_seen(void)
 {
@@ -517,7 +520,7 @@ static void show_seen(void)
             w[5] = join_step << 24 | (join_step == 0x50u ? (lost > 255u ? 255u : lost) << 8 | (kinds & 0xffu) : join_info & 0xffffu) << 8 | (seen.logins > 15u ? 15u : seen.logins) << 4 | (seen.login1 ? 1u : 0) |
                    (sent_data ? 2u : 0) | (seen.rsn[0] ? 4u : 0) | (seen.left ? 8u : 0);
         w[6] = (asked_ios & 0xffffu) << 16 | (given & 0xffffu);
-        w[7] = (w[7] & 0xffffu) | (wakes & 0x7fffu) << 17 | net_power << 16;
+        w[7] = (full_max > 0xffffu ? 0xffffu : full_max) | (wakes & 0x7fffu) << 17 | net_power << 16;
         publish();
         return;
     }
@@ -570,28 +573,39 @@ static int fault(void)
     return ++in_a_row > 20u;
 }
 
-/* one message block of len bytes; goes out in pieces of MSG_TX */
-static uint32_t send_block(const uint32_t *p, uint32_t len)
+static uint32_t take(void);
+/* one message block of len bytes into free channel c; goes out in pieces of MSG_TX; 0 = sent */
+static uint32_t put_block(uint32_t c, const uint32_t *p, uint32_t len)
 {
     volatile uint32_t *dma = (volatile uint32_t *)DMA_PA;
-    uint32_t i, k;
-    int c = -1, v;
-    uint32_t whole = (len + MSG_TX - 1u) & ~(MSG_TX - 1u);
-    for (i = 0; i < 300u; i++) {
+    uint32_t k, whole = (len + MSG_TX - 1u) & ~(MSG_TX - 1u);
+    for (k = 0; k < whole / 4u; k++)
+        dma[k] = k < len / 4u ? p[k] : 0;
+    return sd_move(1, c, whole) ? 91u : 0;
+}
+
+/* commands and login frames: wait for a free channel.  The chip may need its memory emptied for that, so read meanwhile. */
+static uint32_t send_block(const uint32_t *p, uint32_t len)
+{
+    uint32_t t0 = ticks(), e;
+    int c, v;
+    do {
         (void)wake(0);
         v = reg(0, 0, 0x840u, 0);
         if (v < 0 && fault())
             return 92u;
         c = wcn_free(v);
         if (c >= 0)
-            break;
+            return put_block((uint32_t)c, p, len);
+        if (rd(gpio + RST_BANK) & DATA_BIT) {
+            if ((e = take()) > 1u)
+                return e;
+            if (!e)
+                continue;
+        }
         iosleep(2);
-    }
-    if (i == 300u)
-        return 90u;
-    for (k = 0; k < whole / 4u; k++)
-        dma[k] = k < len / 4u ? p[k] : 0;
-    return sd_move(1, (uint32_t)c, whole) ? 91u : 0;
+    } while (ticks() - t0 < 3000u * 33u);
+    return 90u;
 }
 
 static uint32_t send_msg(uint32_t cmd, const uint8_t *d, uint32_t n)
@@ -611,35 +625,102 @@ static uint32_t send_frame(const uint8_t *f, uint32_t n)
     return e;
 }
 
-/* iOS's frames to the chip, at most 8 in a row; 0 = go on */
+/* iOS's frames to the chip; 0 = go on.  At most 8 in a row, and after the first only while the chip has nothing for us.  It
+ * never waits for a free channel: until Run 205 it did, 0.6 s for each frame and without reading, and with much data the chip
+ * then lost the network. */
 static uint32_t send_waiting(void)
 {
-    uint32_t e, i, n;
+    static uint32_t full, full_t0;
+    uint32_t e, i, n, ms;
+    int c, v;
     for (i = 0; i < 8u && tx->tail != tx->head; i++) {
         uint32_t t = tx->tail % TX_SLOTS;
+        if (i && rd(gpio + RST_BANK) & DATA_BIT)
+            break;
         n = tx->slot[t].len;
         if (!n)
             break;                      /* being filled just now */
         __sync_synchronize();
         e = 0;
         if (n >= 14u && link_up) {
-            kinds |= wcn_kind(tx->slot[t].f, n) & 1u;
-            e = send_block(tx->block, wcn_data(tx->block, tx->slot[t].f, n, sent++, sent_data));
-            if (e)
-                tx_lost++;
-            else {
-                sent_data++;
-                tx_all++;
-                in_a_row = 0;
-            }
+            (void)wake(0);
+            v = reg(0, 0, 0x840u, 0);
+            if (v < 0)
+                return fault() ? 92u : 0;
             busy_at = ticks();
-        }
+            c = wcn_free(v);
+            if (c < 0) {
+                if (!full) {
+                    full = 1;
+                    full_t0 = ticks();
+                }
+                ms = (ticks() - full_t0) / 33u;
+                if (ms > full_max)
+                    full_max = ms;
+                if (ms < 2000u)
+                    return 0;           /* the frame stays where it is */
+                full = 0;
+                tx_lost++;              /* too old by now */
+            } else {
+                full = 0;
+                kinds |= wcn_kind(tx->slot[t].f, n) & 1u;
+                e = put_block((uint32_t)c, tx->block, wcn_data(tx->block, tx->slot[t].f, n, sent++, sent_data));
+                if (e)
+                    tx_lost++;
+                else {
+                    sent_data++;
+                    tx_all++;
+                    in_a_row = 0;
+                }
+            }
+        } else
+            full = 0;
         tx->slot[t].len = 0;
         __sync_synchronize();
         tx->tail++;
-        if (e == 92u || (e == 91u && fault()))
+        if (e && fault())
             return e;                   /* one lost frame does not matter, a silent chip does */
     }
+    return 0;
+}
+
+/* one block from the chip, if it has one; 0 = taken, 1 = nothing or not readable just now, else the chip does not answer */
+static uint32_t take(void)
+{
+    uint32_t c;
+    int32_t len;
+    int v;
+    (void)wake(0);
+    v = reg(0, 0, 0x841u, 0);
+    if (v < 0 || v == 0xff)
+        return fault() ? 92u : 1u;
+    if (!v)
+        return 1;
+    if (!(rd(gpio + RST_BANK) & DATA_BIT))
+        unasked++;
+    else
+        asked++;
+    for (c = 0; !(v >> c & 1); c++)
+        ;
+    len = chan_len(8u + c);
+    if (len < 0)
+        return fault() ? 93u : 1u;
+    if (len > 0x8000)
+        return 93u;
+    if (!len)
+        return 1;
+    if (sd_move(0, 8u + c, (uint32_t)len))
+        return fault() ? 94u : 1u;
+    in_a_row = 0;
+    if (c < 2u) {
+        lock();
+        wcn_take(&seen, (const volatile uint32_t *)DMA_PA, (uint32_t)len);
+        unlock();
+    } else
+        w[6] |= 0x100u << c;            /* the firmware's own log and the like: not looked at */
+    if (!faults && scan_t0)
+        when = (ticks() - scan_t0) / 33u;
+    show_seen();
     return 0;
 }
 
@@ -648,8 +729,6 @@ static uint32_t listen(const uint32_t *what, uint32_t ms)
 {
     int brief = !ms;
     uint32_t t0 = ticks(), quiet = t0, c;
-    int32_t len;
-    int v;
     if (brief)
         ms = 20;
     while (!*what && ticks() - t0 < ms * 33u) {
@@ -663,52 +742,14 @@ static uint32_t listen(const uint32_t *what, uint32_t ms)
             iosleep(3);
             continue;
         }                               /* silent for 0.1 s: look without being asked, in case the line does not work */
-        (void)wake(0);
-        v = reg(0, 0, 0x841u, 0);
-        if (v < 0 || v == 0xff) {
-            if (fault())
-                return 92u;
-            continue;
-        }
-        if (!v) {
+        c = take();
+        if (c > 1u)
+            return c;
+        if (c) {
             if (!(rd(gpio + RST_BANK) & DATA_BIT))
                 quiet = ticks();
             iosleep(3);
-            continue;
         }
-        if (!(rd(gpio + RST_BANK) & DATA_BIT))
-            unasked++;
-        else
-            asked++;
-        for (c = 0; !(v >> c & 1); c++)
-            ;
-        len = chan_len(8u + c);
-        if (len < 0) {
-            if (fault())
-                return 93u;
-            continue;
-        }
-        if (len > 0x8000)
-            return 93u;
-        if (!len) {
-            iosleep(3);
-            continue;
-        }
-        if (sd_move(0, 8u + c, (uint32_t)len)) {
-            if (fault())
-                return 94u;
-            continue;
-        }
-        in_a_row = 0;
-        if (c < 2u) {
-            lock();
-            wcn_take(&seen, (const volatile uint32_t *)DMA_PA, (uint32_t)len);
-            unlock();
-        } else
-            w[6] |= 0x100u << c;        /* the firmware's own log and the like: not looked at */
-        if (!faults && scan_t0)
-            when = (ticks() - scan_t0) / 33u;
-        show_seen();
     }
     return *what ? 0 : 95u;
 }
@@ -721,6 +762,7 @@ static uint32_t scan(void)
     wcn_ap_older(aps);
     unlock();
     seen.done = seen.scan_ok = 0;
+    scan_near = 3;
     if ((e = send_msg(MSG_SCAN, chans, sizeof(chans))))
         return e;
     e = listen(&seen.done, 4000u);
@@ -826,6 +868,7 @@ static uint32_t join(void)
     wcn_wipe(join_req, sizeof(join_req));
     unlock();
     joins++;
+    full_max = 0;
     seen.joined = seen.left = seen.logins = seen.login1 = sent_data = 0;
     seen.rsn[0] = 0;
     logins->n = 0;
@@ -917,7 +960,7 @@ static void link_gone(uint32_t why)
     if (!was)
         return;
     join_step = why;
-    join_info = seen.left & 0xffffu;
+    join_info = (seen.left & 0x7fffu) | (scan_near ? 0x8000u : 0);
     show_seen();
     post_80211(4);
     post_link(12);
@@ -1029,7 +1072,8 @@ static uint32_t run(void)
             e = e == 95u ? 0 : e;
             busy_at = ticks();
         } else if (link_up && tx->tail != tx->head) {
-            e = 0;                      /* sent below */
+            iosleep(1);                 /* sent below; the chip may have no room yet */
+            e = 0;
         } else {
             iosleep(!link_up ? 30u : ticks() - busy_at < 300u * 33u ? 1u : 10u);
             logins->n = 0;
@@ -1041,6 +1085,8 @@ static uint32_t run(void)
             return e;
         if (ticks() - shown > 5000u * 33u) {
             shown = ticks();
+            if (scan_near)
+                scan_near--;
             show_seen();
         }
     }
@@ -1290,7 +1336,7 @@ static void wifi_thread(void *arg, int r)
         unlock();
     }
     w[1] |= err << 8;
-    w[7] += ((ticks() - t0) / 33u) & 0xffffu;
+    w[7] = (w[7] & ~0xffffu) | (((ticks() - t0) / 33u) & 0xffffu);
     publish();
     for (;;) {
         iosleep(running ? 100u : 3600000u);

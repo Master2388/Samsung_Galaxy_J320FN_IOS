@@ -5,6 +5,7 @@
  * Settings did the same from its Wi-Fi page on in Run 196: one core busy until the phone was switched off.
  * Since Run 200 also: Wi-Fi passwords in memory when the keychain fails, and why a join ends (wifipass.h).
  * Since Run 205 Safari and Notes load it too: no connecting to those services, at most 2 s of waiting for accountsd, and the log.
+ * Since Run 206 also accountsd, which was busy all the time in Run 205: only the hooks against connecting, and the log.
  * Also writes where the threads are to /var/log/j3wifid.log (Settings: /var/mobile/Library/Logs/j3settings.log), every 10 s for five minutes: addresses only, no names. */
 typedef signed char BOOL;
 typedef void *id, *SEL, *Class, *Method;
@@ -40,7 +41,7 @@ static void hex(unsigned v)
 }
 
 static unsigned skipped[4];
-static int is_app;             /* neither wifid nor Settings */
+static int is_app, is_accounts;        /* Safari or Notes; accountsd */
 static void no_mc(id self, SEL cmd) { (void)self; (void)cmd; skipped[0]++; }
 static void no_mc_pub(id self, SEL cmd) { (void)self; (void)cmd; skipped[1]++; }
 static void no_ids(id self, SEL cmd, BOOL launch, id services, id commands, unsigned caps)
@@ -426,7 +427,10 @@ __attribute__((constructor)) static void start(void)
         *(void **)&env = dlsym(d, "getenv");
         *(void **)&dir = dlsym(d, "mkdir");
         n = pn ? pn() : 0;
-        is_app = n && !same(n, "wifid") && !same(n, "Preferences");
+        is_accounts = n && same(n, "accountsd");
+        is_app = n && !is_accounts && !same(n, "wifid") && !same(n, "Preferences");
+        if (is_accounts)
+            out = open("/var/mobile/Library/Logs/j3accountsd.log", 0x0209, 0644);
         if (is_app && env && dir) {                     /* the app's own folder; the sandbox allows nothing else */
             char p[300];
             unsigned k = 0, i;
@@ -450,7 +454,7 @@ __attribute__((constructor)) static void start(void)
         *(void **)&p_sem_wait = dlsym(d, "dispatch_semaphore_wait");
         *(void **)&p_time = dlsym(d, "dispatch_time");
         accounts_hook();
-    } else
+    } else if (!is_accounts)
         pass_start();
     *(void **)&p_threads = dlsym(d, "task_threads");
     *(void **)&p_info = dlsym(d, "thread_info");

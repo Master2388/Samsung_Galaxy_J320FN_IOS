@@ -43,3 +43,7 @@ e06787160a6d808194f3ebba59c194135ec15282
 1da923a12ee41556c4ea4109da840b8e6265de0b
 # /Applications/MobileNotes.app/MobileNotes (Run205: Apple's, loads libj3wifid.dylib)
 b365bcfc9c8428ad7c01bac5b4478ee82e21d691
+# /usr/lib/libj3wifid.dylib (Run206: also for accountsd)
+7a8fee2d42fe3c98262ef40b419bf62c3aaca535
+# /System/Library/Frameworks/Accounts.framework/accountsd (Run206: Apple's, loads libj3wifid.dylib)
+26bf7185724612989a4b65363736a1638602fef0

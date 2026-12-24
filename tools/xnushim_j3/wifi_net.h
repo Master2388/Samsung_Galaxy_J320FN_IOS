@@ -72,7 +72,7 @@ static uint32_t linked_once;
 
 /* Frames from iOS until the driver's thread sends them.  Any thread may put one in: it takes the next place, fills it and
  * sets len last. */
-#define TX_SLOTS 32u
+#define TX_SLOTS 128u                   /* a power of two */
 struct tx_ring {
     volatile uint32_t head, tail;
     struct { volatile uint32_t len; uint8_t f[NET_MAX + 2u]; } slot[TX_SLOTS];

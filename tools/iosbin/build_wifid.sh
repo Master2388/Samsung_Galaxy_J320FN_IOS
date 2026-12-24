@@ -1,5 +1,5 @@
 #!/bin/bash
-# Build and ad-hoc sign /usr/lib/libj3wifid.dylib, and patch copies of Apple's wifid, Preferences, MobileSafari and MobileNotes (arguments) to load it.
+# Build and ad-hoc sign /usr/lib/libj3wifid.dylib, and patch copies of Apple's wifid, Preferences, MobileSafari, MobileNotes and accountsd (arguments) to load it.
 # Run tools/iosbin/build_probe.sh once before: it makes the stubs in out/iosbin.
 set -euo pipefail
 DIR=$(cd "$(dirname "$0")" && pwd)
@@ -14,3 +14,4 @@ python3 "$DIR/patch_sb_probe.py" "$1" -o "$OUT/wifid" --dylib /usr/lib/libj3wifi
 python3 "$DIR/patch_sb_probe.py" "$2" -o "$OUT/Preferences" --dylib /usr/lib/libj3wifid.dylib --ident com.apple.Preferences
 python3 "$DIR/patch_sb_probe.py" "$3" -o "$OUT/MobileSafari" --dylib /usr/lib/libj3wifid.dylib --ident com.apple.mobilesafari
 python3 "$DIR/patch_sb_probe.py" "$4" -o "$OUT/MobileNotes" --dylib /usr/lib/libj3wifid.dylib --ident com.apple.mobilenotes
+python3 "$DIR/patch_sb_probe.py" "$5" -o "$OUT/accountsd" --dylib /usr/lib/libj3wifid.dylib --ident com.apple.accountsd
