@@ -5049,7 +5049,7 @@ Proven:
 
 Still a guess: which layers the rejected and empty answers belong to, and so whether they are the missing streets.
 
-## Run 213 (built 24 Dec, KERNEL and SYSTEM, not flashed yet): twice the graphics memory for Maps, and which tiles are thrown away
+## Run 213 (flashed 24 Dec, KERNEL and SYSTEM, started 20:37:40, result pending): twice the graphics memory for Maps, and which tiles are thrown away
 
 **Untested until it has booted.**
 
