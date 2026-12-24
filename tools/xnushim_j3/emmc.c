@@ -181,7 +181,7 @@ static void timer_check(void)
  * looks, core 0 in programs, core 0 idle, core 1 in programs, core 1 idle, places written; then the places: every 8 ms
  * the address each core was at, 0 = idle.  iOS leaves this part of the commpage empty. */
 #define CPU_SHARE_OFF 0xbc0u
-#define CPU_PLACES    64u
+#define CPU_PLACES    48u               /* up to 0xca0, where the Wi-Fi counters begin (wifi.c) */
 static void cpu_look(void)
 {
     volatile uint32_t *w = (volatile uint32_t *)*(uint8_t *volatile *)0x80457114u;

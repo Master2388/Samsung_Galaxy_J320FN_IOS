@@ -255,6 +255,7 @@ static int l2_clear(void)
     return wait_reg(gpu + M_L2 + 0x08u, 1u, 0, MS(10));
 }
 
+static uint32_t stuck;                  /* a part did not take its reset: chip_restart() */
 static int mmu_on(uint32_t i)
 {
     uintptr_t m = gpu + M_MMU(i);
@@ -275,8 +276,7 @@ static int pp_reset(uint32_t i)
     wr(p + PP_LIMIT, 0xc0ffe000u);
     wr(p + PP_MASK, 0);
     wr(p + PP_CTRL, 1u);
-    if (wait_reg(p + PP_STATUS, 1u << 4, 1u << 4, MS(10)))
-        return -1;
+    (void)wait_reg(p + PP_STATUS, 1u << 4, 1u << 4, MS(10));    /* reset it even if its bus does not stop (Run 208) */
     wr(p + PP_CTRL, 1u << 5);
     t0 = ticks();
     do {
@@ -303,16 +303,20 @@ static int gp_reset(void)
 /* After an error: what went wrong, then put that part back into a known state. */
 static uint32_t fail(uint32_t code, uint32_t mmu, uint32_t raw)
 {
-    j3_mali_stat[1]++;
-    j3_mali_stat[2] = code;
-    j3_mali_stat[3] = raw;
-    j3_mali_stat[6] = rd(gpu + M_MMU(mmu) + 0x10u);
-    if (rd(gpu + M_MMU(mmu) + 0x14u) & 3u)
-        mmu_on(mmu);
-    if (mmu)
-        pp_reset(mmu - 1u);
-    else
-        gp_reset();
+    /* error: the last one 7:0, the first one 15:8, its page table unit's status 23:16 and events 31:24; status word and
+     * fault address: of the first one (Run 208 only had the last) */
+    if (!j3_mali_stat[1]++) {
+        j3_mali_stat[2] = code << 8 | (rd(gpu + M_MMU(mmu) + 4u) & 0xffu) << 16 | rd(gpu + M_MMU(mmu) + 0x14u) << 24;
+        j3_mali_stat[3] = raw;
+        j3_mali_stat[6] = rd(gpu + M_MMU(mmu) + 0x10u);
+    }
+    j3_mali_stat[2] = (j3_mali_stat[2] & ~0xffu) | (code & 0xffu);
+    if (rd(gpu + M_MMU(mmu) + 0x14u) & 3u && mmu_on(mmu))
+        stuck = 1;
+    if (mmu ? pp_reset(mmu - 1u) : gp_reset())
+        stuck = 1;
+    if (code == 0x20u)
+        stuck = 1;
     return code;
 }
 
@@ -357,7 +361,7 @@ static uint32_t run_gp(const uint32_t *r)
 /* for the log: [4..7] full-screen jobs, their ticks, other jobs, their ticks;
  * [8] clock register, [9] low half: sleeps while waiting for pixels; high half: the chip was finished first */
 volatile uint32_t j3_mali_perf[10], j3_mali_cycles[2];
-static uintptr_t apb;
+static uintptr_t apb, pmu;
 static uint32_t clk_high, clk_t0;
 
 static void set_clock(uint32_t sel)
@@ -384,13 +388,79 @@ static void clock_step(uint32_t failed)
     }
 }
 
+/* Page tables, cache and all cores from the start; 0 = they answer. */
+static int chip_on(void)
+{
+    uint32_t i;
+    if (l2_clear())
+        return -2;
+    wr(gpu + M_L2 + 0x1cu, 3u);
+    wr(gpu + M_L2 + 0x18u, 0x1cu);
+    for (i = 0; i < 1u + PPS; i++)
+        if (mmu_on(i))
+            return -3;
+    for (i = 0; i < PPS; i++)
+        if (pp_reset(i))
+            return -4;
+    return 0;
+}
+
+/* Run 208: a pixel core hung, did not take its own reset, and every picture after it failed.  So the whole chip: first its
+ * reset line, then off and on, as gpu.c switches it on.  Worker only, between jobs. */
+#define PMU_APB_PA   0x402b0000u
+#define PMU_GPU_CFG  0x20u              /* bit 25: off */
+#define PMU_SOFT_RST 0xb0u              /* bit 4: graphics */
+#define PMU_STATUS0  0xbcu              /* 27:24: 0 = on */
+#define PMU_SET      0x1000u
+#define PMU_CLR      0x2000u
+static uint32_t restarts;
+static int chip_restart(void)
+{
+    uint32_t off, way;
+    int e = -1;
+    if (!pmu || !apb)
+        return -1;
+    restarts++;
+    for (way = 0; way < 2u && e; way++) {
+        wr(pmu + PMU_SET + PMU_SOFT_RST, 1u << 4);
+        if (way) {
+            wr(pmu + PMU_SET + PMU_GPU_CFG, 1u << 25);
+            iosleep(5);
+            wr(pmu + PMU_CLR + PMU_GPU_CFG, 1u << 25);
+        }
+        iosleep(2);
+        if (wait_reg(pmu + PMU_STATUS0, 0xfu << 24, 0, MS(20)))
+            continue;
+        wr(pmu + PMU_CLR + PMU_SOFT_RST, 1u << 4);
+        iosleep(2);
+        set_clock(CLK_LOW);
+        clk_high = 0;
+        clk_t0 = ticks();
+        wr(gpu + 0x200cu, 0);           /* the chip's own power switch, see gpu.c */
+        wr(gpu + 0x201cu, 0xffffu);
+        off = rd(gpu + 0x2008u);
+        if (off) {
+            wr(gpu + 0x2018u, 1u);
+            wr(gpu + 0x2000u, off);
+            if (wait_reg(gpu + 0x2010u, 1u, 1u, MS(20)))
+                continue;
+            wr(gpu + 0x2018u, 1u);
+        }
+        e = chip_on();
+    }
+    /* for the log: restarts 14:9, 15 = the last one did not help */
+    j3_mali_stat[7] = (j3_mali_stat[7] & 0xffff01ffu) | restarts << 9 | (e ? 0x8000u : 0);
+    stuck = e != 0;                     /* then again after the next job */
+    return e;
+}
+
 static uint32_t run_pp(const struct pp_submit *p)
 {
     static struct nap_hist naps[2];     /* full screen, smaller */
     uint32_t i, j, raw, t0, t, kind, left = 0, err = 0;
     for (i = 0; i < p->num_pp; i++)
         if (pp_reset(i))
-            return fail(0x40u + i, 1u + i, 0);
+            return fail(0x40u + i, 1u + i, 0);  /* it sets stuck */
     for (i = 0; i < p->num_pp; i++) {
         uintptr_t b = gpu + M_PP(i);
         for (j = 0; j < 23u; j++)
@@ -529,6 +599,8 @@ static void worker(void *arg, int r)
         if (J3_GL >= 2)
             wait_panel(&j);
         err = run_job(&j);
+        if (stuck && restarts < 50u)
+            chip_restart();
         if (!j.app || !err)             /* an app's mistake does not slow down the screen */
             clock_step(err);
         mtx_lock(mtx);
@@ -594,11 +666,13 @@ static void wait_seq(uint32_t seq)
 static int mali_init(void)
 {
     uint32_t i;
+    int e;
     void *th = 0, *l;
     if (ready)
         return 0;
     gpu = ml_io_map(GPU_PA, 0x10000u);
     apb = ml_io_map(GPU_APB_PA, 0x1000u);
+    pmu = ml_io_map(PMU_APB_PA, 0x4000u);
     clk_t0 = ticks();
     if (apb)
         j3_mali_perf[8] = rd(apb + 4u);
@@ -617,16 +691,9 @@ static int mali_init(void)
         if (j3_mali_share_init(tab, WORK_PA, &pt_used))
             return -1;
     }
-    if (l2_clear())
-        return -2;
-    wr(gpu + M_L2 + 0x1cu, 3u);
-    wr(gpu + M_L2 + 0x18u, 0x1cu);
-    for (i = 0; i < 1u + PPS; i++)
-        if (mmu_on(i))
-            return -3;
-    for (i = 0; i < PPS; i++)
-        if (pp_reset(i))
-            return -4;
+    e = chip_on();
+    if (e)
+        return e;
     if (!worker_on) {
         if (thread_start(worker, 0, &th))
             return -5;

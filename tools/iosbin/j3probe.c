@@ -1335,11 +1335,11 @@ static void *launch_sampler(void *arg)
         launch_look--;
         if (was) {
             unsigned end = w[6], from = last[5];
-            if (end - from > 60u) from = end - 60u;
+            if (end - from > 44u) from = end - 44u;
             wstr("[J3L] "); wdec((unsigned long)((mach_absolute_time() * 1000ULL) >> 15));
             for (i = 0; i < 5; i++) { wstr(" "); wdec(w[1 + i] - last[i]); }
             wstr(" |");
-            for (; from != end; from++) { wstr(" "); whex(w[8 + from % 64u]); }
+            for (; from != end; from++) { wstr(" "); whex(w[8 + from % 48u]); }
             wraw("\n", 1);
         }
         for (i = 0; i < 6; i++) last[i] = w[1 + i];

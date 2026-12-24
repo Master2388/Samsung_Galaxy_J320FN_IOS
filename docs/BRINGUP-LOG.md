@@ -4901,9 +4901,7 @@ Checks on the Mac, with the driver's own compiler built for the Mac:
 - KERNEL sha256 `74d5f30a6d62d85b9477e3592394bf1569fd03fe960f080950f47edb446bbe36`, SYSTEM sha256
   `ebf2fa28385b05a36cb36e80056ef1fcbe20b0ecb811678aec45ec0bfd63314b`.
 
-## Run 208 (flashed 24 Dec, KERNEL and SYSTEM, started 15:39:26, result pending): fewer lost Wi-Fi packets, and what slow map tiles wait for
-
-**Untested until it has booted.**
+## Run 208 (flashed 24 Dec, KERNEL and SYSTEM, started 15:39:26; the screen froze in Maps): fewer lost Wi-Fi packets, and what slow map tiles wait for
 
 - **Likely cause of the 42 lost packets (from reading the code, not measured):** one block from the chip can bring many packets, and
   iOS answers about every second one. The driver sent only one waiting packet for each block it read, so the queue could fill up.
@@ -4917,3 +4915,38 @@ Checks on the Mac, with the driver's own compiler built for the Mac:
 - The system image differs from Run 207 in two files. 31 hashes, all host tests pass. There is no host test for the waiting itself.
 - KERNEL sha256 `b45df4f30e75888fc1b28dcbcd0f88a40556f89d9c3203e60d3247fcde3d4f14`, SYSTEM sha256
   `a189db89f01ec49dce639c1e1db5790f05dd93d65d8c443d1c5b1d88bbc1cdcb`.
+
+**Result (pull 211).** The phone started normally and Wi-Fi connected. In a new city Maps showed only its grid. When a place was opened, the
+whole screen stood still, with the Wi-Fi symbol still there. Restarting to TWRP with the buttons worked.
+
+Proven:
+
+- **The graphics chip hung, not the phone.** The first failed job was between 375 and 407 s after the start, by the taps at about 402 s.
+  Until then: about 39,000 jobs without a failure. After it every pixel job failed (2,375), with error `0x40`: pixel core 0 did not take
+  its reset. The driver knew no stronger way, so no picture could be drawn again. iOS itself, touch and Wi-Fi went on.
+- **No packet was lost** (Run 207: 42). The queue reached 108 places, close to the old limit of 128, and iOS never had to wait for a
+  place, so the new waiting did not cause the freeze.
+- **While the grid stood there, nothing was being fetched:** for almost two minutes hardly any data came, there were no taps, and `geod` was
+  idle. So neither Wi-Fi nor storage was holding tiles back at that time.
+- **A mistake in Run 208:** the new counters shared their place (commpage `0xca0`) with the record of what the cores do (`0xbc0` to `0xcdf`).
+  Both wrote numbers there, so some lines were garbled. The figures above are from the lines that fit together.
+
+Still a guess:
+
+- What made the core hang. The new picture for the place page (720 x 280) appeared just before. The first error was overwritten by the later ones.
+- Whether Run 208 has anything to do with it: no place was opened in Run 207.
+- Why Maps did not ask for more tiles.
+
+## Run 209 (built 24 Dec, KERNEL and SYSTEM, not flashed yet): the graphics chip restarts after a hang
+
+**Untested until it has booted.** The restart itself can only be tested by a real hang.
+
+- When a core does not take its reset, the driver restarts the whole chip between two jobs: first with its reset line, and if that does not
+  help by switching it off and on, then page tables, cache and cores as at the start.
+- A core is now also reset when its bus does not stop first.
+- The log keeps the **first** error with its status, page table state and fault address, and counts the restarts.
+- The record of the cores has 48 places instead of 64, so it no longer overlaps the Wi-Fi counters (kernel and `libj3probe.dylib`).
+- Not fixed: what makes the core hang, and the tiles that Maps does not ask for.
+- The system image differs from Run 208 in one file. 31 hashes, all host tests pass; the chip restart has no host test.
+- KERNEL sha256 `1d77eba2b1e438a3eb7ca38bd1827a1357dfeaed6ad592af419a9808e99b4c4a`, SYSTEM sha256
+  `eda996b51fad8520afa93e249135fa030ec1ac6a398caad5f71559bb94c0d594`.
