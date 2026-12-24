@@ -4619,7 +4619,7 @@ As Run 190, with two changes in `wifi.c` and `wcn_msg.h`:
 - **Fixed, not yet run:** `wcn_msg.h` takes that report as the end, with a test.
 - 0 of 76,208 drawing jobs failed; storage healthy.
 
-## Run 194: the chip as iOS's Wi-Fi connection `en0`, networks in Settings (Wi-Fi part 5a; built, not flashed yet)
+## Run 194 (flashed 24 Dec, KERNEL and SYSTEM, started 02:21:57, result pending): the chip as iOS's Wi-Fi connection `en0`, networks in Settings (Wi-Fi part 5a)
 
 **Untested until it has booted.** iOS's own Wi-Fi service runs on this phone for the first time.
 
