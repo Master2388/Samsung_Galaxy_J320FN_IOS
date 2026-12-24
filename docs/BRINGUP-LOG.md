@@ -5441,10 +5441,18 @@ Both only while the screen is black, and both end with the first picture after t
 - User report: the first swipe is much better but still not as smooth as later ones; nothing feels slower. It came about 9 s after the lock screen was built, so iOS was probably
   still busy starting (a guess).
 
-## Run 227 (flashed 25 Dec, KERNEL only, started 01:33:57, result pending): Wi-Fi soon after start-up
+## Run 227 (flashed 25 Dec, KERNEL only, started 01:33:57): Wi-Fi soon after start-up
 
 - `wifi_thread` waited 120 s before it touched the chip. Now it starts 10 s after iOS has given the graphics chip its first picture; if that never happens, after 120 s as before.
 - Why not simply a shorter time: it is not known when `wifid` starts, only that launchd starts it right after SpringBoard. The interface has always appeared after `wifid` was
   running, and that order is kept (likely, not proven for the new moment). The files the driver needs are on SYSTEM, which must be mounted by then; with a picture of iOS it is.
 - All host tests pass.
 - **Risk:** Wi-Fi may not come up, or start-up may get slower because both happen at the same time. Then Run 226 can be put back from TWRP.
+
+**Result (var230, about 6 minutes of iOS): works.**
+
+- **Proven:** 87 s after the start the Wi-Fi chip already had its programs and was running (first line of the log about it); in Run 226 the first such line came at 183 s. The traffic counter
+  reached at 119 s what it had at 183 s in Run 226, so Wi-Fi is up about a minute earlier.
+- **Start-up is not slower:** iOS built the lock screen 55.3 s after its start (Run 226: 55.4 s). User report: the first swipe felt good, and Wi-Fi connected again.
+- Late timers stay at 1 to 2 a second; screen on, Home Screen, not touched: 360 to 366 mA, as before.
+- **Not tested:** Wi-Fi after some time with the screen off. The screen was never off in this log.
