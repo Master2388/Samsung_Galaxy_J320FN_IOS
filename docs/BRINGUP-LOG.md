@@ -5123,7 +5123,7 @@ Proven:
 
 Still open: why tiles appear slowly. Most of a download is waiting for the server's answer; how much the processor adds is not measured yet.
 
-## Run 216 (built 24 Dec, not flashed): nine tile files at once, live signal for the status bar, third memory part for Maps
+## Run 216 (flashed 24 Dec, KERNEL and SYSTEM, started 22:01:18, result pending): nine tile files at once, live signal for the status bar, third memory part for Maps
 
 **Why tiles are slow (pull 218, iOS's code read in the shared cache).** geod never has more than three files on the way:
 `_GEOSimpleTileRequesterScheduler sendNextRequestIfNecessary` goes on only while its list `_inProgress` has at most two. A street tile needs two
