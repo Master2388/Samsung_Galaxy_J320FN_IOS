@@ -5049,9 +5049,7 @@ Proven:
 
 Still a guess: which layers the rejected and empty answers belong to, and so whether they are the missing streets.
 
-## Run 213 (flashed 24 Dec, KERNEL and SYSTEM, started 20:37:40, result pending): twice the graphics memory for Maps, and which tiles are thrown away
-
-**Untested until it has booted.**
+## Run 213 (flashed 24 Dec, KERNEL and SYSTEM, started 20:37:40; reason for the empty tiles found): twice the graphics memory for Maps, and which tiles are thrown away
 
 - Maps gets two neighbouring parts of the graphics memory (112 MB) if they are free, otherwise one as before. While Maps is open, four other
   programs can have a part instead of five. The driver logs every further 16 MB in use.
@@ -5060,3 +5058,31 @@ Still a guess: which layers the rejected and empty answers belong to, and so whe
 - The system image differs from Run 212 in two files. 32 hashes, all host tests pass.
 - KERNEL sha256 `50fda17ab04b74504970a263801c5c60ca30eb23ee40750e790c3d5999e0b973`, SYSTEM sha256
   `8e1ca26f8b323a12b035e800686e1940aeac08d4fb6abc9ea9a8cbbddcfe346c`.
+
+**Result (pull 216).** Looked the same as Run 212: empty quarter, no streets, Satellite without a map and then the end of Maps.
+
+Proven:
+
+- **Why tiles are thrown away:** all 89 rejected downloads (70 of the street layer, 19 of layer 13) were still packed with gzip when iOS compared the
+  checksum. The server calls them `application/x-gzip`. Others of the same kind had been unpacked and were fine. Among the rejected ones are zoom
+  level 1 and city levels 7 and 8.
+- **The larger graphics memory works:** Maps got 112 MB (`sz=0x7000000`) and did not run out.
+- **The third reason why Satellite ends Maps:** VectorKit uses the iPhone's scaler chip (`AppleM2ScalerCSCDriver`) without looking whether it is there.
+  It gets no run loop source and ends in `CFRunLoopAddSource`.
+- From Apple's code: the satellite pictures themselves go through the iPhone's JPEG unit as well, so they could not appear.
+
+Still a guess: why iOS unpacks some tiles and not others; and that the rejected tiles are all that is missing.
+
+## Run 214 (built 24 Dec, KERNEL and SYSTEM, not flashed yet): tiles unpacked, satellite pictures in software
+
+**Untested on the phone.**
+
+- `geod` unpacks a tile that is still packed with gzip before iOS checks it. iOS's checksum stays in force, and zlib checks its own as well.
+- Maps gets the JPEG unit and the scaler in software (`tools/iosbin/softpic.h`): pictures are unpacked with ImageIO into `420f` or `L565`, and smaller
+  copies are averages. Requests run in the background, as with the chip, and can be cancelled.
+- `tests/softpic_test.c` runs that code on the Mac with real JPEGs, surfaces and gzip data, also damaged ones. macOS cannot make an `L565` pixel
+  buffer, so that one step is untested. Whether our graphics driver can draw `420f` pictures is open too.
+- The log counts pictures made and failed. The kernel part is unchanged except for the list of allowed programs; the system image differs from
+  Run 213 in one file. 32 hashes, all host tests pass.
+- KERNEL sha256 `e6aa90c92cbce2302579019d12ebc4c7d99756f2fd4a7e917b5dfb1565b49aaf`, SYSTEM sha256
+  `063f1cc58bd0fd1ff4385947d9453d3f57e4856667f3aaf2805d7b45043f7094`.

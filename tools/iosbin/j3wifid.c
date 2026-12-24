@@ -45,6 +45,9 @@ static void hex(unsigned v)
 }
 
 static int same(const char *a, const char *b);
+#include "softpic.h"
+unsigned __udivsi3(unsigned n, unsigned d);
+unsigned __udivsi3(unsigned n, unsigned d) { return sp_div(n, d); }        /* the compiler calls this for every division */
 static unsigned skipped[4];
 static int is_app, is_accounts, is_geo, is_maps;        /* Safari or Notes; accountsd; geod */
 static void no_mc(id self, SEL cmd) { (void)self; (void)cmd; skipped[0]++; }
@@ -161,6 +164,23 @@ static void my_failed(id self, SEL cmd, id conn, id err)
 static void my_done(id self, SEL cmd, id conn)
 {
     id data = (id)ask(self, "data");
+    {   /* The server packs tiles with gzip; for some of them iOS does not unpack that (Run 213) and then finds the checksum wrong.  Unpacked
+         * here, before iOS's own check, which stays as it is.  Up to three times, if packed more than once. */
+        unsigned k, len, was;
+        for (k = 0; data && k < 3; k++) {
+            unsigned char *o = sp_gunzip(dlsym, (void *)-2, (const unsigned char *)ask(data, "bytes"), was = (unsigned)ask(data, "length"), TILE_MAX, &len);
+            static void (*drop)(void *);
+            if (!o)
+                break;
+            ((void (*)(id, SEL, unsigned))objc_msgSend)(data, sel_registerName("setLength:"), 0);
+            ((void (*)(id, SEL, const void *, unsigned))objc_msgSend)(data, sel_registerName("appendBytes:length:"), o, len);
+            if (!drop)
+                *(void **)&drop = dlsym((void *)-2, "free");
+            if (drop)
+                drop(o);
+            tile_line("tile unpacked, from, to", was, len, 0);
+        }
+    }
     const unsigned *key = (const unsigned *)((const char *)self + OP_KEY);
     const unsigned char *b = data ? (const unsigned char *)ask(data, "bytes") : 0;
     unsigned n = data ? (unsigned)ask(data, "length") : 0, good = 2, i, w[2] = { 0, 0 };
@@ -183,24 +203,173 @@ static void my_done(id self, SEL cmd, id conn)
     op_done(self, cmd, conn);
 }
 
-/* 3D buildings: VectorKit asks Celestial for a decoder that uses the iPhone's JPEG unit, does not look whether it got one, and ended
- * Maps on switching to Satellite (Run 211).  It finds the functions by name: for that one name it gets a function that says "not
- * decoded", which it does check.  VectorKit's own pointer to dlsym is changed, and only if it is where it must be. */
-#define VK_DLSYM 0xbb57accu             /* iOS 9.3.5 13G36, iPhone4,1: __la_symbol_ptr of dlsym, from the start of VectorKit */
+/* Satellite in Maps.  VectorKit uses two chips of the iPhone and does not look whether they are there: the JPEG unit through Celestial
+ * (invalid decoder, Run 211) and the scaler through IOSurfaceAccelerator (no run loop source, Run 213).  softpic.h does the work instead.
+ * VectorKit finds Celestial's functions by name, and the scaler's through its own pointers; those are changed only if each is what it must be. */
+#define VK_DLSYM 0xbb57accu             /* iOS 9.3.5 13G36, iPhone4,1: __la_symbol_ptr, from the start of VectorKit */
+#define VK_SCALER 0xbb57380u            /* IOSurfaceAcceleratorCreate, GetRunLoopSource, SetCustomFilter, TransformSurface */
+#define FIG_CANCELLED (-16072)
 static void *(*real_dlsym)(void *, const char *);
-static int no_jpeg(void *session, id data, id options, void **picture)
+static sp_ref *fig_format;              /* the option's name in Celestial */
+static unsigned pics, pics_bad, scaled, scaled_bad, fig_seq, fig_off[64], fig_offs;
+static int soft;
+static sp_ref (*p_retain)(sp_ref), (*p_source)(sp_ref, long, void *);
+static void *(*p_block_copy)(const void *);
+static void (*p_block_drop)(const void *), (*p_async)(void *, void *, void (*)(void *));
+static void *(*p_queue)(long, unsigned long);
+struct fig_block { void *isa; int flags, res; void (*call)(struct fig_block *, sp_ref, unsigned long, long, sp_ref); };
+struct fig_job { sp_ref session, data; struct fig_block *done; unsigned fmt, seq; };
+
+static unsigned fig_fmt(sp_ref options)
 {
-    static unsigned said;
-    (void)session; (void)data; (void)options;
-    if (picture)
-        *picture = 0;
-    if (!__sync_fetch_and_add(&said, 1))
-        put("3D picture not decoded\n");
-    return -1;
+    unsigned f = 0;
+    sp_ref n = options && fig_format ? sp_get(options, *fig_format) : 0;
+    if (n)
+        sp_numget(n, 3, &f);
+    return f;
+}
+static int fig_decode(sp_ref data, unsigned fmt, sp_ref *out)
+{
+    int e = sp_decode(data, fmt, out);
+    unsigned n = __sync_add_and_fetch(e ? &pics_bad : &pics, 1);
+    if (n <= 5)
+        tile_line(e ? "picture failed, step, format" : "picture made, format", e ? (unsigned)e : fmt, e ? fmt : 0, 0);
+    return e ? -1 : 0;
+}
+static int fig_create(sp_ref alloc, sp_ref options, sp_ref *out)
+{
+    (void)alloc; (void)options;
+    *out = sp_dict(0, 0, sp_kcb, sp_vcb);       /* only something that can be kept and let go */
+    return *out ? 0 : -1;
+}
+static int fig_now(sp_ref session, sp_ref data, sp_ref options, sp_ref *out) { (void)session; return fig_decode(data, fig_fmt(options), out); }
+static int fig_discard(sp_ref session) { (void)session; return 0; }
+static void fig_run(void *a)
+{
+    struct fig_job *j = a;
+    sp_ref pb = 0;
+    unsigned i;
+    long e = 0;
+    for (i = 0; i < 64; i++)
+        if (__sync_fetch_and_add(&fig_off[i], 0) == j->seq)
+            e = FIG_CANCELLED;
+    if (!e)
+        e = fig_decode(j->data, j->fmt, &pb);
+    j->done->call(j->done, j->session, j->seq, e, pb);  /* keeps the picture itself if it wants it */
+    if (pb)
+        sp_free(pb);
+    p_block_drop(j->done);
+    sp_free(j->data);
+    sp_free(j->session);
+    sp_mfree(j);
+}
+/* The answer never comes from inside the call: VectorKit holds a lock then. */
+static unsigned long fig_async(sp_ref session, sp_ref data, sp_ref options, struct fig_block *done)
+{
+    struct fig_job *j = sp_malloc(sizeof(*j));
+    unsigned seq;
+    if (!j)
+        return 0;
+    while (!(seq = __sync_add_and_fetch(&fig_seq, 1)))
+        ;
+    j->session = p_retain(session);
+    j->data = p_retain(data);
+    j->fmt = fig_fmt(options);
+    j->seq = seq;
+    j->done = p_block_copy(done);
+    p_async(p_queue(0, 0), j, fig_run);
+    return seq;
+}
+static int fig_cancel(sp_ref session, unsigned long seq)
+{
+    (void)session;
+    (void)__sync_lock_test_and_set(&fig_off[__sync_fetch_and_add(&fig_offs, 1) & 63u], (unsigned)seq);
+    return 0;
+}
+
+static int no_scaler(sp_ref alloc, unsigned long type, sp_ref *out) { (void)type; return fig_create(alloc, 0, out); }
+static void no_work(void *info) { (void)info; }
+static sp_ref scaler_source(sp_ref acc)         /* a source that never has anything to do */
+{
+    static struct { long version; void *info, *f[7]; void (*perform)(void *); } c;
+    static sp_ref src;
+    (void)acc;
+    c.perform = no_work;
+    if (!src)
+        src = p_source(0, 0, &c);
+    return src;
+}
+static int scaler_filter(void) { return 0; }    /* softpic.h takes the average */
+struct scaler_job { long long x, y, w, h; unsigned to[4]; };
+static int scaler_go(sp_ref acc, sp_ref src, sp_ref dst, sp_ref options, const struct scaler_job *j, void *a, void *b, void *c)
+{
+    int e = sp_scale(src, dst, j->to);
+    unsigned n = __sync_add_and_fetch(e ? &scaled_bad : &scaled, 1);
+    (void)acc; (void)options; (void)a; (void)b; (void)c;
+    if (n <= 5)
+        tile_line(e ? "not scaled, reason, to" : "scaled, to", e ? (unsigned)e : j->to[2], e ? j->to[2] : j->to[3], 0);
+    return e;
+}
+/* VectorKit asks the scaler's driver for its abilities and works out a filter from them, which scaler_filter then ignores. */
+static sp_ref scaler_about(unsigned entry, const char *plane, sp_ref key, sp_ref alloc, unsigned options)
+{
+    static const struct { const char *name; int v; } t[6] = {
+        { "IOSurfaceAcceleratorFilterHorizontalTapsCount", 4 }, { "IOSurfaceAcceleratorFilterVerticalTapsCount", 4 },
+        { "IOSurfaceAcceleratorFilterHorizontalPhasesCount", 16 }, { "IOSurfaceAcceleratorFilterVerticalPhasesCount", 16 },
+        { "IOSurfaceAcceleratorFilterCoefficientsPrePointBits", 2 }, { "IOSurfaceAcceleratorFilterCoefficientsPostPointBits", 14 } };
+    sp_ref d = sp_dict(0, 0, sp_kcb, sp_vcb);
+    int i;
+    (void)entry; (void)plane; (void)key; (void)alloc; (void)options;
+    for (i = 0; d && i < 6; i++) {
+        sp_ref k = sp_str(0, t[i].name, 0x600), n = sp_num(0, 3, &t[i].v);
+        if (k && n)
+            sp_set(d, k, n);
+        if (k) sp_free(k);
+        if (n) sp_free(n);
+    }
+    return d;
 }
 static void *vk_dlsym(void *h, const char *name)
 {
-    return name && same(name, "FigJPEGDecodeSessionCreateCVPixelBufferFromData") ? (void *)no_jpeg : real_dlsym(h, name);
+    static const struct { const char *name; void *mine; } t[6] = {
+        { "FigJPEGDecodeSessionCreate", (void *)fig_create }, { "FigJPEGDecodeSessionDiscardCachedBuffers", (void *)fig_discard },
+        { "FigJPEGDecodeSessionCreateCVPixelBufferFromData", (void *)fig_now },
+        { "FigJPEGDecodeSessionDecodeDataToCVPixelBufferAsynchronously", (void *)fig_async },
+        { "FigJPEGDecodeSessionCancelRequest", (void *)fig_cancel }, { "IORegistryEntrySearchCFProperty", (void *)scaler_about } };
+    void *a = real_dlsym(h, name);
+    int i;
+    for (i = 0; name && i < 6; i++)
+        if (same(name, t[i].name))
+            return t[i].mine;
+    if (name && same(name, "kFigJPEGDecodeSessionImageOptionKey_OutputPixelFormat"))
+        fig_format = a;
+    return a;
+}
+static void soft_hook(char *vk)
+{
+    static const struct { const char *name; void *mine; } t[4] = {
+        { "IOSurfaceAcceleratorCreate", (void *)no_scaler }, { "IOSurfaceAcceleratorGetRunLoopSource", (void *)scaler_source },
+        { "IOSurfaceAcceleratorSetCustomFilter", (void *)scaler_filter }, { "IOSurfaceAcceleratorTransformSurface", (void *)scaler_go } };
+    static const struct { void *to; const char *name; } g[] = { { &p_retain, "CFRetain" }, { &p_source, "CFRunLoopSourceCreate" },
+        { &p_block_copy, "_Block_copy" }, { &p_block_drop, "_Block_release" }, { &p_async, "dispatch_async_f" }, { &p_queue, "dispatch_get_global_queue" } };
+    void **slot = (void **)(vk + VK_DLSYM), **sc = (void **)(vk + VK_SCALER), *d = (void *)-2;
+    int i, bad = sp_start(dlsym, d);
+    *(void **)&real_dlsym = dlsym(d, "dlsym");
+    for (i = 0; i < 6; i++)
+        if (!(*(void **)g[i].to = dlsym(d, g[i].name)))
+            bad = 100 + i;
+    if (!real_dlsym || *slot != (void *)real_dlsym)
+        bad = 200;
+    for (i = 0; i < 4; i++)
+        if (!sc[i] || sc[i] != dlsym(d, t[i].name))
+            bad = 201 + i;
+    if (!bad) {
+        for (i = 0; i < 4; i++)
+            sc[i] = t[i].mine;
+        *slot = (void *)vk_dlsym;
+        soft = 1;
+    }
+    put(bad ? "no hook for pictures, reason" : "hook pictures"); hex((unsigned)bad); put("\n");
 }
 
 static int swap(const char *cls, const char *sel, IMP mine, void *old)
@@ -241,14 +410,8 @@ static void tile_hook(void)
                 if (n[k] == '/')
                     last = n + k + 1;
             if (n && same(last, "VectorKit")) {
-                void **slot = (void **)(head(i) + VK_DLSYM);
-                *(void **)&real_dlsym = dlsym(d, "dlsym");
                 jpeg = 1;
-                if (real_dlsym && *slot == (void *)real_dlsym) {
-                    *slot = (void *)vk_dlsym;
-                    put("hook 3D pictures\n");
-                } else
-                    put("no hook for 3D pictures\n");
+                soft_hook(head(i));
                 break;
             }
         }
@@ -667,6 +830,9 @@ static void *watch(void *arg)
         if (is_geo || is_maps) {
             tile_hook();
             put("tiles read, refused, big"); hex(tiles_read); hex(tiles_bad); hex(big_tiles); put("\n");
+            if (soft) {
+                put("pictures made, failed, scaled, not"); hex(pics); hex(pics_bad); hex(scaled); hex(scaled_bad); put("\n");
+            }
         }
         put("time"); hex(t); put(" threads");
         if (p_threads(mach_task_self_, &list, &count))
