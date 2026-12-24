@@ -5360,3 +5360,13 @@ Both only while the screen is black, and both end with the first picture after t
 - The graphics chip slept 9 times, no failures, longest wake-up about 51 ms.
 - **Still open:** each core leaves its rest about 1,200 to 1,300 times a second, with only about 41 timer interrupts. Something else wakes them, and each time the idle
   routine cleans the cache and forgets its address translations. Finding it may save more.
+
+## Run 224 (built 25 Dec, KERNEL only, not flashed): idle cores rest with the screen on too
+
+- `rest.h`: from 150 s after the display started, idle cores rest whatever the screen does. Before that nothing changes, so start-up is as it was. The settings that
+  could stop a waiting core are cleared and read back at the start, each time the screen goes on or off, and once a minute; if a bit stays, the cores do not rest.
+- **What ends each rest** is counted for each core: after the WFI the interrupt controller is asked which interrupt waits (`GICC_HPPIR`, `GICC_AHPPIR`; this does not
+  take it), and the core whether it sees an IRQ or FIQ. Also how long it rested. Two new kinds of `[J3N]` lines show it (0x5733, 0x5734 in word 5).
+- **Tested on the Mac:** `tests/rest_test.c` (nothing before the start, every change of the screen, a bit that comes back or stays, the counting); hook and function
+  checked in the finished image; all host tests pass.
+- **Risk:** a freeze or slower touch while the phone is used. Then Run 223 can be put back from TWRP.

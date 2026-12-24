@@ -18,28 +18,35 @@ static void rest_wr(uint32_t b, uint32_t off, uint32_t v)
 static int safe(void) { uint32_t i; for (i = 0; i < REST_REGS; i++) if (reg[rest_reg[i].block][rest_reg[i].off / 4] & rest_reg[i].bits) return 0; return 1; }
 int main(void)
 {
-    uint32_t start[3] = { 0, 0xffffff00u, 0x7fffff00u }, r, i, t, now, first[2][0x40];
+    uint32_t r, i, t, first[2][0x40], dark = 0;
+    for (i = 0; i < 0x80; i++) first[i / 0x40][i & 0x3f] = reg[i / 0x40][i & 0x3f] = (uint32_t)rand() << 16 ^ (uint32_t)rand();
+    for (t = 0; t < REST_START; t++) assert(!rest_tick(rand() & 1) && !writes);     /* starting: nothing changes, whatever the screen does */
     for (r = 0; r < 3000; r++) {
-        for (i = 0; i < 0x80; i++) first[i / 0x40][i & 0x3f] = reg[i / 0x40][i & 0x3f] = (uint32_t)rand() << 16 ^ (uint32_t)rand();
-        now = start[r % 3];
-        for (t = 0; t < 20; t++, now += 546) assert(!rest_tick(0, now));
-        writes = 0;
-        for (t = 0; t * 546u < REST_DELAY; t++, now += 546) { assert(!rest_tick(1, now) && !writes); }
-        now += 546; assert(rest_tick(1, now) == 1 && safe());
+        dark ^= r > 0;
+        if (r) for (i = 0; i < 0x80; i++) first[i / 0x40][i & 0x3f] = reg[i / 0x40][i & 0x3f] = (uint32_t)rand() << 16 ^ (uint32_t)rand();
+        assert(rest_tick(dark ? 7u : 0) == 1 && safe());            /* at once with each change of the screen */
         for (i = 0; i < REST_REGS; i++) {               /* nothing else changed; the values from before the first time are kept */
             uint32_t b = rest_reg[i].block, o = rest_reg[i].off / 4;
             assert(reg[b][o] == (first[b][o] & ~rest_reg[i].bits));
             if (!r) assert(rest.was[i] == first[b][o]);
         }
-        now += 0x7fffffffu; assert(rest_tick(1, now)); now += 0x7fffffffu; assert(rest_tick(1, now));   /* dark for days */
-        now += 546; assert(!rest_tick(0, now)); now += 546; assert(!rest_tick(1, now));                 /* a short look: waits again */
-        now += 546; assert(!rest_tick(1, now)); assert(!rest_tick(0, now));
+        writes = 0; for (t = 0; t < 50; t++) assert(rest_tick(dark) && !writes);
     }
-    for (i = 0; i < REST_REGS; i++) {                   /* a bit that cannot be cleared: never rest, but look again next time */
+    reg[0][4] |= 1u; for (t = 0; t < REST_AGAIN; t++) assert(rest_tick(dark));      /* noticed within a minute */
+    assert(safe());
+    for (i = 0; i < REST_REGS; i++) {                   /* a bit that cannot be cleared: no rest, but look again next time */
         uint32_t b = rest_reg[i].block, o = rest_reg[i].off / 4, low = rest_reg[i].bits & -rest_reg[i].bits;
-        fixed[b][o] = low; reg[b][o] |= low; now = 5;
-        rest_tick(0, now); rest_tick(1, now); now += REST_DELAY; assert(!rest_tick(1, now) && !rest_tick(1, now + 9) && rest.left == 1u << i);
-        fixed[b][o] = 0; rest_tick(0, now); rest_tick(1, now); now += REST_DELAY; assert(rest_tick(1, now) && safe());
+        fixed[b][o] = low; reg[b][o] |= low; dark ^= 1u;
+        assert(!rest_tick(dark) && !rest_tick(dark) && rest.left == 1u << i);
+        fixed[b][o] = 0; dark ^= 1u; assert(rest_tick(dark) && safe());
+    }
+    {   /* reasons */
+        static struct rest_log l; uint32_t sum = 0, want[7] = { 0 };
+        for (i = 0; i < 7u; i++) { rest_note(&l, 100u + i, 1); want[i] = 1; }
+        for (r = 0; r < 100000; r++) { i = (uint32_t)rand() % 12u; rest_note(&l, 100u + i, 2); if (i < 7u) want[i]++; }
+        for (i = 0; i < 7u; i++) assert(l.key[i] == 100u + i && l.n[i] == want[i]);
+        for (i = 0; i < REST_WHY; i++) sum += l.n[i];
+        assert(sum == l.all && l.all == 100007u && l.ticks == 200007u && l.key[7] == 0xfffu && l.n[7]);
     }
     puts("rest OK");
     return 0;

@@ -1,4 +1,4 @@
-/* Real rest (WFI) for idle cores while the screen is off (smp.c, taps.S; tests/rest_test.c).
+/* Real rest (WFI) for idle cores (smp.c, taps.S; tests/rest_test.c).
  *
  * Run 125 took the kernel's WFI out because the phone froze with it.  Samsung's setup_autopd_mode (pm-scx35.c) shows what this chip can
  * do when its cores wait: stop the clock of the whole processor block, with the interrupt controller in it that would have to wake it
@@ -7,7 +7,8 @@
  * The provider defines rest_rd(block, offset) and rest_wr(block, offset, value); block 0 = AP AHB, 1 = PMU. */
 #define REST_REGS  10u
 #define REST_CLR   0x2000u              /* writing here clears the bits written */
-#define REST_DELAY (3u * 32768u)        /* screen dark for so long first */
+#define REST_START (150u * 60u)         /* 1/60 s after the display started: the lock screen is up by then */
+#define REST_AGAIN (60u * 60u)
 static const struct { uint8_t block, off; uint32_t bits; } rest_reg[REST_REGS] = {
     { 0, 0x0cu, 0x00003330u },          /* cores 0 and 1: automatic sleep, off while waiting, asleep */
     { 0, 0x10u, 0x0000003bu },          /* clocks that stop by themselves: cores, debug, memory paths, bus */
@@ -21,7 +22,7 @@ static const struct { uint8_t block, off; uint32_t bits; } rest_reg[REST_REGS] =
     { 1, 0x5cu, 0x01000000u },
 };
 enum { REST_NEW, REST_READY, REST_REFUSED };
-static struct { uint32_t state, dark, since, was[REST_REGS], left; } rest;     /* was: before we changed anything; left: registers that kept a bit */
+static struct { uint32_t state, dark, ticks, next, was[REST_REGS], left; } rest;     /* was: before we changed anything; left: registers that kept a bit */
 
 static void rest_look(void)
 {
@@ -45,19 +46,40 @@ static void rest_prepare(void)
     rest.state = rest.left ? REST_REFUSED : REST_READY;
 }
 
-/* 60 times a second; now in 1/32768 s.  1 = idle cores may rest. */
-static uint32_t rest_tick(uint32_t dark, uint32_t now)
+/* 60 times a second.  1 = idle cores may rest.  Run 223 only with the screen off, since Run 224 always, but not while the phone starts.
+ * The settings are looked at again when the screen goes on or off and once a minute: something else may have changed them. */
+static uint32_t rest_tick(uint32_t dark)
 {
-    if (!dark || !rest.dark) {
+    dark = dark != 0;
+    if (rest.ticks < REST_START) {
+        rest.ticks++;
         rest.dark = dark;
-        rest.since = now;
+        rest.next = 0;
         return 0;
     }
-    if (rest.dark == 1u) {
-        if (now - rest.since < REST_DELAY)
-            return 0;
-        rest.dark = 2u;                 /* the clock wraps after 36 hours: do not ask it again */
-        rest_prepare();                 /* every time: something else may have changed them */
+    if (dark != rest.dark || !rest.next) {
+        rest.dark = dark;
+        rest.next = REST_AGAIN;
+        rest_prepare();
     }
+    rest.next--;
     return rest.state == REST_READY;
+}
+
+/* What ended each rest, for the log.  key: number of the waiting interrupt, 1022 or 1023 = none; + 0x400: IRQ, + 0x800: FIQ asked for.
+ * Each core has its own; the rarest reasons share the last place once the others are taken. */
+#define REST_WHY 8u
+struct rest_log { uint32_t key[REST_WHY], n[REST_WHY], all, ticks; } __attribute__((aligned(64)));
+static void rest_note(struct rest_log *l, uint32_t key, uint32_t ticks)
+{
+    uint32_t i;
+    l->all++;
+    l->ticks += ticks;
+    for (i = 0; i < REST_WHY - 1u && l->n[i]; i++)
+        if (l->key[i] == key) {
+            l->n[i]++;
+            return;
+        }
+    l->key[i] = i < REST_WHY - 1u ? key : 0xfffu;
+    l->n[i]++;
 }
