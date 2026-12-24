@@ -4793,3 +4793,14 @@ iOS's own Wi-Fi service runs on this phone for the first time.
 - **Very likely, not proven:** that check hangs because it needs names, and `mDNSResponder` is switched off. Until it is over, the connection is held back from the rest of iOS, and so from Settings.
 - 27,383 GPU jobs, 0 failed; storage: file system check without errors.
 - **Next:** switch on `mDNSResponder`, its helper, `networkd` and `networkd_privileged`. `/private/var/networkd` has to belong to user 24 (`_networkd`); our start program gives it to root.
+
+## Run 204 (built 24 Dec, KERNEL and SYSTEM, not flashed yet): iOS's network services are switched on
+
+**Untested until it has booted.**
+
+- **SYSTEM:** the start files of `mDNSResponder`, `mDNSResponderHelper`, `networkd` and `networkd_privileged` lose their `.disabled`. All four are Apple's own, unchanged.
+- **Start program:** `/private/var/networkd` now belongs to user 24 (`_networkd`), as in Apple's image; it was given to root. New code hash in the kernel, the old one stays in for going back.
+- **KERNEL:** only the hash list changed; the drivers are those of Run 203.
+- **Checked on the Mac:** the old and the new system image differ in these four names and the start program, nothing else; all host tests pass.
+- **What the log will show:** `[J3W]` word 5: 8 = answer to a name question, 0x10 = TCP. The process list shows whether the four services stay alive.
+- **Guess to be tested:** Settings shows the tick and the address once the check for login pages can look up names.

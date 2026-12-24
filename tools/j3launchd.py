@@ -47,6 +47,10 @@ KEEP = {
     "com.apple.TextInput.kbd.plist",
     "com.apple.security.swcagent.plist",
     "com.apple.wifid.plist",            # Run 194: Wi-Fi
+    "com.apple.mDNSResponder.plist",    # Run 204: names and connections
+    "com.apple.mDNSResponderHelper.plist",
+    "com.apple.networkd.plist",
+    "com.apple.networkd_privileged.plist",
 }
 
 # Data files that live in LaunchDaemons but are not launchd jobs.

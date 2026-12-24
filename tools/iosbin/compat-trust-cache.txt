@@ -7,3 +7,5 @@ a5c8c58a77e1524a051d71111a0d698efa474b2e
 c394bc89be53e722b9035c8462f4a2172123d007
 # 2c45a2fb... = lockdownd with boot keypair generation skipped (Run 92 rootfs)
 2c45a2fb14676f3a9d85f2e0c0185feee3fb4ada
+# HorizonSetup before /private/var/networkd belongs to _networkd (Run 126-203 rootfs)
+5b24849542681ce8679b5b38f9a66cff6e682df6

@@ -83,7 +83,7 @@ next 5 s neither the chip nor the kernel reported an error. The chip does not an
 m0xnu has a Wi-Fi driver for another chip (BCM4334) but the same iOS kernel: `tools/xnushim/wifi.c`, `wifi_wpa.h` (GPL-3.0). It adds `en0` through
 the kernel's network functions, answers the 802.11 requests of `wifid`, and does the WPA2 key exchange itself. That half can be adapted; the chip
 half has to be written new after Samsung's GPL driver (`drivers/net/wireless/sc2331`, `drivers/misc/sdiodev`).
-`wifid`, `mDNSResponder` and `networkd` are switched off in our system image and are needed again later.
+`wifid` is switched on since Run 194; `mDNSResponder` and `networkd` with their helpers are in the build for Run 204 (untested).
 
 ## Steps
 

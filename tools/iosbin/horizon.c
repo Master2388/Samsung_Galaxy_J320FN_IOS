@@ -147,7 +147,7 @@ static void seed_var_skeleton(void)
     mk_dir_mode("/private/var/mobile/Media/iTunes_Control/Music/F00", 501, 501, 0755);
     mk_dir_mode("/private/var/mobile/Media/iTunes_Control/Artwork", 501, 501, 0755);
     mk_dir_mode("/private/var/msgs", 0, 0, 0755);
-    mk_dir_mode("/private/var/networkd", 0, 0, 0755);
+    mk_dir_mode("/private/var/networkd", 24, 24, 0755);     /* _networkd */
     mk_dir_mode("/private/var/preferences", 0, 0, 0755);
     mk_dir_mode("/private/var/root", 0, 0, 0755);
     mk_dir_mode("/private/var/root/Library", 0, 0, 0755);
