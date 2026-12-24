@@ -4665,7 +4665,7 @@ iOS's own Wi-Fi service runs on this phone for the first time.
   thread that loads `configd`'s parts. An iPhone gets this ID from its NVRAM controller; this phone has none, so nobody publishes it.
 - That this is what keeps `en0` out of the list fits everything seen, but only the next run can prove it.
 
-## Run 196: the device ID that `configd` waits for (built, not flashed yet)
+## Run 196 (flashed 24 Dec, KERNEL only, started 11:10:42, result pending): the device ID that `configd` waits for
 
 **Untested until it has booted.**
 
