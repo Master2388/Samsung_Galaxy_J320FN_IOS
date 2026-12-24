@@ -13,7 +13,7 @@ def v2o(v):
         if a <= v < a + s:
             return v - a + o
 def st(o): return m[o:m.find(b"\0", o)].decode("latin1")
-have = {}
+have = {}; ivars = {}
 for i in range(ic):
     a, _, _, p = struct.unpack_from("<QQQI", m, io + 32 * i)
     if not st(p).endswith("/GeoServices"):
@@ -28,11 +28,19 @@ for i in range(ic):
             va, sz = struct.unpack_from("<2I", m, z + 32)
             for j in range(0, sz, 4):
                 r = struct.unpack_from("<I", m, v2o(struct.unpack_from("<I", m, v2o(va) + j)[0]) + 16)[0] & ~3
+                iv = struct.unpack_from("<I", m, v2o(r) + 28)[0]
                 nm, ml = struct.unpack_from("<2I", m, v2o(r) + 16)
+                if iv and st(v2o(nm)) in WANT:
+                    for x in range(struct.unpack_from("<I", m, v2o(iv) + 4)[0]):
+                        op, inm, ity = struct.unpack_from("<3I", m, v2o(iv) + 8 + 20 * x)
+                        ivars[st(v2o(nm)), st(v2o(inm))] = struct.unpack_from("<I", m, v2o(op))[0], st(v2o(ity))
                 if ml and st(v2o(nm)) in WANT:
                     b = v2o(ml); n = struct.unpack_from("<I", m, b + 4)[0]
                     have[st(v2o(nm))] = {st(v2o(struct.unpack_from("<I", m, b + 8 + 12 * x)[0])) for x in range(n)}
         q += l
 bad = [(c, s) for c in WANT for s in WANT[c] if s not in have.get(c, ()) or '"%s"' % s not in src]
+key = ivars.get(("_GEOTileDownloadOp", "_key"), (0, "")); chk = ivars.get(("_GEOTileDownloadOp", "_checksumMethod"), (0, ""))
+if "#define OP_KEY %du" % key[0] not in src or not key[1].startswith('{_GEOTileKey="z"b6"x"b26"y"b26"type"b6') or "#define OP_CHECK %du" % chk[0] not in src:
+    bad.append(("offsets", key, chk))
 print("names ok" if not bad else "MISSING %s" % bad)
 sys.exit(bool(bad))

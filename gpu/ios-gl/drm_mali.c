@@ -203,6 +203,13 @@ static int pool_alloc(uint32_t sz, uint32_t *out_off)
     }
     *out_off = next_pool_off;
     next_pool_off += sz;
+    static uint32_t told;
+    if (next_pool_off >> 24 > told) {   /* once for every 16 MiB more than before */
+        char obuf[80];
+        told = next_pool_off >> 24;
+        snprintf(obuf, sizeof(obuf), "[MALI] memory used 0x%x of 0x%x\n", next_pool_off, mali_work_size);
+        drm_klog(obuf);
+    }
     return 0;
 }
 

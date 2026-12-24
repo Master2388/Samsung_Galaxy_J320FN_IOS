@@ -46,6 +46,15 @@ struct gpp_submit { uint32_t gp[6]; struct pp_submit pp; };
 
 /* ---- checks without hardware, also used by tests/mali_test.c ---- */
 /* Is [pa, pa + len) whole pages inside this program's memory? */
+/* `want` neighbouring free parts from `first` on: the number of the first one, or -1. Bit n of `taken`: part n is in use. */
+int j3_mali_find_parts(uint32_t taken, uint32_t first, uint32_t count, uint32_t want)
+{
+    uint32_t i, m = (1u << want) - 1u;
+    for (i = first; i + want <= count; i++)
+        if (!(taken >> i & m))
+            return (int)i;
+    return -1;
+}
 int j3_mali_range_ok(uint32_t pa, uint32_t len, uint32_t base, uint32_t size)
 {
     return len && !((pa | len) & 0xfffu) && pa >= base && pa - base < size && len <= size - (pa - base);
@@ -215,7 +224,7 @@ static volatile uint32_t ready, hidden = 1;
 /* recent: an app's last jobs (at most APP_JOBS wait at a time, so that the screen gets its turn) */
 #define APP_JOBS   3u
 #define APP_FAILS  3u                   /* after so many failed jobs an app gets no more */
-static struct { void *uc; uint32_t recent[APP_JOBS], n, fails; } client[CLIENTS];
+static struct { void *uc; uint32_t recent[APP_JOBS], n, fails, parts; } client[CLIENTS];
 
 /* jobs waiting for the worker */
 #define QLEN 16u
@@ -835,7 +844,7 @@ static int allowed(void)
 extern int j3_torch_set(uint32_t want);
 static void *torch_uc;
 
-static uint32_t part_len(int s) { return J3_GL >= 2 && !s ? BB_SLOTS * APP_POOL : APP_POOL; }
+static uint32_t part_len(int s) { return J3_GL >= 2 && !s ? BB_SLOTS * APP_POOL : client[s].parts > 1u ? client[s].parts * APP_POOL : APP_POOL; }
 
 int exy_mali_uc_start(void *self, void *provider)
 {
@@ -848,6 +857,7 @@ int exy_mali_uc_start(void *self, void *provider)
 
 /* Nobody may read what the last program left behind. Page by page: each one is mapped with interrupts off. */
 #define WIPING ((void *)1)
+#define JOINED ((void *)2)            /* belongs to the program with the part before it */
 static void wipe(int s)
 {
     uint32_t pa = POOL_PA + (uint32_t)s * APP_POOL, end = pa + part_len(s), t = ticks();
@@ -1036,14 +1046,26 @@ static int slot_of(void *uc, int make)
         return 0;
     }
 #endif
-    for (i = J3_GL >= 2 ? BB_SLOTS : 0u; make && i < CLIENTS; i++)
-        if (!client[i].uc) {
+    if (make) {                         /* Maps gets two parts if it can: 3D roads and buildings filled one (Run 212) */
+        uint32_t taken = 0, first = J3_GL >= 2 ? BB_SLOTS : 0u, parts = J3_GL >= 2 && is_named("Maps", 5u) ? 2u : 1u;
+        int at;
+        for (i = 0; i < CLIENTS; i++)
+            taken |= client[i].uc ? 1u << i : 0u;
+        at = j3_mali_find_parts(taken, first, CLIENTS, parts);
+        if (at < 0 && parts > 1u)
+            at = j3_mali_find_parts(taken, first, CLIENTS, parts = 1u);
+        if (at >= 0) {
+            i = (uint32_t)at;
             client[i].uc = uc;
+            client[i].parts = parts;
+            if (parts > 1u)
+                client[i + 1u].uc = JOINED;
             client[i].fails = client[i].n = 0;
             for (uint32_t k = 0; k < APP_JOBS; k++)
                 client[i].recent[k] = done_seq;
             return (int)i;
         }
+    }
     return -1;
 }
 
@@ -1070,6 +1092,9 @@ void exy_mali_uc_stop(void *self, void *provider)
                 wipe(s);
                 mtx_lock(mtx);
             }
+            if (s && client[s].parts > 1u)
+                client[s + 1].uc = 0;
+            client[s].parts = 1;
             client[s].uc = 0;           /* its page tables stay for the next owner */
             if (J3_GL >= 2 && !s) {
                 uint32_t i;

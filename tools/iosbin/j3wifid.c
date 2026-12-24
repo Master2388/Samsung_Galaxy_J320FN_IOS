@@ -94,7 +94,7 @@ static void tile_line(const char *what, unsigned a, unsigned b, unsigned c)
     char l[80];
     unsigned v[3] = { a, b, c }, n = 0, i;
     int k;
-    if (out < 0 || __sync_fetch_and_add(&tile_lines, 1) > 600)
+    if (out < 0 || __sync_fetch_and_add(&tile_lines, 1) > 4000)
         return;
     while (what[n] && n < 40) { l[n] = what[n]; n++; }
     for (i = 0; i < 3; i++) {           /* one write for a line: several threads write */
@@ -139,6 +139,13 @@ static void (*op_answer)(id, SEL, id, id), (*op_failed)(id, SEL, id, id), (*op_d
 static unsigned op_ms(id op) { double t = ((double (*)(id, SEL))objc_msgSend)(op, sel_registerName("elapsed")); return t > 0 && t < 4000000 ? (unsigned)(t * 1000) : 0; }
 static void my_answer(id self, SEL cmd, id conn, id resp)
 {
+    id type = (id)ask(resp, "MIMEType");
+    const char *k = type ? (const char *)ask(type, "UTF8String") : 0;
+    char kind[40] = "kind ";
+    unsigned i;
+    for (i = 0; k && k[i] && i < 33; i++)
+        kind[5 + i] = k[i];
+    tile_line(kind, 0, 0, 0);
     tile_line("download answer, size, ms", (unsigned)ask(resp, "statusCode"), (unsigned)ask(resp, "expectedContentLength"), op_ms(self));
     op_answer(self, cmd, conn, resp);
 }
@@ -147,9 +154,32 @@ static void my_failed(id self, SEL cmd, id conn, id err)
     tile_line("download failed, error, ms", (unsigned)ask(err, "code"), op_ms(self), 0);
     op_failed(self, cmd, conn, err);
 }
+/* Which layer and zoom level (never which place: x and y stay out), how iOS checks it (1: the last 16 bytes are the MD5 of the rest), whether
+ * that is right, and the first bytes.  Offsets from the class in iOS 9.3.5's shared cache (check_names.py checks them). */
+#define OP_KEY 36u
+#define OP_CHECK 116u
 static void my_done(id self, SEL cmd, id conn)
 {
-    tile_line("download complete, size, ms", (unsigned)ask((id)ask(self, "data"), "length"), op_ms(self), 0);
+    id data = (id)ask(self, "data");
+    const unsigned *key = (const unsigned *)((const char *)self + OP_KEY);
+    const unsigned char *b = data ? (const unsigned char *)ask(data, "bytes") : 0;
+    unsigned n = data ? (unsigned)ask(data, "length") : 0, good = 2, i, w[2] = { 0, 0 };
+    static unsigned char *(*md5)(const void *, unsigned, unsigned char *);
+    unsigned char d[16];
+    if (!md5)
+        *(void **)&md5 = dlsym((void *)-2, "CC_MD5");
+    if (b && n >= 16 && md5) {
+        md5(b, n - 16, d);
+        for (good = 1, i = 0; i < 16; i++)
+            if (d[i] != b[n - 16 + i])
+                good = 0;
+    }
+    for (i = 0; b && i < 8 && i < n; i++)
+        w[i / 4] |= (unsigned)b[i] << (24 - 8 * (i % 4));
+    tile_line("tile layer, zoom, check", key[1] >> 26, key[0] & 63u, *(const unsigned *)((const char *)self + OP_CHECK));
+    tile_line("tile size, sum right", n, good, 0);
+    tile_line("tile starts", w[0], w[1], 0);
+    tile_line("download complete, size, ms", n, op_ms(self), 0);
     op_done(self, cmd, conn);
 }
 

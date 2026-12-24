@@ -5023,9 +5023,7 @@ Proven:
 
 Still a guess: that VectorKit gets no decoder because this phone lacks the iPhone's JPEG unit; and, as before, that the empty tiles are over the limit.
 
-## Run 212 (flashed 24 Dec, KERNEL and SYSTEM, started 16:55:45, result pending): large map tiles with the right name, Satellite without 3D pictures
-
-**Untested until it has booted.**
+## Run 212 (flashed 24 Dec, KERNEL and SYSTEM, started 16:55:45; tiles still empty, Satellite ends a little later): large map tiles with the right name, Satellite without 3D pictures
 
 - The part for tiles up to 4 MB now replaces the right method. `tools/iosbin/check_names.py` checks on the Mac that every class and method exists in
   iOS's shared cache.
@@ -5036,3 +5034,29 @@ Still a guess: that VectorKit gets no decoder because this phone lacks the iPhon
 - The system image differs from Run 211 in one file. 32 hashes, all host tests pass.
 - KERNEL sha256 `3c877e5f0e305f8dc3bee88788083c66d0210132d319e061475467023dca0f1e`, SYSTEM sha256
   `a4d1db86eb7b87ab7f15a3d6de083e84bcdb22075c3429a051b925e9acf5560b`.
+
+**Result (pull 215).** The empty quarter and the city without streets are as before. Satellite opened without a map and ended Maps after a few seconds.
+
+Proven:
+
+- **The limit of 500 KB is not the reason.** The new part was in place in Maps and `geod`; the largest download was 274,922 bytes, and Maps read 60
+  tiles and refused none.
+- **`geod` throws tiles away.** The server answered 348 times with 200 and 31 times with 304. 215 times iOS then failed with GeoServices' error -11,
+  "Tile data did not pass integrity check": the last 16 bytes must be the MD5 of the rest. The same sizes fail on every try, all between 43 and
+  7,210 bytes. The check itself works: tiles of 46 bytes passed and were saved with 30. Another 48 answers were empty.
+- **Satellite got past the first crash** ("not decoded" was used once) and ended in VectorKit's `RoadLoadJob`: it writes to address 0, because our
+  driver had no graphics memory left. Maps used `0x37db000` of its 56 MB when it asked for another 2.5 MB.
+
+Still a guess: which layers the rejected and empty answers belong to, and so whether they are the missing streets.
+
+## Run 213 (built 24 Dec, KERNEL and SYSTEM, not flashed yet): twice the graphics memory for Maps, and which tiles are thrown away
+
+**Untested until it has booted.**
+
+- Maps gets two neighbouring parts of the graphics memory (112 MB) if they are free, otherwise one as before. While Maps is open, four other
+  programs can have a part instead of five. The driver logs every further 16 MB in use.
+- `geod` logs for each finished download the layer, the zoom level, the announced kind, the first 8 bytes and whether the checksum is right. Not the
+  place. The check itself is unchanged. `check_names.py` also compares the two offsets used with iOS's shared cache.
+- The system image differs from Run 212 in two files. 32 hashes, all host tests pass.
+- KERNEL sha256 `50fda17ab04b74504970a263801c5c60ca30eb23ee40750e790c3d5999e0b973`, SYSTEM sha256
+  `8e1ca26f8b323a12b035e800686e1940aeac08d4fb6abc9ea9a8cbbddcfe346c`.
