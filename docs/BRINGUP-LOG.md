@@ -5240,7 +5240,7 @@ then takes the right level.
   minutes to start Setup.
 - Still a guess: why Music hangs. The sound services are missing on this port, and SpringBoard's own sound controller is not available either.
 
-## Run 220 (flashed 24 Dec, KERNEL and SYSTEM, started 22:53:58, result pending): no bright flash when the screen comes back, hung apps are closed
+## Run 220 (flashed 24 Dec, KERNEL and SYSTEM, started 22:53:58): no bright flash when the screen comes back, hung apps are closed
 
 - **Cause (from what was seen):** the panel forgets its brightness while it sleeps. Run 219 lit it first and set the brightness a moment later.
 - `panel.h`: after the wake command and its 142 ms the brightness is set while the panel is still dark, then 20 ms for one picture, then display on. The
@@ -5252,3 +5252,14 @@ then takes the right level.
 - `j3probe.c`: an app gets 60 s to start and 20 s to answer later, then iOS closes it as on an iPhone. iOS should also write a report with the place where
   Music waits. This is a second, unrelated change in the same build: it cannot affect the panel, and the panel cannot affect it.
 - To check as well: open Music once, wait, and see whether the Home Screen comes back by itself.
+
+**Result (var223, about 5 minutes of iOS): both fixes work.**
+- **Seen on the phone:** no flash any more, the screen comes back every time also after quick presses, Settings, Safari and the other apps stay open, and the Home
+  Screen comes back by itself after Music.
+- **Proven:** no panel command failed. Music was closed about 61 s after its start, 20 s after it had reported itself ready; the waiting unlock then finished
+  0.1 s later.
+- **Correction to Run 219:** Music did report itself ready, 40 s after its start, in both runs (39.9 and 40.0 s). It then still did not answer. Two runs with the
+  same 40 s and hardly any CPU time point to waits with a fixed time limit, not to a busy app.
+- **No report from iOS:** the services that write crash reports (`com.apple.ReportCrash*`) are switched off in our system image, so none could come. The
+  expectation above was wrong.
+- Still a guess: which service Music waits for. `mediaserverd` (sound), `mediaremoted`, `itunesstored` and `itunescloudd` are all switched off. This belongs to the sound batch.
