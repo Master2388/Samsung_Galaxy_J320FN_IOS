@@ -5187,7 +5187,7 @@ Until now "off" meant black pixels; the panel, an S6E8AA5X01 OLED without backli
   The brightness slider does nothing and never has: our device tree leaves out Apple's backlight and nothing passes the value on.
 - Current on battery, screen black, four readings in about 100 s: 253, 246, 299 and 302 mA. As before (268 mA, Run 160); no saving, as expected.
 
-## Run 218 (built 24 Dec, KERNEL only, not flashed): panel sleep without iOS's request
+## Run 218 (flashed 24 Dec, KERNEL only, started 22:24:54, result pending): panel sleep without iOS's request
 
 - The panel sleeps after the screen was black for 1 s, whatever iOS requests. The next real frame wakes it, as before. Everything else is Run 217's.
 - `tests/panel_test.c` follows the new time; all tests pass.
