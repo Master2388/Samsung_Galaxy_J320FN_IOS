@@ -5440,3 +5440,11 @@ Both only while the screen is black, and both end with the first picture after t
   that belongs to the Speed batch.
 - User report: the first swipe is much better but still not as smooth as later ones; nothing feels slower. It came about 9 s after the lock screen was built, so iOS was probably
   still busy starting (a guess).
+
+## Run 227 (built 25 Dec, KERNEL only, not flashed): Wi-Fi soon after start-up
+
+- `wifi_thread` waited 120 s before it touched the chip. Now it starts 10 s after iOS has given the graphics chip its first picture; if that never happens, after 120 s as before.
+- Why not simply a shorter time: it is not known when `wifid` starts, only that launchd starts it right after SpringBoard. The interface has always appeared after `wifid` was
+  running, and that order is kept (likely, not proven for the new moment). The files the driver needs are on SYSTEM, which must be mounted by then; with a picture of iOS it is.
+- All host tests pass.
+- **Risk:** Wi-Fi may not come up, or start-up may get slower because both happen at the same time. Then Run 226 can be put back from TWRP.

@@ -1,5 +1,5 @@
 /*
- * Wi-Fi chip SC2331 (Samsung: "marlin"), first parts: once, two minutes after the start, switch it on, load its
+ * Wi-Fi chip SC2331 (Samsung: "marlin"), first parts: once, soon after iOS has drawn its first picture, switch it on, load its
  * first small program over the serial line (Run 187), find it on its SDIO controller and ask for its number (Run 188),
  * send the main firmware and this phone's radio settings from a file on SYSTEM (Run 189), look for networks (Run 193),
  * then stay on as iOS's connection en0 (wifi_net.h, Run 194).  Joining a network is not done yet.
@@ -1389,13 +1389,17 @@ static uint32_t try_it(void)
     return err;
 }
 
+extern uint32_t j3_mali_queued(void);     /* mali.c: jobs so far */
 static void wifi_thread(void *arg, int r)
 {
-    uint32_t i, t0, err;
+    uint32_t i, t0, err, drawn = 0;
     (void)arg; (void)r;
-    for (i = 0; i < 1200u; i++) {
+    /* Until Run 226 two minutes.  Now 10 s after iOS has drawn its first picture (mali.c): the system's files are there, and wifid,
+     * which launchd starts together with SpringBoard, still finds the interface arriving later, as it always has. */
+    for (i = 0; i < 1200u && drawn < 100u; i++) {
         if (!(net_state & 0x10u))
             give_host_id();             /* as soon as the storage chip has been asked for its number */
+        drawn += drawn || j3_mali_queued();
         iosleep(100);
     }
     step(1);
