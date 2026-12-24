@@ -51,7 +51,7 @@ As of Run 222 (24 December 2026). Every run is described in
 | Date and time from the phone's own clock (Run 159) | Time changes made in iOS are not saved to that clock |
 | The graphics chip puts the screen together (Run 162) and draws for apps that use OpenGL: Maps, and a test cube at 56 pictures a second (Run 184) | Fully smooth: often 35 to 50 pictures a second, fewer at busy moments. Ordinary apps and the Home Screen still draw their parts with the CPU. All apps share one set of graphics memory tables |
 | Wallpaper on both screens (Run 167), see-through Dock (Run 169) | Choosing a wallpaper in Settings crashes Settings |
-| Touch, Home, volume and power buttons, screen off and on with the panel asleep (Run 218), flashlight, brightness slider (Run 219) | Processor sleep (with the screen off the phone still uses about 265 mA, or 215 mA without Wi-Fi; Run 222 found why: idle cores do not rest yet, they wait in a loop at full speed), automatic lock |
+| Touch, Home, volume and power buttons, screen off and on with the panel asleep (Run 218), flashlight, brightness slider (Run 219) | Processor sleep (with the screen off the phone still uses about 265 mA, or 215 mA without Wi-Fi; Run 222 found why: idle cores do not rest yet, they wait in a loop at full speed), automatic lock, battery percentage in the status bar |
 | Two CPU cores, 491 MiB of RAM for iOS | Cores 3 and 4 |
 | eMMC storage, 4.9 GB for apps and data (Run 161), reading at 13 to 17 MB/s (Run 171) | Faster storage |
 | Battery level and charging symbol (Run 155) | iOS controlling the charging: the phone charges by itself |
