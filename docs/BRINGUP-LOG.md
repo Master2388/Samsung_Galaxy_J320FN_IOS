@@ -4998,7 +4998,7 @@ Still a guess:
 - That the write past the end comes from blocks: the chip writes 16 lines at a time, and our driver only gave it the picture's own lines. 1280
   is a multiple of 16, the heights of the place page (280 to 364) mostly are not.
 
-## Run 211 (built 24 Dec, KERNEL and SYSTEM, not flashed yet): large map tiles, and pictures whose height is not a multiple of 16
+## Run 211 (flashed 24 Dec, KERNEL and SYSTEM, started 16:35:48, result pending): large map tiles, and pictures whose height is not a multiple of 16
 
 **Untested until it has booted.**
 
