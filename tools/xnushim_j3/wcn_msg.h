@@ -1,5 +1,6 @@
 /* Messages for the Wi-Fi chip's main firmware (wifi.c; tests/wcn_test.c), after drivers/net/wireless/sc2331 (GPL-2.0):
  * wlan_cmd.h, wlan_fifo.h.  All numbers low byte first. */
+#define MSG_SIGNAL      2u
 #define MSG_SCAN        4u
 #define MSG_OPEN        22u
 #define MSG_CLOSE       23u
@@ -49,6 +50,7 @@ struct wcn_seen {
     uint32_t net[32][2];                        /* to count each network once */
     struct wcn_aps *aps;                        /* 0, or the list for iOS */
     uint32_t cmd, answer;                       /* the command that is waited for; 0x100 | code of its answer */
+    int32_t signal;                             /* the connection's, dBm, from the last answer to MSG_SIGNAL; 0 = none */
     uint32_t joined, left;                      /* 0x100 | status; 0x10000 | reason */
     uint32_t logins, login1;                    /* login frames; those that are the first key message */
     struct wcn_logins *login;                   /* 0, or where login frames go */
@@ -165,6 +167,11 @@ static void wcn_take(struct wcn_seen *s, const volatile uint32_t *p, uint32_t n)
             uint32_t code = 0x100u | (len ? wcn_b(p, o + 4u) : 0);
             if (sub == s->cmd)
                 s->answer = code;
+            if (sub == MSG_SIGNAL) {    /* 4 bytes, then signal and noise, 16 bits each; Samsung's driver uses the low bytes */
+                s->signal = len >= 8u ? (int8_t)wcn_b(p, o + 8u) : 0;
+                if (s->signal > -10 || s->signal < -110)
+                    s->signal = 0;
+            }
             if (sub == MSG_OPEN)
                 s->open_ok = code;
             if (sub == MSG_SCAN)

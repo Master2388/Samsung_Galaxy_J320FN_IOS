@@ -8,6 +8,7 @@
  * Since Run 206 also accountsd, which was busy all the time in Run 205: only the hooks against connecting, and the log.
  * Since Run 208 also geod, which fetches the map tiles: every second for three minutes, with the Wi-Fi and storage counters.
  * Since Run 211 also Maps; in Maps and geod map tiles over 500 KB are no longer thrown away (big_tile).
+ * Since Run 216 geod fetches nine files at once instead of three (more_hook), and Maps' log says how long its work on tiles takes.
  * Since Run 207 it also writes why Safari or Notes ends: the uncaught exception's name and reason, or the signal, with addresses.
  * Also writes where the threads are to /var/log/j3wifid.log (Settings: /var/mobile/Library/Logs/j3settings.log), every 10 s for five minutes: addresses only, no names. */
 typedef signed char BOOL;
@@ -24,6 +25,7 @@ extern long write(int, const void *, unsigned long);
 extern int usleep(unsigned);
 extern void *dlsym(void *, const char *);
 extern unsigned mach_task_self_;
+extern int gettimeofday(void *, void *);
 
 static int out = -1;
 static void put(const char *s)
@@ -108,6 +110,10 @@ static void tile_line(const char *what, unsigned a, unsigned b, unsigned c)
     l[n++] = '\n';
     (void)write(out, l, n);
 }
+/* us of work so far, all threads together: reading tiles, unpacking pictures, scaling them */
+static unsigned work_us[3];
+static unsigned now_us(void) { int t[2] = { 0, 0 }; gettimeofday(t, 0); return (unsigned)t[0] * 1000000u + (unsigned)t[1]; }
+static void worked(unsigned what, unsigned since) { __sync_fetch_and_add(&work_us[what], now_us() - since); }
 static id big_tile(id self, SEL cmd, id data, id names, const void *key)
 {
     static const char *const steps[3] = { "_attachRoadPoints", "_findJunctions", "_findOverpasses" };
@@ -116,7 +122,9 @@ static id big_tile(id self, SEL cmd, id data, id names, const void *key)
     id t;
     __sync_fetch_and_add(&tiles_read, 1);
     if (n <= 512000u || n > TILE_MAX || !b || b[0] != 'V' || b[1] != 'M' || b[2] != 'P' || b[3] != '4') {
+        i = now_us();
         t = (id)tile_init(self, cmd, data, names, key);
+        worked(0, i);
         if (!t || n > 100000u)
             tile_line(t ? "tile read, size" : "tile refused, size", n, 0, 0);
         if (!t)
@@ -232,7 +240,9 @@ static unsigned fig_fmt(sp_ref options)
 }
 static int fig_decode(sp_ref data, unsigned fmt, sp_ref *out)
 {
+    unsigned t = now_us();
     int e = sp_decode(data, fmt, out);
+    worked(1, t);
     unsigned n = __sync_add_and_fetch(e ? &pics_bad : &pics, 1);
     if (n <= 5)
         tile_line(e ? "picture failed, step, format" : "picture made, format", e ? (unsigned)e : fmt, e ? fmt : 0, 0);
@@ -305,7 +315,9 @@ static int scaler_filter(void) { return 0; }    /* softpic.h takes the average *
 struct scaler_job { long long x, y, w, h; unsigned to[4]; };
 static int scaler_go(sp_ref acc, sp_ref src, sp_ref dst, sp_ref options, const struct scaler_job *j, void *a, void *b, void *c)
 {
+    unsigned t = now_us();
     int e = sp_scale(src, dst, j->to);
+    worked(2, t);
     unsigned n = __sync_add_and_fetch(e ? &scaled_bad : &scaled, 1);
     (void)acc; (void)options; (void)a; (void)b; (void)c;
     if (n <= 5)
@@ -384,6 +396,60 @@ static int swap(const char *cls, const char *sel, IMP mine, void *old)
     method_setImplementation(m, mine);
     return 1;
 }
+/* geod never has more than three files on the way (_GEOSimpleTileRequesterScheduler sendNextRequestIfNecessary: it goes on while its list
+ * _inProgress has at most 2), and most of the 0.3 s for each is waiting for the server (Run 215).  A list of our own in that place keeps
+ * the same operations but gives a third of their number, so nine run at once.  The scheduler uses only count, addObject: and
+ * removeObject:; everything else would go to the real list. */
+#define SCHED "_GEOSimpleTileRequesterScheduler"
+#define SCHED_BUSY 8u
+#define AT_ONCE_BY 3u
+static id on_way;
+static unsigned most_on_way;
+static unsigned few_count(id self, SEL cmd) { (void)self; (void)cmd; return (unsigned)ask(on_way, "count") / AT_ONCE_BY; }
+static void few_add(id self, SEL cmd, id o)
+{
+    unsigned n;
+    (void)self;
+    ((void (*)(id, SEL, id))objc_msgSend)(on_way, cmd, o);
+    n = (unsigned)ask(on_way, "count");
+    if (n > most_on_way)
+        most_on_way = n;
+}
+static void few_remove(id self, SEL cmd, id o) { (void)self; ((void (*)(id, SEL, id))objc_msgSend)(on_way, cmd, o); }
+static id few_other(id self, SEL cmd, SEL what) { (void)self; (void)cmd; (void)what; return on_way; }
+static int more_hook(void)
+{
+    Class (*new_class)(Class, const char *, unsigned long), c = objc_getClass(SCHED), few;
+    void (*new_done)(Class);
+    BOOL (*add)(Class, SEL, IMP, const char *);
+    id s, mine;
+    id volatile *place;
+    *(void **)&new_class = dlsym((void *)-2, "objc_allocateClassPair");
+    *(void **)&new_done = dlsym((void *)-2, "objc_registerClassPair");
+    *(void **)&add = dlsym((void *)-2, "class_addMethod");
+    if (!new_class || !new_done || !add || !c || !class_getInstanceMethod(c, sel_registerName("sendNextRequestIfNecessary")) ||
+        !(few = new_class(objc_getClass("NSObject"), "J3FewOnWay", 0)))
+        return 0;
+    (void)add(few, sel_registerName("count"), (IMP)few_count, "I8@0:4");
+    (void)add(few, sel_registerName("addObject:"), (IMP)few_add, "v12@0:4@8");
+    (void)add(few, sel_registerName("removeObject:"), (IMP)few_remove, "v12@0:4@8");
+    (void)add(few, sel_registerName("forwardingTargetForSelector:"), (IMP)few_other, "@12@0:4:8");
+    new_done(few);
+    s = (id)ask((id)c, "sharedScheduler");
+    mine = (id)ask((id)ask((id)few, "alloc"), "init");
+    if (!s || !mine)
+        return 0;
+    place = (id volatile *)((char *)s + SCHED_BUSY);
+    on_way = (id)ask((id)ask((id)objc_getClass("NSMutableArray"), "alloc"), "init");
+    if (!on_way)
+        return 0;
+    if (!__sync_bool_compare_and_swap(place, (id)0, mine)) {    /* its own list is there already: that one is used further */
+        on_way = *place;
+        __sync_synchronize();
+        *place = mine;
+    }
+    return 1;
+}
 static void tile_hook(void)
 {
     static int tile, op, jpeg;
@@ -396,7 +462,7 @@ static void tile_hook(void)
         op = 1;
         op += swap("_GEOTileDownloadOp", "connection:didFailWithError:", (IMP)my_failed, &op_failed);
         op += swap("_GEOTileDownloadOp", "connectionDidFinishLoading:", (IMP)my_done, &op_done);
-        put("hook downloads"); hex((unsigned)op); put("\n");
+        put("hook downloads"); hex((unsigned)op); hex((unsigned)more_hook()); put("\n");
     }
     if (is_maps && !jpeg) {
         void *d = (void *)-2;
@@ -832,6 +898,7 @@ static void *watch(void *arg)
         if (is_geo || is_maps) {
             tile_hook();
             put("tiles read, refused, big"); hex(tiles_read); hex(tiles_bad); hex(big_tiles); put("\n");
+            put("reading, unpacking, scaling us"); hex(work_us[0]); hex(work_us[1]); hex(work_us[2]); put(" most on the way"); hex(most_on_way); put("\n");
             if (soft) {
                 put("pictures made, failed, scaled, not"); hex(pics); hex(pics_bad); hex(scaled); hex(scaled_bad); put("\n");
             }

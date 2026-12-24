@@ -1047,20 +1047,19 @@ static int slot_of(void *uc, int make)
         return 0;
     }
 #endif
-    if (make) {                         /* Maps gets two parts if it can: 3D roads and buildings filled one (Run 212) */
-        uint32_t taken = 0, first = J3_GL >= 2 ? BB_SLOTS : 0u, parts = J3_GL >= 2 && is_named("Maps", 5u) ? 2u : 1u;
+    if (make) {                         /* Maps gets three parts if it can: 3D roads filled one (Run 212), Satellite two (Run 215) */
+        uint32_t taken = 0, first = J3_GL >= 2 ? BB_SLOTS : 0u, parts = J3_GL >= 2 && is_named("Maps", 5u) ? 3u : 1u;
         int at;
         for (i = 0; i < CLIENTS; i++)
             taken |= client[i].uc ? 1u << i : 0u;
-        at = j3_mali_find_parts(taken, first, CLIENTS, parts);
-        if (at < 0 && parts > 1u)
-            at = j3_mali_find_parts(taken, first, CLIENTS, parts = 1u);
+        while ((at = j3_mali_find_parts(taken, first, CLIENTS, parts)) < 0 && parts > 1u)
+            parts--;
         if (at >= 0) {
             i = (uint32_t)at;
             client[i].uc = uc;
             client[i].parts = parts;
-            if (parts > 1u)
-                client[i + 1u].uc = JOINED;
+            for (uint32_t k = 1; k < parts; k++)
+                client[i + k].uc = JOINED;
             client[i].fails = client[i].n = 0;
             for (uint32_t k = 0; k < APP_JOBS; k++)
                 client[i].recent[k] = done_seq;
@@ -1093,8 +1092,8 @@ void exy_mali_uc_stop(void *self, void *provider)
                 wipe(s);
                 mtx_lock(mtx);
             }
-            if (s && client[s].parts > 1u)
-                client[s + 1].uc = 0;
+            for (uint32_t k = 1; s && k < client[s].parts; k++)
+                client[(uint32_t)s + k].uc = 0;
             client[s].parts = 1;
             client[s].uc = 0;           /* its page tables stay for the next owner */
             if (J3_GL >= 2 && !s) {

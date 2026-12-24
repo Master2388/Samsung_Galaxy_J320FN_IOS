@@ -5122,3 +5122,25 @@ Proven:
   15 tiles finished in a second.
 
 Still open: why tiles appear slowly. Most of a download is waiting for the server's answer; how much the processor adds is not measured yet.
+
+## Run 216 (built 24 Dec, not flashed): nine tile files at once, live signal for the status bar, third memory part for Maps
+
+**Why tiles are slow (pull 218, iOS's code read in the shared cache).** geod never has more than three files on the way:
+`_GEOSimpleTileRequesterScheduler sendNextRequestIfNecessary` goes on only while its list `_inProgress` has at most two. A street tile needs two
+files (the tile and its names) and each takes about 0.3 s, mostly waiting, so about ten files a second is the most. That fits the 5 to 15 seen.
+
+**Why the Wi-Fi symbol shows no strength (user, Run 215).** iOS changes it when message 39 with the signal inside comes from the driver. Ours never
+sent one, and it only knew the signal from the last search for networks. That this is the whole cause is still a guess.
+
+Changes:
+
+- `j3wifid.c`: geod gets a list of our own in place of `_inProgress` that holds the same operations but gives a third of their number: nine at once.
+- `wifi.c`, `wifi_net.h`, `wcn_msg.h`: the driver asks the chip for the signal every 5 s (command 2, as Samsung's driver does) and sends message 39
+  when it changed by 2 dB, at least every 30 s. After three missing answers it stops asking until the next connection.
+- `mali.c`: Maps gets three neighbouring parts of the graphics memory (168 MB), else two, else one. In Run 215 its 112 MB were really full.
+- Measured: time for reading tiles, unpacking and scaling pictures (Maps' log), most files on the way (geod's log), time from the first frame of a
+  TCP connection to its answer and the signal (counters 11 to 13 in "traffic", in place of small frames sent, received and frames to all).
+- Host tests: signal answer, three parts, and the new list with a scheduler rebuilt on the Mac (never more than nine, all fetched).
+
+**Untested until it has booted.** To check: tiles quicker, symbol with strength, Wi-Fi stays connected (iOS may now act on a weak signal), no crash
+in Satellite. Not changed: the chip's power saving, which may add to the waiting; the new times should show it.

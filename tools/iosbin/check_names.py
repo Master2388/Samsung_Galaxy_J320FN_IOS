@@ -4,7 +4,8 @@ Run 211 looked for a method that does not exist and silently changed nothing."""
 import mmap, struct, sys
 WANT = {"GEOVectorTile": ["initWithTileData:localizationData:tileKey:", "_initWithVMP4:localizationData:tileKey:", "_attachRoadPoints",
                           "_findJunctions", "_findOverpasses", "_trimWhitespace"],
-        "_GEOTileDownloadOp": ["connection:didReceiveResponse:", "connection:didFailWithError:", "connectionDidFinishLoading:", "elapsed", "data"]}
+        "_GEOTileDownloadOp": ["connection:didReceiveResponse:", "connection:didFailWithError:", "connectionDidFinishLoading:", "elapsed", "data"],
+        "_GEOSimpleTileRequesterScheduler": ["sendNextRequestIfNecessary"]}
 f = open(sys.argv[1], "rb"); m = mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ); src = open(sys.argv[2]).read()
 mo, mc, io, ic = struct.unpack_from("<4I", m, 16)
 M = [struct.unpack_from("<QQQ", m, mo + 32 * i) for i in range(mc)]
@@ -40,6 +41,9 @@ for i in range(ic):
         q += l
 bad = [(c, s) for c in WANT for s in WANT[c] if s not in have.get(c, ()) or '"%s"' % s not in src]
 key = ivars.get(("_GEOTileDownloadOp", "_key"), (0, "")); chk = ivars.get(("_GEOTileDownloadOp", "_checksumMethod"), (0, ""))
+way = ivars.get(("_GEOSimpleTileRequesterScheduler", "_inProgress"), (0, ""))
+if "#define SCHED_BUSY %du" % way[0] not in src or way[1] != '@"NSMutableArray"':
+    bad.append(("list", way))
 if "#define OP_KEY %du" % key[0] not in src or not key[1].startswith('{_GEOTileKey="z"b6"x"b26"y"b26"type"b6') or "#define OP_CHECK %du" % chk[0] not in src:
     bad.append(("offsets", key, chk))
 print("names ok" if not bad else "MISSING %s" % bad)

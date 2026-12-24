@@ -391,6 +391,18 @@ int main(void)
         wcn_take(&s, rx, n);
         assert(lg.n == 1 && lg.len[0] == 21 && lg.f[0][12] == 0x88 && lg.f[0][20] == 0x8a);
         assert(s.joined == 0x100 && !memcmp(s.rsn, rsn, 22) && s.logins == 1 && s.login1 == 1 && s.left == 0x1000f && s.answer == 0x100);
+        {   /* the connection's signal: 4 bytes, then -57 dBm and the noise; too short, 0 and nonsense count as not known */
+            static const int bytes[4] = { 0xc7, 0, 0x7f, 0x85 }, want[4] = { -57, 0, 0, 0 };
+            static uint32_t q[8];
+            uint8_t *z = (uint8_t *)q;
+            for (int v = 0; v < 5; v++) {
+                memset(q, 0, sizeof(q));
+                z[8] = 1; z[9] = MSG_SIGNAL; z[10] = v == 4 ? 4 : 8; z[16] = (uint8_t)bytes[v & 3]; z[17] = 0xff; z[18] = 0xa1; z[19] = 0xff;
+                s.signal = 1; s.cmd = MSG_SIGNAL; s.answer = 0;
+                wcn_take(&s, q, v == 4 ? 16 : 20);
+                assert(s.signal == (v == 4 ? 0 : want[v]) && s.answer == 0x100);
+            }
+        }
         b[k + 4 + 2 + 19] = 1; b[14] = 17;                      /* signed: not the first one; refused */
         memset(&s, 0, sizeof(s));
         wcn_take(&s, rx, n);

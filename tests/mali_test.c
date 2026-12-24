@@ -103,7 +103,9 @@ int main(void)
         q.frame[10] = 719; q.frame[11] = 279;           /* 280 lines: the chip writes 288 */
         assert(!j3_mali_out_in(&q, 0, lo, 280u * 2880u) && !j3_mali_out_in(&q, 0, lo, 288u * 2880u - 1u) && j3_mali_out_in(&q, 0, lo, 288u * 2880u));
     }
-    /* parts of the graphics memory: two neighbours for Maps, never backboardd's 0 and 1, never past the end */
+    assert(j3_mali_find_parts(0x03u, 2, 8, 3) == 2 && j3_mali_find_parts(0x07u, 2, 8, 3) == 3 && j3_mali_find_parts(0x1fu, 2, 8, 3) == 5);
+    assert(j3_mali_find_parts(0x13u, 2, 8, 3) == 5 && j3_mali_find_parts(0x23u, 2, 8, 3) == 2 && j3_mali_find_parts(0x3fu, 2, 8, 3) == -1 && j3_mali_find_parts(0x93u, 2, 8, 3) == -1);
+    /* parts of the graphics memory: two or three neighbours for Maps, never backboardd's 0 and 1, never past the end */
     assert(j3_mali_find_parts(0x00u, 2, 8, 2) == 2 && j3_mali_find_parts(0x07u, 2, 8, 2) == 3 && j3_mali_find_parts(0x2bu, 2, 8, 2) == 6);
     assert(j3_mali_find_parts(0x57u, 2, 8, 2) == -1 && j3_mali_find_parts(0x57u, 2, 8, 1) == 3 && j3_mali_find_parts(0x7fu, 2, 8, 2) == -1);
     assert(j3_mali_find_parts(0x7fu, 2, 8, 1) == 7 && j3_mali_find_parts(0xffu, 2, 8, 1) == -1);

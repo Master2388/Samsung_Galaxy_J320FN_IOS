@@ -77,7 +77,7 @@ static uint32_t linked_once;
 /* Since Run 208, how the traffic goes; for libj3wifid.dylib's log, commpage + 0xca0 (wifi.c).  Numbers only. */
 static struct traffic {
     uint32_t magic, tx_bytes, rx_bytes, tx_waits, tx_full, tx_bad, rx_nomem, rx_big;    /* waits for a place; lost: no place, send error or too old, no memory, too long */
-    uint32_t deepest, blocks, most, tx_small, rx_small, rx_group, read_ticks, send_ticks;  /* most frames waiting; blocks read, most frames in one; below 100 bytes; to all; 1/32768 s */
+    uint32_t deepest, blocks, most, trips, trip_ticks, signal, read_ticks, send_ticks;     /* most frames waiting; blocks read, most frames in one; TCP connections answered, all their times together; dBm; 1/32768 s */
 } tr;
 struct tx_ring {
     volatile uint32_t head, tail;
@@ -86,6 +86,7 @@ struct tx_ring {
 };
 static struct tx_ring *tx;
 static struct wcn_ap *cur;              /* the network that iOS is connected to */
+static volatile int32_t live;           /* its signal as the chip measures it now, dBm; 0 = not known */
 
 static void lock(void)
 {
@@ -120,6 +121,28 @@ static void post_80211(uint32_t code)
     m[4] = sizeof(name);
     m[5] = (uint32_t)(uintptr_t)name;
     post(m);
+}
+
+/* The signal for the symbol in the status bar: message 39 with 92 bytes behind the name, as wifid's Apple80211 reads them (it drops
+ * shorter ones): 1 = the signal counts, signal; noise, load of the channel and counters stay 0 = not known. */
+static void post_signal(int32_t dbm)
+{
+    static const char name[16] = "en0";
+    static uint32_t d[23];
+    uint32_t m[14], i;
+    for (i = 0; i < 14u; i++)
+        m[i] = 0;
+    d[0] = 1;
+    d[1] = (uint32_t)dbm;
+    m[0] = 1;
+    m[1] = 6;
+    m[2] = 1;
+    m[3] = 39;
+    m[4] = sizeof(name);
+    m[5] = (uint32_t)(uintptr_t)name;
+    m[6] = sizeof(d);
+    m[7] = (uint32_t)(uintptr_t)d;
+    (void)kev_post(m);                  /* the next one follows soon: no second try */
 }
 
 /* the connection as the rest of iOS sees it: 13 = there, 12 = gone */
@@ -201,6 +224,8 @@ static uint32_t current(struct wcn_ap *a)
             if (i == 6u)
                 cur->rssi = aps->ap[k].rssi;
         }
+        if (live)
+            cur->rssi = (int16_t)live;
         *a = *cur;
     }
     unlock();
@@ -415,6 +440,38 @@ static int en0_ioctl(void *ifp, uint32_t cmd, void *data)
     return ether_ioctl(ifp, cmd, data);
 }
 
+/* How long the way to a server and back takes: from the first frame of a TCP connection (SYN) to its answer (SYN and ACK).  Only our port
+ * number is kept, for eight connections at a time; no addresses.  Several threads may send: a wrong pair costs one bad value at most. */
+static void trip(const uint8_t *f, uint32_t n, uint32_t in)
+{
+    static volatile struct { uint32_t port, at; } wait[8];
+    static volatile uint32_t next;
+    uint32_t o, port, i, t;
+    if (n < 54u || f[12] != 8u || f[13] || f[14] >> 4 != 4u || f[23] != 6u)
+        return;                         /* IPv4 and TCP only */
+    o = 14u + (f[14] & 15u) * 4u;
+    if (o < 34u || o + 20u > n || (f[o + 13u] & 0x12u) != (in ? 0x12u : 2u))
+        return;
+    port = in ? (uint32_t)f[o + 2u] << 8 | f[o + 3u] : (uint32_t)f[o] << 8 | f[o + 1u];
+    for (i = 0; i < 8u; i++)
+        if (wait[i].port == port) {
+            if (in) {
+                t = ticks() - wait[i].at;
+                wait[i].port = 0;
+                if (t < 10u * 32768u) {
+                    tr.trips++;
+                    tr.trip_ticks += t;
+                }
+            }
+            return;                     /* sent again: the first time counts */
+        }
+    if (!in) {
+        i = __sync_fetch_and_add(&next, 1u) & 7u;
+        wait[i].at = ticks();
+        wait[i].port = port;
+    }
+}
+
 static int en0_output(void *ifp, void *m)
 {
     uint32_t n, h, tries = 0;
@@ -447,8 +504,9 @@ static int en0_output(void *ifp, void *m)
     h %= TX_SLOTS;
     if (mbuf_copy(m, 0, n, tx->slot[h].f))
         n = 1;                          /* nothing to send, but the place has to be given back */
+    trip(tx->slot[h].f, n, 0);
     __sync_synchronize();
-    tx->slot[h].len = n;
+    tx->slot[h].len = n;                /* from here on the driver's thread may send it and use the place again */
     mbuf_free(m);
     return 0;
 }
@@ -477,14 +535,13 @@ static void en0_input(const volatile uint32_t *p, uint32_t o, uint32_t n)
         iosleep(1);
     }
     tr.rx_bytes += n;
-    tr.rx_small += n < 100u;
     d = mbuf_data(m) + 2;               /* so that the IP head behind the 14 bytes is at a whole word */
     wcn_copy(d, p, o, n);
     if (wcn_same(d + 6, mac, 6)) {      /* our own broadcast, sent round by the network */
         mbuf_free(m);
         return;
     }
-    tr.rx_group += d[0] & 1u;
+    trip(d, n, 1);
     kinds |= wcn_kind(d, n);
     if (mbuf_setdata(m, d, n)) {
         rx_lost++;

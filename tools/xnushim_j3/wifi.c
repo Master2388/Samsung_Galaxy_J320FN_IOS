@@ -692,7 +692,6 @@ static uint32_t send_waiting(void)
                     tr.tx_bad++;
                 } else {
                     tr.tx_bytes += n;
-                    tr.tx_small += n < 100u;
                     sent_data++;
                     tx_all++;
                     in_a_row = 0;
@@ -976,6 +975,7 @@ static uint32_t join(void)
     cur->channel = t.channel;
     link_auth = t.auth >> 16;
     link_up = linked_once = 1;
+    live = 0;
     kinds = 0;
     unlock();
     return 0;
@@ -995,6 +995,44 @@ static void link_gone(uint32_t why)
     show_seen();
     post_80211(4);
     post_link(12);
+}
+
+/* Every 5 s while connected: ask the chip for the signal, tell iOS when it changed by 2 dB or more, and at least every 30 s.  A chip that
+ * gives no usable answer three times in a row is not asked again until the next connection. */
+static uint32_t ask_signal(void)
+{
+    static uint32_t at, said_at, fails, of;
+    static int32_t said;
+    uint32_t e;
+    int32_t now, d;
+    if (of != joins) {                  /* another connection */
+        of = joins;
+        fails = 0;
+        said = 0;
+        at = ticks();                   /* first let iOS get its address */
+    }
+    if (!link_up || fails >= 3u || ticks() - at < 5000u * 33u)
+        return 0;
+    at = ticks();
+    seen.signal = 0;
+    e = tell(MSG_SIGNAL, 0, 0, 200u);
+    if (e && e != 95u)
+        return e;
+    now = seen.signal;
+    if (e || !now) {
+        fails++;
+        return 0;
+    }
+    fails = 0;
+    live = now;
+    tr.signal = (uint32_t)now;
+    d = now - said;
+    if (link_up && (d > 1 || d < -1 || ticks() - said_at > 30000u * 33u)) {
+        said = now;
+        said_at = ticks();
+        post_signal(now);
+    }
+    return 0;
 }
 
 /* what iOS wants, and what it has to be told again: it waits for these messages without a time limit (Run 201) */
@@ -1112,6 +1150,8 @@ static uint32_t run(void)
         }
         if (!e)
             e = send_waiting();
+        if (!e)
+            e = ask_signal();
         if (e)
             return e;
         if (ticks() - told > 500u * 33u) {
