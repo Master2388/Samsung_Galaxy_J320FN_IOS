@@ -5023,7 +5023,7 @@ Proven:
 
 Still a guess: that VectorKit gets no decoder because this phone lacks the iPhone's JPEG unit; and, as before, that the empty tiles are over the limit.
 
-## Run 212 (built 24 Dec, KERNEL and SYSTEM, not flashed yet): large map tiles with the right name, Satellite without 3D pictures
+## Run 212 (flashed 24 Dec, KERNEL and SYSTEM, started 16:55:45, result pending): large map tiles with the right name, Satellite without 3D pictures
 
 **Untested until it has booted.**
 
