@@ -5295,7 +5295,7 @@ the same connection code (`svc_call`).
 - Still a guess: how much each of these parts draws, and whether the bootloader left the modem blocks on for a reason. Any change to them needs care; the modem's
   partitions are not touched in any case.
 
-## Run 222 (built 24 Dec, KERNEL only, not flashed): graphics chip off and fewer wake-ups while the screen is off
+## Run 222 (flashed 24 Dec, KERNEL only, started 23:33:00, result pending): graphics chip off and fewer wake-ups while the screen is off
 
 Both only while the screen is black, and both end with the first picture after that.
 - **Debug timer** (`emmc.c`): looks for late wake-ups every 25 ms instead of every 2 ms. It caused about 500 interrupts a second on each core. A late wake-up can
