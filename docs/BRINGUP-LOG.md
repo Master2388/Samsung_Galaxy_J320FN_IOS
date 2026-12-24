@@ -4998,9 +4998,7 @@ Still a guess:
 - That the write past the end comes from blocks: the chip writes 16 lines at a time, and our driver only gave it the picture's own lines. 1280
   is a multiple of 16, the heights of the place page (280 to 364) mostly are not.
 
-## Run 211 (flashed 24 Dec, KERNEL and SYSTEM, started 16:35:48, result pending): large map tiles, and pictures whose height is not a multiple of 16
-
-**Untested until it has booted.**
+## Run 211 (flashed 24 Dec, KERNEL and SYSTEM, started 16:35:48; place pages work, tiles still empty): large map tiles, and pictures whose height is not a multiple of 16
 
 - **Map tiles up to 4 MB:** `libj3wifid.dylib` is now loaded by Maps and `geod` and takes the same steps as Apple's code for tiles over the
   limit. Its log has only their sizes and number, not which tiles.
@@ -5010,3 +5008,31 @@ Still a guess:
 - The system image differs from Run 210 in four files. 32 hashes, all host tests pass; the tile part has no host test.
 - KERNEL sha256 `7b5b7c5874a8928a523391bb4057996f4f73c723a1dfbaa751046c37426f28b1`, SYSTEM sha256
   `f3b21e3a41a6d3924a91a8ae78fb2fbb202cb31eadf95b52b849797f41b2a9cd`.
+
+**Result (pull 214).** The place page opened with a satellite picture behind the name. The world view had the same empty quarter, the city no
+streets, and switching to Satellite still ended Maps.
+
+Proven:
+
+- **Place pages work:** 71,075 graphics jobs, none failed. So the write past the end did come from blocks of 16 lines.
+- **The part for large tiles never ran.** It looked for `initWithVMP4:localizationData:tileKey:`, which does not exist; the method with the check is
+  `initWithTileData:localizationData:tileKey:`. Run 211 therefore says nothing about the limit of 500 KB.
+- **Why Satellite ends Maps:** signal 11 in Celestial's `FigJPEGDecodeSessionCreateCVPixelBufferFromData`, called by VectorKit for the pictures of 3D
+  buildings (`C3bLoader`). The decoder it was given is not a valid address (`0xa0000000`).
+- Addresses in our logs are moved by a shift that changes; `task_threads` in the log gives it (here `0x5398000`).
+
+Still a guess: that VectorKit gets no decoder because this phone lacks the iPhone's JPEG unit; and, as before, that the empty tiles are over the limit.
+
+## Run 212 (built 24 Dec, KERNEL and SYSTEM, not flashed yet): large map tiles with the right name, Satellite without 3D pictures
+
+**Untested until it has booted.**
+
+- The part for tiles up to 4 MB now replaces the right method. `tools/iosbin/check_names.py` checks on the Mac that every class and method exists in
+  iOS's shared cache.
+- `geod` logs how each tile download ends: the server's answer, size, time, error number. Maps and `geod` log which sizes were read or refused. No
+  places and no addresses of tiles.
+- VectorKit gets the answer "not decoded" for the pictures of 3D buildings, which it handles, instead of using the invalid decoder. Those
+  buildings may stay without pictures.
+- The system image differs from Run 211 in one file. 32 hashes, all host tests pass.
+- KERNEL sha256 `3c877e5f0e305f8dc3bee88788083c66d0210132d319e061475467023dca0f1e`, SYSTEM sha256
+  `a4d1db86eb7b87ab7f15a3d6de083e84bcdb22075c3429a051b925e9acf5560b`.

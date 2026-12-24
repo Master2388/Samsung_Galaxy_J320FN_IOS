@@ -146,7 +146,7 @@ apps that use OpenGL on the graphics chip (Runs 178 to 186), Settings > About (R
   | Tick and address in Settings, Safari opens web pages | done (Run 205) |
   | Connection that lasts with much data | done (Run 206) |
   | Map tiles: Maps draws streets, the graphics driver lets shaders read the picture | works for some tiles (Runs 207, 210); many stay empty, probably those over Apple's limit of 500 KB |
-  | Graphics chip restarts itself after a hang (Run 208: opening a place in Maps froze the screen) | the screen goes on after a failure (Run 209); why drawing a place page fails is open |
+  | Graphics chip restarts itself after a hang (Run 208: opening a place in Maps froze the screen) | place pages are drawn without a failed job (Run 211); the restart itself was never needed |
   | Wi-Fi without lost packets | first run without losses (Run 208), a longer test is still to come |
   | Map tiles appear quickly | next: find out what they wait for |
 

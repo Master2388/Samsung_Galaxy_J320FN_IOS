@@ -44,6 +44,7 @@ static void hex(unsigned v)
     put(b);
 }
 
+static int same(const char *a, const char *b);
 static unsigned skipped[4];
 static int is_app, is_accounts, is_geo, is_maps;        /* Safari or Notes; accountsd; geod */
 static void no_mc(id self, SEL cmd) { (void)self; (void)cmd; skipped[0]++; }
@@ -79,48 +80,149 @@ static void accounts_hook(void)
 }
 
 /* GeoServices refuses a map tile of more than 512000 bytes ("too big to parse"); today's tiles of big cities can be larger.
- * For those the steps of -[GEOVectorTile initWithVMP4:localizationData:tileKey:] after its check, in the same order.  Only sizes go
- * to the log, not which tile. */
+ * For those the steps of -[GEOVectorTile initWithTileData:localizationData:tileKey:] after its check, in the same order (Run 211
+ * looked for initWithVMP4:..., which does not exist, so nothing was changed).  Only sizes and results go to the log, not which tile. */
 #define TILE_MAX 0x400000u
+#define TILE_INIT "initWithTileData:localizationData:tileKey:"
+#define TILE_READ "_initWithVMP4:localizationData:tileKey:"
 static unsigned long (*tile_init)(id, SEL, id, id, const void *);
-static unsigned big_tiles;
+static unsigned big_tiles, tiles_read, tiles_bad, tile_lines;
 extern void objc_msgSend(void);
 static unsigned long ask(id o, const char *sel) { return ((unsigned long (*)(id, SEL))objc_msgSend)(o, sel_registerName(sel)); }
+static void tile_line(const char *what, unsigned a, unsigned b, unsigned c)
+{
+    char l[80];
+    unsigned v[3] = { a, b, c }, n = 0, i;
+    int k;
+    if (out < 0 || __sync_fetch_and_add(&tile_lines, 1) > 600)
+        return;
+    while (what[n] && n < 40) { l[n] = what[n]; n++; }
+    for (i = 0; i < 3; i++) {           /* one write for a line: several threads write */
+        l[n++] = ' ';
+        for (k = 28; k >= 0; k -= 4)
+            l[n++] = "0123456789abcdef"[v[i] >> k & 15];
+    }
+    l[n++] = '\n';
+    (void)write(out, l, n);
+}
 static id big_tile(id self, SEL cmd, id data, id names, const void *key)
 {
     static const char *const steps[3] = { "_attachRoadPoints", "_findJunctions", "_findOverpasses" };
-    unsigned n = (unsigned)ask(data, "length") + (unsigned)ask(names, "length"), i;
-    const char *b;
+    unsigned a = (unsigned)ask(data, "length"), n = a + (unsigned)ask(names, "length"), i;
+    const char *b = a >= 4 ? (const char *)ask(data, "bytes") : 0;
     id t;
-    if (n <= 512000u || n > TILE_MAX)
-        return (id)tile_init(self, cmd, data, names, key);
-    b = (const char *)ask(data, "bytes");
-    if (!b || ask(data, "length") < 4 || b[0] != 'V' || b[1] != 'M' || b[2] != 'P' || b[3] != '4')
-        return (id)tile_init(self, cmd, data, names, key);
+    __sync_fetch_and_add(&tiles_read, 1);
+    if (n <= 512000u || n > TILE_MAX || !b || b[0] != 'V' || b[1] != 'M' || b[2] != 'P' || b[3] != '4') {
+        t = (id)tile_init(self, cmd, data, names, key);
+        if (!t || n > 100000u)
+            tile_line(t ? "tile read, size" : "tile refused, size", n, 0, 0);
+        if (!t)
+            __sync_fetch_and_add(&tiles_bad, 1);
+        return t;
+    }
     __sync_fetch_and_add(&big_tiles, 1);
-    put("big tile"); hex(n); put("\n");
-    t = ((id (*)(id, SEL, id, id, const void *))objc_msgSend)(self, sel_registerName("_initWithVMP4:localizationData:tileKey:"), data, names, key);
+    t = ((id (*)(id, SEL, id, id, const void *))objc_msgSend)(self, sel_registerName(TILE_READ), data, names, key);
     for (i = 0; t && i < 3; i++)
         if (!((unsigned)ask(t, steps[i]) & 0xffu) && i) {
-            put("big tile: step"); hex(i); put(" failed\n");
+            tile_line("big tile, failed step, size", i, n, 0);
             ask(t, "release");
             return 0;
         }
     if (t)
         ask(t, "_trimWhitespace");
+    tile_line(t ? "big tile read, size" : "big tile refused, size", n, 0, 0);
     return t;
+}
+
+/* geod's downloads: how each one ends.  Server's answer and announced size; size and ms at the end; error number and ms. */
+static void (*op_answer)(id, SEL, id, id), (*op_failed)(id, SEL, id, id), (*op_done)(id, SEL, id);
+static unsigned op_ms(id op) { double t = ((double (*)(id, SEL))objc_msgSend)(op, sel_registerName("elapsed")); return t > 0 && t < 4000000 ? (unsigned)(t * 1000) : 0; }
+static void my_answer(id self, SEL cmd, id conn, id resp)
+{
+    tile_line("download answer, size, ms", (unsigned)ask(resp, "statusCode"), (unsigned)ask(resp, "expectedContentLength"), op_ms(self));
+    op_answer(self, cmd, conn, resp);
+}
+static void my_failed(id self, SEL cmd, id conn, id err)
+{
+    tile_line("download failed, error, ms", (unsigned)ask(err, "code"), op_ms(self), 0);
+    op_failed(self, cmd, conn, err);
+}
+static void my_done(id self, SEL cmd, id conn)
+{
+    tile_line("download complete, size, ms", (unsigned)ask((id)ask(self, "data"), "length"), op_ms(self), 0);
+    op_done(self, cmd, conn);
+}
+
+/* 3D buildings: VectorKit asks Celestial for a decoder that uses the iPhone's JPEG unit, does not look whether it got one, and ended
+ * Maps on switching to Satellite (Run 211).  It finds the functions by name: for that one name it gets a function that says "not
+ * decoded", which it does check.  VectorKit's own pointer to dlsym is changed, and only if it is where it must be. */
+#define VK_DLSYM 0xbb57accu             /* iOS 9.3.5 13G36, iPhone4,1: __la_symbol_ptr of dlsym, from the start of VectorKit */
+static void *(*real_dlsym)(void *, const char *);
+static int no_jpeg(void *session, id data, id options, void **picture)
+{
+    static unsigned said;
+    (void)session; (void)data; (void)options;
+    if (picture)
+        *picture = 0;
+    if (!__sync_fetch_and_add(&said, 1))
+        put("3D picture not decoded\n");
+    return -1;
+}
+static void *vk_dlsym(void *h, const char *name)
+{
+    return name && same(name, "FigJPEGDecodeSessionCreateCVPixelBufferFromData") ? (void *)no_jpeg : real_dlsym(h, name);
+}
+
+static int swap(const char *cls, const char *sel, IMP mine, void *old)
+{
+    Class c = objc_getClass(cls);
+    Method m = c ? class_getInstanceMethod(c, sel_registerName(sel)) : 0;
+    if (!m)
+        return 0;
+    *(IMP *)old = method_getImplementation(m);
+    method_setImplementation(m, mine);
+    return 1;
 }
 static void tile_hook(void)
 {
-    static int done;
-    Class c = done ? 0 : objc_getClass("GEOVectorTile");
-    Method m = c ? class_getInstanceMethod(c, sel_registerName("initWithVMP4:localizationData:tileKey:")) : 0;
-    if (!m || !class_getInstanceMethod(c, sel_registerName("_initWithVMP4:localizationData:tileKey:")))
-        return;
-    done = 1;
-    *(IMP *)&tile_init = method_getImplementation(m);
-    method_setImplementation(m, (IMP)big_tile);
-    put("hook tiles\n");
+    static int tile, op, jpeg;
+    Class c = objc_getClass("GEOVectorTile");
+    if (!tile && c && class_getInstanceMethod(c, sel_registerName(TILE_READ)) && swap("GEOVectorTile", TILE_INIT, (IMP)big_tile, &tile_init)) {
+        tile = 1;
+        put("hook tiles\n");
+    }
+    if (is_geo && !op && swap("_GEOTileDownloadOp", "connection:didReceiveResponse:", (IMP)my_answer, &op_answer)) {
+        op = 1;
+        op += swap("_GEOTileDownloadOp", "connection:didFailWithError:", (IMP)my_failed, &op_failed);
+        op += swap("_GEOTileDownloadOp", "connectionDidFinishLoading:", (IMP)my_done, &op_done);
+        put("hook downloads"); hex((unsigned)op); put("\n");
+    }
+    if (is_maps && !jpeg) {
+        void *d = (void *)-2;
+        unsigned (*count)(void), i, k;
+        const char *(*name)(unsigned);
+        char *(*head)(unsigned);
+        *(void **)&count = dlsym(d, "_dyld_image_count");
+        *(void **)&name = dlsym(d, "_dyld_get_image_name");
+        *(void **)&head = dlsym(d, "_dyld_get_image_header");
+        for (i = 0; count && name && head && i < count(); i++) {
+            const char *n = name(i), *last = n;
+            for (k = 0; n && n[k]; k++)
+                if (n[k] == '/')
+                    last = n + k + 1;
+            if (n && same(last, "VectorKit")) {
+                void **slot = (void **)(head(i) + VK_DLSYM);
+                *(void **)&real_dlsym = dlsym(d, "dlsym");
+                jpeg = 1;
+                if (real_dlsym && *slot == (void *)real_dlsym) {
+                    *slot = (void *)vk_dlsym;
+                    put("hook 3D pictures\n");
+                } else
+                    put("no hook for 3D pictures\n");
+                break;
+            }
+        }
+    }
 }
 
 static void hooks(void)
@@ -534,7 +636,7 @@ static void *watch(void *arg)
         }
         if (is_geo || is_maps) {
             tile_hook();
-            put("big tiles so far"); hex(big_tiles); put("\n");
+            put("tiles read, refused, big"); hex(tiles_read); hex(tiles_bad); hex(big_tiles); put("\n");
         }
         put("time"); hex(t); put(" threads");
         if (p_threads(mach_task_self_, &list, &count))
