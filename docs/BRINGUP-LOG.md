@@ -5211,7 +5211,7 @@ failed command; the screen comes back every time with the same colours; current 
 - The remaining 270 mA are the rest of the phone; how they divide between processor, memory, Wi-Fi and the picture still being sent is not measured.
 - Still a guess: that every wake was from a sleeping panel after the quick presses too; the log counts sleeps, not each single wake.
 
-## Run 219 (built 24 Dec, KERNEL and SYSTEM, not flashed): the brightness slider
+## Run 219 (flashed 24 Dec, KERNEL and SYSTEM, started 22:41:39, result pending): the brightness slider
 
 - **Why it never worked:** iOS keeps the slider's value and saves it, but Apple's backlight driver has no hardware here and nothing passed the value on.
 - `gles_mesa.c` (our graphics driver, which runs inside `backboardd`): follows `BKDisplayBrightnessInterface`, through which Settings and Control Center go,
