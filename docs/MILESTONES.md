@@ -157,9 +157,23 @@ apps that use OpenGL on the graphics chip (Runs 178 to 186), Settings > About (R
   set on the phone itself; the real address and serial number never go into this repository.
 * Done: Home Screen, apps, stable boot from eMMC without a host.
 
+### Order of work (24 December 2026)
+
+Things that share hardware or iOS services are done together. Risky parts still go into a build one at a time, so that a fault can be traced.
+
+| Batch | Contents |
+|---|---|
+| 1. Maps and graphics (**now**) | streets, the place page that makes the graphics chip fail, quicker tiles |
+| 2. Power | real screen sleep, then processor sleep, then charging control (in a run of its own, reading only at first) |
+| 3. Sound and vibration | vibration, speaker, headphones, volume buttons, alarm sounds, microphone |
+| 4. Sensors and GPS | turning the screen with the phone, screen off at the ear, own position in Maps |
+| 5. Speed | faster storage, cores 3 and 4, smoother scrolling |
+| 6. App fixes | choosing a wallpaper in Settings, Notes, apps with black bars |
+| Later | the rest of M6 |
+
 ## M6 — Camera, mobile network and the remaining hardware (**future plans, not started**)
 
-Starts after M5: graphics, Wi-Fi and sound matter more for daily use, and calls need sound first. The plan
+Starts after M5, except for the parts with a batch number, which come earlier (see the order of work above): graphics, Wi-Fi and sound matter more for daily use, and calls need sound first. The plan
 assumes that every goal here can be reached; nothing has been tried on the phone yet.
 
 | Goal | What it needs | Main work |
@@ -167,10 +181,11 @@ assumes that every goal here can be reached; nothing has been tried on the phone
 | Camera: photos | drivers for the SC9830 camera interface, both sensors and autofocus; a replacement for Apple's camera driver below `mediaserverd` | iOS expects Apple's own image processor. The Camera app does not finish launching today |
 | Camera: video | the above, plus hardware video encoding and decoding | a driver for a second undocumented block |
 | Calls, SMS, mobile data | starting the Spreadtrum modem with the phone's own firmware, and a translator between it and iOS's `CommCenter` | the hardest part: iOS only knows Apple's Qualcomm modem protocol. The modem's 67.5 MiB of memory at `0x89600000` is used by iOS today and must be given back |
-| Bluetooth, GPS | firmware and drivers for the Marlin chip shared with Wi-Fi (GPS is a separate Broadcom BCM47520) | the chip and its firmware start since Run 189; Wi-Fi is finished first |
+| GPS (batch 4) | a driver for the separate Broadcom BCM47520, and a way to hand positions to iOS's `locationd` | how the chip is started and what it sends; nothing has been tried |
+| Bluetooth | firmware and drivers for the Marlin chip shared with Wi-Fi | the chip and its firmware start since Run 189; Wi-Fi is finished first |
 | NFC | a driver for the PN547 chip, and something in iOS that uses it | iOS 9 on the iPhone 4s has no NFC, so reading tags needs our own service and app |
-| Cores 3 and 4 | work outside the iOS scheduler, which is built for two cores | finding work that gains from it |
-| Sleep, more battery life | cold display start (M1b), power states | waking the screen again |
+| Cores 3 and 4 (batch 5) | work outside the iOS scheduler, which is built for two cores | finding work that gains from it |
+| Sleep, more battery life (batch 2) | cold display start (M1b), power states | waking the screen again |
 
 Rules: never write to `efs`, `prodnv` or the modem partitions, because they hold the phone's identity (IMEI) and radio
 calibration; the original IMEI stays as it is; no vendor firmware in this repository. The first
