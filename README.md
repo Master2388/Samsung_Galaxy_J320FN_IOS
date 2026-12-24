@@ -39,19 +39,19 @@ supply your own legal iOS 9.3.5 IPSW and stock firmware/backups.
 
 ## What works and what does not
 
-As of Run 216 (24 December 2026). Every run is described in
+As of Run 219 (24 December 2026). Every run is described in
 [`docs/BRINGUP-LOG.md`](docs/BRINGUP-LOG.md).
 
 | Works | Not yet |
 |---|---|
 | Lock Screen, Home Screen, search, keyboard, app switcher (Run 172) | Apps take about a second to open |
 | Control Center (Run 163), opened by a workaround | iOS's own detection of the swipe for it |
-| Settings, Calculator, Clock, Calendar, Health; Safari with web pages (Run 205), Weather and Stocks with data from the internet (Run 204), finding cities in Weather and Notes (Run 206), Maps with streets and names (Run 215), place pages (Run 211) and Satellite (Run 215) | Notes crashed once at the iCloud sign-in (Run 206), Camera does not start, some apps have black bars. 3D buildings in Maps are untested |
+| Settings, Calculator, Clock, Calendar, Health; Safari with web pages (Run 205), Weather and Stocks with data from the internet (Run 204), finding cities in Weather and Notes (Run 206), Maps with streets and names (Run 215), place pages (Run 211) and Satellite (Run 215) | Notes crashed once at the iCloud sign-in (Run 206), Camera does not start, Music hangs and then blocks the Home Screen until a restart (Run 219; do not open it), some apps have black bars. 3D buildings in Maps are untested |
 | Clock: stopwatch and timers (Run 177) | Timers end without a sound; do not set alarms yet: they need sound too |
 | Date and time from the phone's own clock (Run 159) | Time changes made in iOS are not saved to that clock |
 | The graphics chip puts the screen together (Run 162) and draws for apps that use OpenGL: Maps, and a test cube at 56 pictures a second (Run 184) | Fully smooth: often 35 to 50 pictures a second, fewer at busy moments. Ordinary apps and the Home Screen still draw their parts with the CPU. All apps share one set of graphics memory tables |
 | Wallpaper on both screens (Run 167), see-through Dock (Run 169) | Choosing a wallpaper in Settings crashes Settings |
-| Touch, Home, volume and power buttons, screen off and on with the panel asleep (Run 218), flashlight | Processor sleep (the phone still uses about 270 mA with the screen off), brightness slider (built in Run 219, not tested yet), automatic lock |
+| Touch, Home, volume and power buttons, screen off and on with the panel asleep (Run 218), flashlight, brightness slider (Run 219) | Processor sleep (the phone still uses about 270 mA with the screen off), automatic lock. With a low brightness the screen flashes bright when it comes on (fix in Run 220, not tested yet) |
 | Two CPU cores, 491 MiB of RAM for iOS | Cores 3 and 4 |
 | eMMC storage, 4.9 GB for apps and data (Run 161), reading at 13 to 17 MB/s (Run 171) | Faster storage |
 | Battery level and charging symbol (Run 155) | iOS controlling the charging: the phone charges by itself |

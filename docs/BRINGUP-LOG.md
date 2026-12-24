@@ -5226,10 +5226,21 @@ failed command; the screen comes back every time with the same colours; current 
 **Untested until it has booted.** Guesses: that the panel takes long commands the way it takes the short ones; that these values alone look right. To
 check: slider in Settings and Control Center, colours at low brightness, the same level after sleep and after a restart, current at both ends.
 
-**Seen on the phone (log still to be read):** the slider works. With a low brightness the screen flashes bright for a moment when it is turned on again,
+**Seen on the phone:** the slider works. With a low brightness the screen flashes bright for a moment when it is turned on again,
 then takes the right level.
 
-## Run 220 (built 24 Dec, KERNEL only, not flashed): no bright flash when the screen comes back
+**Result (var222):**
+- **Proven:** the slider's values reach the panel: 96 changes from the lowest to the highest step, none refused, no command stuck. The value from before the
+  restart was set again at the start. The panel slept 5 times out of 5.
+- Current on battery with the screen on: 419 mA at the lowest step (one reading), 478, 485 and 609 mA at the highest. The phone was in use, so this is only
+  a first impression of the saving.
+- **Music blocks the phone:** the app opened as "iTunes" was Music (`com.apple.Music`). It used about 2 s of CPU time and then almost none; iOS never got its first picture.
+  Each unlock then waited for Music's scene, so only the wallpaper was shown. SpringBoard itself was idle, not hung. No crash report.
+- **Why iOS did not close it:** our own limit from Runs 135 and 137 gave every app two hours to start and to answer (Apple: 20 and 10 s), made for a phone that needed
+  minutes to start Setup.
+- Still a guess: why Music hangs. The sound services are missing on this port, and SpringBoard's own sound controller is not available either.
+
+## Run 220 (built 24 Dec, KERNEL and SYSTEM, not flashed): no bright flash when the screen comes back, hung apps are closed
 
 - **Cause (from what was seen):** the panel forgets its brightness while it sleeps. Run 219 lit it first and set the brightness a moment later.
 - `panel.h`: after the wake command and its 142 ms the brightness is set while the panel is still dark, then 20 ms for one picture, then display on. The
@@ -5238,3 +5249,6 @@ then takes the right level.
   code it passes, also when the DSI host stops at any moment of waking.
 
 **Untested until it has booted.** To check: low brightness, screen off for 5 s, on again with power and with Home: no flash.
+- `j3probe.c`: an app gets 60 s to start and 20 s to answer later, then iOS closes it as on an iPhone. iOS should also write a report with the place where
+  Music waits. This is a second, unrelated change in the same build: it cannot affect the panel, and the panel cannot affect it.
+- To check as well: open Music once, wait, and see whether the Home Screen comes back by itself.

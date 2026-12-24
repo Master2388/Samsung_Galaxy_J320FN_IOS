@@ -149,7 +149,7 @@ apps that use OpenGL on the graphics chip (Runs 178 to 186), Settings > About (R
   | Satellite in Maps: the work of the iPhone's JPEG and scaler chips in software | **done (Run 215)**; 3D buildings untested; Maps gets 168 MB of graphics memory since Run 216 |
   | Graphics chip restarts itself after a hang (Run 208: opening a place in Maps froze the screen) | place pages are drawn without a failed job (Run 211); the restart itself was never needed |
   | Wi-Fi without lost packets | first run without losses (Run 208), a longer test is still to come |
-  | Map tiles appear quickly | next: find out what they wait for |
+  | Map tiles appear quickly | done (Run 216): nine files at once instead of three |
 
 * Sound (Spreadtrum codec over ADI), charging control (SM5701; the phone charges by itself), sensors, saving time changes
   to the clock.
@@ -165,12 +165,14 @@ Things that share hardware or iOS services are done together. Risky parts still 
 | Batch | Contents |
 |---|---|
 | 1. Maps and graphics | **done (Run 216)**: streets, names, place pages, Satellite (Run 215), quicker tiles, more graphics memory for Maps, no stretched icons, Wi-Fi strength in the status bar |
-| 2. Power (**now**) | real screen sleep (**done, Run 218**); brightness slider (Run 219, built, not tested); **processor sleep** (to do: with the screen off the phone still uses about 270 mA); then charging control (in a run of its own, reading only at first) |
-| 3. Sound and vibration | vibration, speaker, headphones, volume buttons, alarm sounds, microphone |
+| 2. Power (**now**) | real screen sleep (**done, Run 218**); brightness slider (**works, Run 219**; without a flash when the screen comes on: Run 220, not tested); automatic lock; **processor sleep** (to do: with the screen off the phone still uses about 270 mA); then charging control (in a run of its own, reading only at first) |
+| 3. Sound and vibration | vibration, speaker, headphones, volume buttons, alarm sounds, microphone; the Music app, which hangs today |
 | 4. Sensors and GPS | turning the screen with the phone, screen off at the ear, own position in Maps |
-| 5. Speed | faster storage, cores 3 and 4, smoother scrolling |
-| 6. App fixes | choosing a wallpaper in Settings, Notes, apps with black bars |
+| 5. Speed | faster storage, cores 3 and 4, smoother scrolling, quicker opening of apps |
+| 6. App fixes | choosing a wallpaper in Settings, Notes at the iCloud sign-in, apps with black bars, Wi-Fi networks without a password, saving time changes to the clock, separate graphics memory tables for each app |
 | Later | the rest of M6 |
+
+Batches 2 to 6 are what is left of M5 (GPS and the four cores are described under M6).
 
 ## M6 — Camera, mobile network and the remaining hardware (**future plans, not started**)
 

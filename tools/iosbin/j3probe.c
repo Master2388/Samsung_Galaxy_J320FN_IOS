@@ -460,8 +460,10 @@ static void rep_lock_ui(id self, SEL cmd, int source, id options)
  * got 20 s, far too little for one CPU and software rendering.  Raise the limit for launch
  * and scene events.  Exit watchdogs and "no watchdog" (negative) results are untouched. */
 /* Run 136: 600 s was still too short.  The launch and scene-create limits share one budget
- * and Setup was killed after 32 s + 568 s, so allow two hours. */
-#define WD_MIN_SECONDS 7200.0
+ * and Setup was killed after 32 s + 568 s, so two hours were allowed.
+ * Run 220: the phone is fast enough now, and in Run 219 Music hung and iOS waited for it with every unlock, showing only the
+ * wallpaper.  Now 60 s to start (Apple: 20), 20 s to answer later (Apple: 10); then iOS closes the app and writes a report. */
+#define WD_MIN_SECONDS (ctx.event == 3 ? 20.0 : 60.0)
 struct wd_context { int event; id transition; id settings; }; /* 1 launch, 2 create, 3 update, 4 exit */
 typedef double (*wd_fn_t)(id, SEL, id, struct wd_context);
 ORIG(wd_interval, wd_fn_t);
