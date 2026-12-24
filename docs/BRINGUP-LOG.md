@@ -5264,7 +5264,7 @@ then takes the right level.
   expectation above was wrong.
 - Still a guess: which service Music waits for. `mediaserverd` (sound), `mediaremoted`, `itunesstored` and `itunescloudd` are all switched off. This belongs to the sound batch.
 
-## Run 221 (flashed 24 Dec, KERNEL and SYSTEM, started 23:07:26, result pending): what is awake with the screen off (measuring only)
+## Run 221 (flashed 24 Dec, KERNEL and SYSTEM, started 23:07:26): what is awake with the screen off (measuring only)
 
 **From Run 218's log (about 200 s with the screen off, 270 mA):**
 - All programs together used 0.06 to 0.25 s of processor time in most 10 s stretches (one of 0.73 s, `configd` and `wifid`): about 1 % of one core. Programs are not what costs the current.
@@ -5277,3 +5277,20 @@ interrupts of both cores, and how often each core was idle. `smp.c` (`j3_power_r
 the same connection code (`svc_call`).
 
 **Untested until it has booted.** To check: line `[J3N]` with sensible values, torch still works, current with Wi-Fi on and off.
+
+**Result (var224, about 11 minutes of iOS), on battery, screen off:**
+
+| | Wi-Fi on (7 readings) | Wi-Fi off (7 readings) |
+|---|---|---|
+| Current | 263 to 271 mA | 216 to 217 mA |
+| Core 0 idle | 97 to 99.7 % | 99.5 % (78 % in the first reading, while the phone was still in use) |
+| Core 1 idle | 88 to 90 % | 94 to 95 % (71 % in the first) |
+| Timer interrupts, each core | about 500 to 520 a second | the same |
+
+- **Proven:** Wi-Fi costs about 49 mA when nothing is loaded. Part of it is our driver: core 1 is busy about 5 % more with it.
+- **Proven:** the cores are idle nearly all the time, yet the phone draws 217 mA. So most of it is not computing but parts that stay switched on.
+- **Power states with the screen off** (`[J3N]`, 0 = on, 7 = off): off are cores 3 and 4, camera and video, and most of the modem. **On are the graphics chip**, although nothing
+  is drawn, and three blocks that Samsung's names give to the modem: CP0_ARM9_1, CP0_CEVA_0, CP1_CA5. The modem is not used by this port.
+- The torch works through the shared code (step 10, then 0, no error).
+- Still a guess: how much each of these parts draws, and whether the bootloader left the modem blocks on for a reason. Any change to them needs care; the modem's
+  partitions are not touched in any case.

@@ -165,7 +165,7 @@ Things that share hardware or iOS services are done together. Risky parts still 
 | Batch | Contents |
 |---|---|
 | 1. Maps and graphics | **done (Run 216)**: streets, names, place pages, Satellite (Run 215), quicker tiles, more graphics memory for Maps, no stretched icons, Wi-Fi strength in the status bar |
-| 2. Power (**now**) | real screen sleep (**done, Run 218**); brightness slider (**done, Run 220**); automatic lock; **processor sleep** (measuring first, Run 221: with the screen off the phone still uses about 270 mA); then charging control (in a run of its own, reading only at first) |
+| 2. Power (**now**) | real screen sleep (**done, Run 218**); brightness slider (**done, Run 220**); automatic lock; **processor sleep** (measured in Run 221: 265 mA with the screen off, 217 mA without Wi-Fi; first the parts that are awake for nothing: our debug timer, the graphics chip, unused modem parts, Wi-Fi without power saving); then charging control (in a run of its own, reading only at first) |
 | 3. Sound and vibration | vibration, speaker, headphones, volume buttons, alarm sounds, microphone; the Music app, which waits for the sound and media services today |
 | 4. Sensors and GPS | turning the screen with the phone, screen off at the ear, own position in Maps |
 | 5. Speed | faster storage, cores 3 and 4, smoother scrolling, quicker opening of apps |
