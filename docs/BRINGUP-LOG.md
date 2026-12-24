@@ -4832,9 +4832,7 @@ iOS's own Wi-Fi service runs on this phone for the first time.
 - 69,819 GPU jobs, 0 failed; storage: file system check without errors.
 - **Next (Run 206):** never wait for a free channel, read before each frame, more places for waiting frames; log the longest wait and whether a search ran before a loss; `accountsd` loads `libj3wifid.dylib`.
 
-## Run 206 (flashed 24 Dec, KERNEL and SYSTEM, started 14:33:18, result pending): the Wi-Fi driver reads before it sends
-
-**Untested until it has booted.**
+## Run 206 (booted 24 Dec 14:33:18, KERNEL and SYSTEM): Wi-Fi stays connected, Notes opens
 
 - **Sending (`wifi.c`):** iOS's frames never wait for a free channel any more; a frame that finds none stays in the queue, and the driver goes on reading. After each frame it looks whether the chip has data. A frame that finds no channel for 2 s is dropped. Before: 0.6 s of waiting for each frame, up to 8 in a row, without reading.
 - **Commands and login frames** still wait for a channel, now up to 3 s, but read meanwhile.
@@ -4843,3 +4841,12 @@ iOS's own Wi-Fi service runs on this phone for the first time.
 - **What the log will show:** `[J3W]` last word 15:0 = longest time without a free channel since the last join in ms; the reason behind step 0x51 has bit 15 set when a search for networks ran in the 10 to 15 s before.
 - **Checked on the Mac:** all host tests pass, but they do not cover this part of the driver; it can only be tested on the phone. The old and the new system image differ in `accountsd` and the library, nothing else.
 - **Guesses to be tested:** the connection lasts while a search page loads; `accountsd` becomes quiet; the progress bar does not come again.
+- **Result (user):** Wi-Fi does not drop any more, Safari works, Weather finds more cities, the Wi-Fi symbol shows different strengths, the phone feels normal. Notes opens; it crashes when the iCloud sign-in comes up and works after a restart, which skips that. No map tiles.
+- **Proven (var209):** connected to the end of the log (at least 190 s), 3,960 frames sent and 4,038 received, 0 lost, no transfer error; a new group key in between was taken. iOS asked twice to join, no loss was recorded.
+- **Which change cured it is open:** the longest time without a free channel was 0 ms, so the waiting that I blamed never came up in this run. Reading between frames may prevent it, or the quiet `accountsd` helped; both were changed at once.
+- **`accountsd` is quiet:** 3 s of processor time instead of 302 s. `datamigrator` only ran for a moment (0.07 s).
+- **Notes:** the first start ended with "crash" about 1 to 5 s after its start-up page was answered. The reason is not logged.
+- **Map tiles are downloaded, but not drawn.** Over 3,000 frames each way while Maps was open; the tile store holds 10 pictures. In iOS's map library (`VectorKit`) 73 shaders begin with `#extension GL_EXT_shader_framebuffer_fetch : require` and 72 with `GL_APPLE_clip_distance : require`. Our Mesa driver offers neither, so it has to refuse them. That this is the only reason is very likely, not proven: refused shaders are not logged yet.
+- **The chip can do it:** the Mali-400's shader code has an instruction for reading the picture (`fb_color` in Mesa's own description of it); Mesa's Lima driver does not use it yet.
+- 83,958 GPU jobs, 0 failed; storage: file system check without errors.
+- **Next (Run 207):** make these shaders usable, log refused shaders; log why Notes crashes.

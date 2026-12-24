@@ -124,7 +124,7 @@ IOKit HID driver. The power button switches the screen off and on (Run 160). Lef
 Working: Home Screen and several apps, starting from eMMC without a host, two CPU cores (Run 152), battery level
 (reading only, Run 155), the phone's own clock (Run 159), flashlight and screen off and on (Run 160), 4.9 GB of storage
 (Run 161), Control Center (Run 163), wallpaper (Run 167), the app switcher (Run 172), stopwatch and timers (Run 177),
-apps that use OpenGL on the graphics chip (Runs 178 to 186), Settings > About (Run 198), and web pages in Safari over Wi-Fi (Run 205).
+apps that use OpenGL on the graphics chip (Runs 178 to 186), Settings > About (Run 198), and web pages in Safari over a lasting Wi-Fi connection (Run 206).
 
 * Mali-400 MP2 GPU driver + Mesa Lima GLES bundle (adapt m0xnu's Mali-400
   MP4 work: PP count 2 vs 4, same job/MMU architecture). **iOS puts its screen together with it since Run 162**, at up
@@ -144,7 +144,8 @@ apps that use OpenGL on the graphics chip (Runs 178 to 186), Settings > About (R
   | iOS's own data, IP address | done (Run 203) |
   | Names (`mDNSResponder`) and `networkd`; Weather and Stocks load data | done (Run 204) |
   | Tick and address in Settings, Safari opens web pages | done (Run 205) |
-  | Connection that lasts with much data; map tiles | next |
+  | Connection that lasts with much data | done (Run 206) |
+  | Map tiles: they are downloaded, the graphics driver cannot draw them yet | next |
 
 * Sound (Spreadtrum codec over ADI), charging control (SM5701; the phone charges by itself), sensors, saving time changes
   to the clock.
