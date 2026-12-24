@@ -4759,9 +4759,7 @@ iOS's own Wi-Fi service runs on this phone for the first time.
 - 0 failed transfers to the Wi-Fi chip; 29,910 GPU jobs, 0 failed; storage: 0 errors.
 - **Next:** repeat the message until `wifid` has fetched the result, count the joins, and do the key exchange.
 
-## Run 202 (flashed 24 Dec, KERNEL only, started 13:01:44, result pending): the WPA2 key exchange
-
-**Untested until it has booted.**
+## Run 202 (booted 24 Dec 13:01:44, KERNEL only): connected to a WPA2 network
 
 - **Key exchange** (`wcn_key.h`, after m0xnu's `wifi_process_eapol`; `wifi_wpa.h` unchanged from there): the driver answers the network's first login message, checks the third one (signature, counter, the network's cipher list against the one from the scan), answers it and gives the chip both keys. A new group key later on is taken too. A repeated third message is answered, but the same keys are never installed twice.
 - **iOS is told:** joined (result 1; events 9, 3, 4 and "link on"); the current network, its address, channel, signal and state are answered. When the network or iOS ends the connection: event 4 and "link off".
@@ -4771,3 +4769,10 @@ iOS's own Wi-Fi service runs on this phone for the first time.
 - **Checked on the Mac:** a whole login with invented values computed by Python and openssl (`tests/make_key_vec.py`): our answers are identical byte for byte; every single wrong bit in the third message is refused; damaged messages never read or write outside.
 - **Guesses:** how the chip wants the keys (from Samsung's driver, never tried here), and that the events are enough for the tick in Settings.
 - iOS's own data does not go through yet, so no internet with this build.
+- **Result (user):** the hotspot lists the phone as connected and it stays connected; Settings keeps showing the wheel, no tick. Wi-Fi off: the hotspot drops the phone; on again and joining a second time works. A wrong password gives "incorrect password". No hang.
+- **Proven (log, var205):** `[J3W]` word 5 = `50000027`: whole key exchange done, both keys taken by the chip without an error code, 2 login messages. The connection was there in samples 278 s to 374 s; then `52` (ended by iOS). 0 failed transfers.
+- Five joins up to 406 s. The first two ended after our first answer with reason 196 and "Failed to join" (-3905). Settings had stored a new password for each and deleted it again; the third one worked. So most likely those two passwords were typed wrong; 196 is not an official reason, so it seems to be the chip's own number (guess).
+- **Found:** at least one message to iOS after joining was not delivered (word 4, last bit). `kev_post_msg` returns an error only when there is no memory buffer at that moment or the message is too long, and ours are short. Which of the three it was is not logged. If it was "link on", `configd` never began to ask for an IP address.
+- **Not proven:** that the wheel is only the missing address; it is expected, since iOS's own data is still dropped.
+- 33,597 GPU jobs, 0 failed; storage: file system check without errors.
+- **Next (5c):** repeat undelivered messages, pass iOS's data to and from the chip, then an IP address.

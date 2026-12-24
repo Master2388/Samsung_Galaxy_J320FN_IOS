@@ -39,7 +39,7 @@ supply your own legal iOS 9.3.5 IPSW and stock firmware/backups.
 
 ## What works and what does not
 
-As of Run 198 (24 December 2026). Every run is described in
+As of Run 202 (24 December 2026). Every run is described in
 [`docs/BRINGUP-LOG.md`](docs/BRINGUP-LOG.md).
 
 | Works | Not yet |
@@ -54,7 +54,7 @@ As of Run 198 (24 December 2026). Every run is described in
 | Two CPU cores, 491 MiB of RAM for iOS | Cores 3 and 4 |
 | eMMC storage, 4.9 GB for apps and data (Run 161), reading at 13 to 17 MB/s (Run 171) | Faster storage |
 | Battery level and charging symbol | Charging control by iOS |
-| Settings > Wi-Fi lists the networks nearby, and the switch works (Run 196) | Joining a network, internet |
+| Wi-Fi: lists the networks nearby, connects to a WPA2 network with a password, and the switch works (Run 202) | Internet: no IP address yet |
 | Settings > General > About shows model, serial number and Wi-Fi address (Run 198) | |
 | | Bluetooth, mobile network, sound, sensors |
 

@@ -98,8 +98,8 @@ half has to be written new after Samsung's GPL driver (`drivers/net/wireless/sc2
    - 4d. **Done (Run 193):** three scans in a row, 11 networks, no faults; the log gets only the number of networks, channels and signal strength.
 5. Wi-Fi in iOS:
    - 5a. **Done (Run 196):** Settings > Wi-Fi lists the networks, and the switch works. It needed `en0` (Run 194), `wifid` without its reconnect loop (Run 195) and a device ID for `configd` (Run 196). Run 197 stopped the same loop in Settings.
-   - 5b. Join a WPA2 network. Connecting and sending the first data is built (Run 199) but not reached yet: iOS 9 gives up on a network that offers WPA2 and WPA3 together (Run 200). Since Run 201 it is shown only the types that it knows, and the phone connects, gets the first login message and sends data. The key exchange is built (Run 202, untested).
-   - 5c. Internet: Safari, Maps.
+   - 5b. **Done (Run 202):** joining a WPA2 network with a password, leaving it, joining again, "incorrect password". Networks that offer WPA2 and WPA3 together are shown to iOS as WPA2 only (Run 201), because iOS 9 gives up on them otherwise. Settings still shows the wheel, not the tick.
+   - 5c. Next: iOS's own data to and from the chip, IP address, then `mDNSResponder` and `networkd`, Safari, Maps.
 
 ## Sources
 
