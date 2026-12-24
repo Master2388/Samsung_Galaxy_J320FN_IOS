@@ -4777,7 +4777,7 @@ iOS's own Wi-Fi service runs on this phone for the first time.
 - 33,597 GPU jobs, 0 failed; storage: file system check without errors.
 - **Next (5c):** repeat undelivered messages, pass iOS's data to and from the chip, then an IP address.
 
-## Run 203 (built 24 Dec, KERNEL only, not flashed yet): iOS's own data to and from the Wi-Fi chip
+## Run 203 (flashed 24 Dec, KERNEL only, started 13:34:31, result pending): iOS's own data to and from the Wi-Fi chip
 
 **Untested until it has booted.**
 

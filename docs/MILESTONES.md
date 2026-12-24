@@ -123,15 +123,30 @@ IOKit HID driver. The power button switches the screen off and on (Run 160). Lef
 
 Working: Home Screen and several apps, starting from eMMC without a host, two CPU cores (Run 152), battery level
 (reading only, Run 155), the phone's own clock (Run 159), flashlight and screen off and on (Run 160), 4.9 GB of storage
-(Run 161), Control Center (Run 163), wallpaper (Run 167) and the app switcher (Run 172).
+(Run 161), Control Center (Run 163), wallpaper (Run 167), the app switcher (Run 172), stopwatch and timers (Run 177),
+apps that use OpenGL on the graphics chip (Runs 178 to 186), Settings > About (Run 198) and connecting to Wi-Fi (Run 202).
 
 * Mali-400 MP2 GPU driver + Mesa Lima GLES bundle (adapt m0xnu's Mali-400
   MP4 work: PP count 2 vs 4, same job/MMU architecture). **iOS puts its screen together with it since Run 162**, at up
-  to 384 MHz (Run 163), with about 35 to 50 pictures a second in use (Run 171). Left over: apps and the Home Screen draw
-  their own parts with the CPU.
-* Wi-Fi (SDIO Marlin; from TWRP the chip runs its main firmware and has been sent its radio settings; iOS's kernel starts the chip and its main firmware with our own SDIO driver, Run 189, and scans for networks, Run 193; Settings lists them, Run 196; connects to WPA2 networks, Run 202; an IP address and internet are next, see `WIFI.md`), audio (SPRD codec/ADI), charging control (SM5701),
-  sensors, saving time changes to the clock.
-* Faster app opening (mostly the programs' own work on the CPU), automatic lock.
+  to 384 MHz (Run 163), with about 35 to 50 pictures a second in use (Run 171). Apps with
+  OpenGL use it as well: Maps (Run 178) and a test cube at 56 pictures a second (Run 184), without stripes or flicker
+  (Runs 185, 186). Left over: ordinary apps and the Home Screen draw their own parts with the CPU, and all apps share one
+  set of graphics memory tables, so they are not yet protected from each other there.
+* Wi-Fi (Spreadtrum SC2331 over SDIO, details in `WIFI.md`):
+
+  | Step | State |
+  |---|---|
+  | iOS's kernel starts the chip and its firmware with our own driver | done (Run 189) |
+  | The chip finds networks | done (Run 193) |
+  | Settings lists them, the switch works | done (Run 196) |
+  | Passwords are saved | done (Run 200) |
+  | Connecting to a WPA2 network, leaving it, "incorrect password" | done (Run 202) |
+  | iOS's own data, IP address | built, being tested (Run 203) |
+  | Names (`mDNSResponder`) and `networkd`, then Safari and Maps | next |
+
+* Sound (Spreadtrum codec over ADI), charging control (SM5701; the phone charges by itself), sensors, saving time changes
+  to the clock.
+* Faster app opening (mostly the programs' own work on the CPU), automatic lock, choosing a wallpaper in Settings (crashes).
 * **Done (Run 198):** Settings > General > About with Wi-Fi address, serial number and model name. All three are read or
   set on the phone itself; the real address and serial number never go into this repository.
 * Done: Home Screen, apps, stable boot from eMMC without a host.
@@ -146,7 +161,7 @@ assumes that every goal here can be reached; nothing has been tried on the phone
 | Camera: photos | drivers for the SC9830 camera interface, both sensors and autofocus; a replacement for Apple's camera driver below `mediaserverd` | iOS expects Apple's own image processor. The Camera app does not finish launching today |
 | Camera: video | the above, plus hardware video encoding and decoding | a driver for a second undocumented block |
 | Calls, SMS, mobile data | starting the Spreadtrum modem with the phone's own firmware, and a translator between it and iOS's `CommCenter` | the hardest part: iOS only knows Apple's Qualcomm modem protocol. The modem's 67.5 MiB of memory at `0x89600000` is used by iOS today and must be given back |
-| Bluetooth, GPS | firmware and drivers for the Marlin chip shared with Wi-Fi (GPS is a separate Broadcom BCM47520) | needs Wi-Fi from M5 first |
+| Bluetooth, GPS | firmware and drivers for the Marlin chip shared with Wi-Fi (GPS is a separate Broadcom BCM47520) | the chip and its firmware start since Run 189; Wi-Fi is finished first |
 | NFC | a driver for the PN547 chip, and something in iOS that uses it | iOS 9 on the iPhone 4s has no NFC, so reading tags needs our own service and app |
 | Cores 3 and 4 | work outside the iOS scheduler, which is built for two cores | finding work that gains from it |
 | Sleep, more battery life | cold display start (M1b), power states | waking the screen again |

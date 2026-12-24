@@ -20,7 +20,7 @@ analysis and differences from those Qualcomm/Exynos ports.
 | M2 SPRD sdhost eMMC driver, partition/rootfs layout | **validated on SM-J320FN** (Runs 3–5): CID/CSD/EXT_CSD, 7456 MB eMMC, full 27-partition GPT map, 24 MHz SDR12, CMD18 multi-block reads, KERNEL header + ext4 SYSTEM superblock verified, CMD24 write + non-destructive CACHE save/restore PASS |
 | M3 patched iOS 9.3.5 iPhone4,1 kernelcache + SC9830 shim boots | **done (Run 149)**. **M3a done** (`docs/M3A-FIRMWARE.md`); **M3b done (Run 24)**: XNU boots with console, timers/FIQ, IOKit kexts (corecrypto POST, AppleKeyStore, AIC, AppleS5L8940XIO, AppleFSCompression) and waits for HFS root media (`docs/M3B-XNU-SHIM.md`, `docs/BRINGUP-LOG.md`); **M3c done (Run 26)**: eMMC md0 rootfs + md1 /private/var mounted, launchd runs; **M3d done (Run 149)**: iOS starts through to the Home Screen, 1 to 2 minutes after a reboot. Setup and activation are skipped (`docs/BRINGUP-LOG.md`) |
 | M4 framebuffer/HID/storage + launchd/backboardd/Lock Screen | **done (Run 154)**: display, eMMC storage, touch, home and volume buttons, launchd, backboardd and the Lock Screen all work. The power button switches the screen off and on (Run 160) |
-| M5 SpringBoard/Home Screen, Mali-400 MP2 GPU (Mesa Lima), daily drivers | **in progress**: Home Screen and several apps work (Run 149 on), two CPU cores (Run 152), real battery level and charging symbol (Run 155), the flashlight, and OpenGL ES on the GPU in a test program (Run 160). The date and time come from the phone's own clock (Run 159). iOS puts its screen together on the GPU (Run 162); at up to 384 MHz (Run 163). Wallpaper (Run 167), app switcher pictures (Run 171), and much smoother swiping and opening of apps (Runs 169 and 171), though not yet as smooth as an iPhone. To do: faster app opening, the home screen and apps drawing on the GPU, Wi-Fi, audio, charging control, real sleep |
+| M5 SpringBoard/Home Screen, Mali-400 MP2 GPU (Mesa Lima), daily drivers | **in progress**. Done: Home Screen and several apps (Run 149 on), two CPU cores (Run 152), battery level and charging symbol (Run 155), date and time from the phone's own clock (Run 159), flashlight (Run 160), 4.9 GB of storage (Run 161), the screen put together by the GPU (Run 162), wallpaper (Run 167), app switcher (Run 172), stopwatch and timers (Run 177), apps with OpenGL drawing on the GPU, up to 56 pictures a second (Runs 178 to 184), Settings > About (Run 198), connecting to a WPA2 Wi-Fi network (Run 202). To do: internet over Wi-Fi, sound, faster app opening, charging control, real sleep |
 | M6 Camera, mobile network and the remaining hardware | **future plans, not started**: rear and front camera, video, calls, SMS and mobile data, Bluetooth, GPS, NFC, cores 3 and 4 (`docs/MILESTONES.md`) |
 
 There is **no UART cable** requirement: M1 uses the AMOLED as its console,
@@ -44,19 +44,21 @@ As of Run 202 (24 December 2026). Every run is described in
 
 | Works | Not yet |
 |---|---|
-| Lock Screen, Home Screen, search, keyboard, app switcher (Run 172) | Apps take about a second to open; timers end without a sound; Maps shows no map without a network |
+| Lock Screen, Home Screen, search, keyboard, app switcher (Run 172) | Apps take about a second to open |
 | Control Center (Run 163), opened by a workaround | iOS's own detection of the swipe for it |
-| Settings, Calculator, Clock, Calendar, Health; Weather and Stocks open, without data | Notes stays black, Camera does not start, some apps have black bars |
-| Date and time from the phone's own clock | Time changes made in iOS are not saved to that clock |
-| iOS puts the screen together on the graphics chip (Run 162) | Fully smooth: often 35 to 50 pictures a second, fewer at busy moments. Apps still draw their parts with the CPU |
+| Settings, Calculator, Clock, Calendar, Health; Weather, Stocks and Maps open, without data | Notes stays black, Camera does not start, some apps have black bars |
+| Clock: stopwatch and timers (Run 177) | Timers end without a sound; do not set alarms yet: they need sound too |
+| Date and time from the phone's own clock (Run 159) | Time changes made in iOS are not saved to that clock |
+| The graphics chip puts the screen together (Run 162) and draws for apps that use OpenGL: Maps, and a test cube at 56 pictures a second (Run 184) | Fully smooth: often 35 to 50 pictures a second, fewer at busy moments. Ordinary apps and the Home Screen still draw their parts with the CPU. All apps share one set of graphics memory tables |
 | Wallpaper on both screens (Run 167), see-through Dock (Run 169) | Choosing a wallpaper in Settings crashes Settings |
 | Touch, Home, volume and power buttons, screen off and on, flashlight | Real sleep (the screen only goes black for now), automatic lock |
 | Two CPU cores, 491 MiB of RAM for iOS | Cores 3 and 4 |
 | eMMC storage, 4.9 GB for apps and data (Run 161), reading at 13 to 17 MB/s (Run 171) | Faster storage |
-| Battery level and charging symbol | Charging control by iOS |
-| Wi-Fi: lists the networks nearby, connects to a WPA2 network with a password, and the switch works (Run 202) | Internet: no IP address yet |
-| Settings > General > About shows model, serial number and Wi-Fi address (Run 198) | |
-| | Bluetooth, mobile network, sound, sensors |
+| Battery level and charging symbol (Run 155) | iOS controlling the charging: the phone charges by itself |
+| Wi-Fi (2.4 GHz): on and off, list of networks (Run 196), connecting to a WPA2 network with a password, "incorrect password" (Run 202) | Internet: no IP address yet. Networks without a password or with WPA3 only |
+| Saved Wi-Fi passwords in iOS's keychain (Run 200) | |
+| Settings > General > About: model, serial number, Wi-Fi address (Run 198) | |
+| | Sound, Bluetooth, GPS, mobile network, sensors |
 
 ## Build and install iOS
 
@@ -68,7 +70,8 @@ The kernel image needs the decrypted iOS 9.3.5 files for `iPhone4,1` in `fw/`
 bash tools/iosbin/build.sh          # HorizonSetup and library stubs
 bash tools/iosbin/build_probe.sh    # fixes and diagnostics loaded into SpringBoard
 bash tools/iosbin/build_touchd.sh   # touch and button helper
-J3_VAR=big J3_GL=2 J3_GPU_TEST=3 J3_BATTERY=1 J3_CPUS=2 J3_MEM=big make xnu CROSS=/path/to/arm-none-eabi-
+bash tools/iosbin/build_wifid.sh wifid Preferences      # your own copies of both programs, for Wi-Fi
+J3_WIFI=1 J3_VAR=big J3_GL=2 J3_GPU_TEST=3 J3_BATTERY=1 J3_CPUS=2 J3_MEM=big make xnu CROSS=/path/to/arm-none-eabi-
 ```
 
 This writes `out/xnu-boot.img` for the `KERNEL` partition. The system image has
@@ -80,6 +83,7 @@ kernel is built.
 
 | Build option | Effect |
 |---|---|
+| `J3_WIFI=1` | Wi-Fi; needs Samsung's firmware files from your own phone in `fw/wifi`, and `out/j3wifi.bin` on `SYSTEM` (`docs/WIFI.md`) |
 | `J3_VAR=big` | 4.9 GB for apps and data, on `userdata` (which must be prepared for it first) |
 | `J3_CPUS=2` | second CPU core |
 | `J3_MEM=big` | 491 MiB for iOS instead of 418 MiB |
@@ -186,6 +190,7 @@ docs/HARDWARE.md           SC9830/SM-J320FN analysis + reference-port diff
 docs/MILESTONES.md         M0..M6 roadmap and validation criteria
 docs/DEBUG-WITHOUT-UART.md panel console, crash screen, RAM log, flashing
 docs/BRINGUP-LOG.md        every run: what changed, what happened, what is proven
+docs/WIFI.md               Wi-Fi chip: start-up, messages, steps
 docs/M3*.md                notes from the kernel and launchd stages
 src/                       bare-metal payload (Makefile, linker script, C/asm)
   xnu_loader/              unpacks and starts the iOS kernel
@@ -194,7 +199,7 @@ src/                       bare-metal payload (Makefile, linker script, C/asm)
   lib/                     string, printf
 tools/mkxnu_j3.py          patches the iOS kernel and adds our drivers
 tools/xnushim_j3/          the drivers: display, eMMC, touch, buttons, battery,
-                           second core, graphics
+                           second core, graphics, Wi-Fi
 tools/iosbin/              helper programs for iOS, trust cache lists
 gpu/ios-gl/                OpenGL ES driver bundle (Mesa) and its test program
 tools/ios_fw.py, ios_dmg.py  decrypt your own IPSW locally
@@ -213,8 +218,8 @@ tests/                     host tests (Python and C)
 ## References and attribution
 
 * [square3ang/m0xnu](https://github.com/square3ang/m0xnu) — iOS 9.3.5 on
-  Exynos 4412; patched kernelcache/shim architecture, Mali-400 and
-  userspace patterns, and the 8×8 font table lineage (GPL-3.0).
+  Exynos 4412; patched kernelcache/shim architecture, Mali-400,
+  Wi-Fi interface, WPA2 key exchange and userspace patterns, and the 8×8 font table lineage (GPL-3.0).
 * [Mesa](https://www.mesa3d.org/) — the lima OpenGL ES driver, built for iOS
   with m0xnu's patch and glue code (`gpu/ios-gl`; Mesa is MIT-licensed).
 * [Maziek123/ios-xnu-combo](https://github.com/Maziek123/ios-xnu-combo) —
@@ -225,6 +230,8 @@ tests/                     host tests (Python and C)
 * [hello1everyone1498-design/xnu-j3](https://github.com/hello1everyone1498-design/xnu-j3)
   — archived SC9830 XNU experiment (useful data point; its shim addresses
   are not trusted where they contradict the stock kernel).
+* Samsung's Linux driver for the SC2331 Wi-Fi chip (`drivers/net/wireless/sc2331`,
+  GPL-2.0): the chip's messages and their order.
 * Stock SM-J320FN kernel source (`j3xlte-dev/android_kernel_samsung_j3xnlte`,
   `3.10.100`) and firmware dump (`leddaz-dump-stash/samsung_j3xnlte_dump`)
   for hardware facts only; no vendor files are redistributed here.
