@@ -5295,7 +5295,7 @@ the same connection code (`svc_call`).
 - Still a guess: how much each of these parts draws, and whether the bootloader left the modem blocks on for a reason. Any change to them needs care; the modem's
   partitions are not touched in any case.
 
-## Run 222 (flashed 24 Dec, KERNEL only, started 23:33:00, result pending): graphics chip off and fewer wake-ups while the screen is off
+## Run 222 (flashed 24 Dec, KERNEL only, started 23:33:00): graphics chip off and fewer wake-ups while the screen is off
 
 Both only while the screen is black, and both end with the first picture after that.
 - **Debug timer** (`emmc.c`): looks for late wake-ups every 25 ms instead of every 2 ms. It caused about 500 interrupts a second on each core. A late wake-up can
@@ -5309,3 +5309,23 @@ Both only while the screen is black, and both end with the first picture after t
   a chip without power, and one that does not answer. All host tests pass.
 - **Not known until the phone has run it:** whether the real chip comes back every time, how long that takes, and how much current either change saves.
 - Found while reading the finished build again, before flashing: after a failed wake-up the driver would still have changed the chip's clock without power. Fixed, and tested.
+
+**Result (var225, about 20 minutes of iOS): both changes work, but save almost nothing.**
+
+| Screen off, on battery | Run 221 | Run 222 |
+|---|---|---|
+| Wi-Fi on | 263 to 271 mA | 263 to 267 mA |
+| Wi-Fi off | 216 to 217 mA | 214 to 218 mA |
+| Timer interrupts, each core | about 500 to 520 a second | about 41 a second |
+| Graphics chip | on | off |
+
+- **Proven:** the graphics chip was switched off 8 times and came back every time, no failed wake-up; the longest took about 37 ms. No failed graphics job. User report:
+  everything looked right.
+- **Proven:** 12 times fewer interrupts and no power for the graphics chip change the current by about 2 mA at most, which is no more than the readings vary.
+- Core 1's idle share reads 50 to 78 % here (90 to 95 % in Run 221). The looks are now 25 ms apart and may fall together with regular work; the two are not comparable.
+- **Found in the code: idle cores never rest.** The kernel's idle routine calls a helper at 0x800c835c whose wait instruction (WFI, 0x800c838c) was replaced by one
+  that does nothing in Run 125, because the phone froze after about 113 s with it. So an idle core runs round this loop at about 1.5 GHz all the time.
+- **This corrects Run 221:** "the cores are idle nearly all the time, so most of the current is not computing" was wrong. Idle here only means that no program runs.
+  The note in Run 151 that the idle code "has no WFI" was wrong too: it had one, and we had removed it.
+- Still a guess: that this loop is the largest part of the 215 mA (likely, not measured), and why WFI froze the phone. First suspect: the chip's power management
+  switches a core, or the whole processor block, off when it waits, unless told not to (Run 151 already noted a core's auto-shutdown bit).
