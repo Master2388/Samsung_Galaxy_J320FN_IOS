@@ -4758,3 +4758,16 @@ iOS's own Wi-Fi service runs on this phone for the first time.
 - The driver's thread was alive after that (it kept updating its words), without an error. **Still a guess:** whether the third message was lost on the way or the third join never ran; joins are not counted yet, and the result of sending the message was not looked at.
 - 0 failed transfers to the Wi-Fi chip; 29,910 GPU jobs, 0 failed; storage: 0 errors.
 - **Next:** repeat the message until `wifid` has fetched the result, count the joins, and do the key exchange.
+
+## Run 202 (built 24 Dec, KERNEL only, not flashed yet): the WPA2 key exchange
+
+**Untested until it has booted.**
+
+- **Key exchange** (`wcn_key.h`, after m0xnu's `wifi_process_eapol`; `wifi_wpa.h` unchanged from there): the driver answers the network's first login message, checks the third one (signature, counter, the network's cipher list against the one from the scan), answers it and gives the chip both keys. A new group key later on is taken too. A repeated third message is answered, but the same keys are never installed twice.
+- **iOS is told:** joined (result 1; events 9, 3, 4 and "link on"); the current network, its address, channel, signal and state are answered. When the network or iOS ends the connection: event 4 and "link off".
+- **Hang of Run 201:** "joining is over" and "scan done" are repeated once a second, at most 20 times, until iOS has fetched the result. A request that arrives during a join is no longer lost, and leaving is now really passed on to the chip.
+- The key from iOS is wiped from the request as soon as the driver has it, and all keys when the connection ends. Nothing of it is logged.
+- `[J3W]` word 5: step 0x50 = connected; 0x40 = no third message (wrong password), 0x41 to 0x47 see `join()` in `wifi.c`. Word 4: scans, scans asked, joins, joins asked, results told again, new group keys, telling failed.
+- **Checked on the Mac:** a whole login with invented values computed by Python and openssl (`tests/make_key_vec.py`): our answers are identical byte for byte; every single wrong bit in the third message is refused; damaged messages never read or write outside.
+- **Guesses:** how the chip wants the keys (from Samsung's driver, never tried here), and that the events are enough for the tick in Settings.
+- iOS's own data does not go through yet, so no internet with this build.

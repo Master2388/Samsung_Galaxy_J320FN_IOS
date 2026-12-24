@@ -37,6 +37,9 @@ static int wcn_free(int v)
 }
 
 struct wcn_aps;
+/* received login frames, until the key exchange (wcn_key.h) looks at them */
+#define WCN_LOGINS 4u
+struct wcn_logins { uint32_t n, len[WCN_LOGINS]; uint8_t f[WCN_LOGINS][512]; };
 /* what came back; only numbers leave the kernel, no names or addresses of networks */
 struct wcn_seen {
     uint32_t messages, frames, nets, channels;  /* channels: bit n = something heard on channel n */
@@ -48,6 +51,7 @@ struct wcn_seen {
     uint32_t cmd, answer;                       /* the command that is waited for; 0x100 | code of its answer */
     uint32_t joined, left;                      /* 0x100 | status; 0x10000 | reason */
     uint32_t logins, login1;                    /* login frames; those that are the first key message */
+    struct wcn_logins *login;                   /* 0, or where login frames go */
     uint8_t rsn[2 + 64];                        /* what the chip told the network about ciphers, needed for the login */
 };
 
@@ -111,7 +115,7 @@ static void wcn_join_frame(struct wcn_seen *s, const volatile uint32_t *p, uint3
     s->joined = 0x100u | wcn_b(p, o + 2u);
 }
 
-/* one received Ethernet frame; only login frames count so far, the rest is dropped */
+/* one received Ethernet frame; only login frames are used so far, the rest is dropped */
 static void wcn_data_frame(struct wcn_seen *s, const volatile uint32_t *p, uint32_t o, uint32_t n)
 {
     if (n < 18u || wcn_h(p, o + 12u) != 0x8e88u)
@@ -120,6 +124,13 @@ static void wcn_data_frame(struct wcn_seen *s, const volatile uint32_t *p, uint3
     /* key message, wants an answer, not signed: the first of four */
     if (n >= 21u && wcn_b(p, o + 15u) == 3u && wcn_b(p, o + 20u) & 0x80u && !(wcn_b(p, o + 19u) & 1u))
         s->login1++;
+    if (s->login && n <= sizeof(s->login->f[0]) && s->login->n < WCN_LOGINS) {
+        struct wcn_logins *l = s->login;
+        uint32_t i;
+        for (i = 0; i < n; i++)
+            l->f[l->n][i] = (uint8_t)wcn_b(p, o + i);
+        l->len[l->n++] = n;
+    }
 }
 
 /* one block from channel 8 or 9 with several messages */

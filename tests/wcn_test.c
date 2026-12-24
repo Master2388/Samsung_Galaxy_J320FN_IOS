@@ -8,6 +8,8 @@
 #include "../tools/xnushim_j3/wcn_sdio.h"
 #include "../tools/xnushim_j3/wcn_msg.h"
 #include "../tools/xnushim_j3/wcn_join.h"
+#include "../tools/xnushim_j3/wcn_key.h"
+#include "wcn_key_vec.h"
 #include "../tools/xnushim_j3/hostid.h"
 
 static uint32_t feed(struct wcn_rx *r, const uint8_t *b, uint32_t n)
@@ -17,6 +19,93 @@ static uint32_t feed(struct wcn_rx *r, const uint8_t *b, uint32_t n)
         if ((k = wcn_feed(r, b[i])))
             got = k;
     return got;
+}
+
+static void key_begin(struct wcn_key *k)
+{
+    memset(k, 0, sizeof(*k));
+    memcpy(k->pmk, v_pmk, 32); memcpy(k->own, v_own, 6); memcpy(k->ap, v_ap, 6); memcpy(k->snonce, v_snonce, 32);
+    memcpy(k->rsn, v_rsn, sizeof(v_rsn)); memcpy(k->want, v_ap_rsn, sizeof(v_ap_rsn));
+}
+static uint32_t key_in(struct wcn_key *k, const uint8_t *f, uint32_t n, uint8_t *out, uint32_t *len)
+{
+    uint8_t *c = malloc(n ? n : 1);
+    uint32_t e;
+    memcpy(c, f, n);
+    e = wcn_key(k, c, n, out, len);
+    free(c);
+    return e;
+}
+
+static void keys(void)
+{
+    static const uint8_t kek[16] = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15 };                /* RFC 3394, 4.1 */
+    static const uint8_t wrapped[24] = { 0x1f, 0xa6, 0x8b, 0x0a, 0x81, 0x12, 0xb4, 0x47, 0xae, 0xf3, 0x4b, 0xd8, 0xfb, 0x5a, 0x7b, 0x82,
+                                         0x9d, 0x3e, 0x86, 0x23, 0x71, 0xd2, 0xcf, 0xe5 };
+    static const uint8_t jefe[4] = { 0xef, 0xfc, 0xdf, 0x6a };                                              /* RFC 2202, 2 */
+    struct wcn_key k, c;
+    uint8_t out[14 + 99 + 66], d[MSG_DATA], b[512];
+    uint32_t len = 0, i, j, n;
+    assert(!wpa_aes_unwrap(kek, wrapped, 24, b) && b[0] == 0 && b[1] == 0x11 && b[15] == 0xff);
+    wpa_hmac_sha1((const uint8_t *)"Jefe", 4, (const uint8_t *)"what do ya want for nothing?", 28, b);
+    assert(!memcmp(b, jefe, 4));
+    key_begin(&k);
+    assert(!key_in(&k, v_m3, sizeof(v_m3), out, &len));                                 /* third before first */
+    assert(key_in(&k, v_m1, sizeof(v_m1), out, &len) == KEY_SEND && len == sizeof(v_m2) && !memcmp(out, v_m2, len));
+    assert(!memcmp(k.ptk, v_ptk, 48));
+    c = k;
+    assert(!key_in(&c, v_m3_other, sizeof(v_m3_other), out, &len) && c.bad == 0x47 && !c.done);             /* list was changed */
+    c = k; c.want[0] = 0;
+    assert(key_in(&c, v_m3_other, sizeof(v_m3_other), out, &len) && c.done);            /* list not known: not compared */
+    for (i = 0; i < (sizeof(v_m3) - 14) * 8; i++) {                                     /* one bit wrong: never accepted */
+        c = k; memcpy(b, v_m3, sizeof(v_m3)); b[14 + i / 8] ^= (uint8_t)(1 << i % 8);
+        j = wcn_key(&c, b, sizeof(v_m3), out, &len);
+        assert((!j || j == KEY_SEND) && !c.done);
+    }
+    memcpy(b, v_m3, sizeof(v_m3)); memset(b + sizeof(v_m3), 0xee, 20);                  /* with filling behind it */
+    assert(wcn_key(&k, b, sizeof(v_m3) + 20, out, &len) == (KEY_SEND | KEY_PAIR | KEY_GROUP));
+    assert(len == sizeof(v_m4) && !memcmp(out, v_m4, len) && k.done && k.group_len == 16 && k.group_id == 1);
+    assert(!memcmp(k.group, v_gtk, 16) && k.group_seq[0] == 5);
+    assert(!key_in(&k, v_m3, sizeof(v_m3), out, &len));                                 /* the same again: not newer */
+    assert(!key_in(&k, v_m1, sizeof(v_m1), out, &len) && !memcmp(k.ptk, v_ptk, 48));    /* unsigned: no new start */
+    c = k; c.counted = 0;
+    assert(key_in(&c, v_m3, sizeof(v_m3), out, &len) == KEY_SEND && len == sizeof(v_m4));                   /* answer lost: no keys */
+    assert(key_in(&k, v_g1, sizeof(v_g1), out, &len) == (KEY_SEND | KEY_GROUP) && len == sizeof(v_g2) && !memcmp(out, v_g2, len));
+    assert(k.group_len == 32 && k.group_id == 2 && !memcmp(k.group, v_gtk2, 16));       /* TKIP, signing keys swapped */
+    assert(!memcmp(k.group + 16, v_gtk2 + 24, 8) && !memcmp(k.group + 24, v_gtk2 + 16, 8));
+    n = wcn_key_add(d, k.ap, 0, 0, k.ptk + 32, 16);
+    assert(n == 34 && !memcmp(d, v_ap, 6) && d[14] == 1 && d[15] == 4 && !d[16] && d[17] == 16 && !memcmp(d + 18, v_ptk + 32, 16));
+    n = wcn_key_add(d, 0, k.group_seq, 2, k.group, 32);
+    assert(n == 50 && n <= MSG_DATA && !d[5] && !d[14] && d[15] == 3 && d[16] == 2 && d[17] == 32);
+    for (i = 0; i < 60000; i++) {                                                       /* damaged or cut: never outside */
+        const uint8_t *f = i % 3 == 0 ? v_m1 : i % 3 == 1 ? v_m3 : v_g1;
+        n = (uint32_t)rand() % (1 + (i % 3 == 0 ? sizeof(v_m1) : i % 3 == 1 ? sizeof(v_m3) : sizeof(v_g1)));
+        if (i % 2)
+            n = i % 3 == 0 ? sizeof(v_m1) : i % 3 == 1 ? sizeof(v_m3) : sizeof(v_g1);
+        memcpy(b, f, n);
+        for (j = 0; j < 3 && n; j++)
+            b[(uint32_t)rand() % n] = (uint8_t)rand();
+        c = k;
+        (void)key_in(&c, b, n, out, &len);
+        assert(c.group_len <= 32);
+    }
+    {   /* signed properly, but with any content: still never outside */
+        for (i = 0; i < 60000; i++) {
+            uint8_t plain[320];
+            memset(plain, 0, sizeof(plain));
+            c = k; c.done = 0; c.counted = 0;
+            memcpy(b, v_m3, sizeof(v_m3));
+            n = (uint32_t)rand() % (sizeof(b) - 113);
+            for (j = 113; j < sizeof(b); j++)
+                b[j] = (uint8_t)rand();
+            b[16] = (uint8_t)((95 + n) >> 8); b[17] = (uint8_t)(95 + n);
+            b[111] = (uint8_t)(n >> 8); b[112] = (uint8_t)n;
+            memset(b + 95, 0, 16);
+            wpa_hmac_sha1(c.ptk, 16, b + 14, 99 + n, plain);
+            memcpy(b + 95, plain, 16);
+            assert(!key_in(&c, b, 113 + n, out, &len) && c.bad == 0x46);
+        }
+    }
 }
 
 int main(void)
@@ -193,6 +282,7 @@ int main(void)
         uint32_t p[100], rx[64], n, i, cmd, k;
         static const uint8_t rsn[22] = { 48, 20, 1, 0, 0, 15, 0xac, 2, 1, 0, 0, 15, 0xac, 4, 1, 0, 0, 15, 0xac, 2, 0, 0 };
         memset(q, 0, sizeof(q));
+        keys();
         q[8] = 8; q[12] = 4; memcpy(q + 16, name, 4); q[60] = 32;
         assert(!wcn_want(&t, q, 104) && t.ssid_len == 4 && !memcmp(t.ssid, name, 4) && t.auth == 0x80000);
         assert(wcn_want(&t, q, 103) == 4);
@@ -212,7 +302,7 @@ int main(void)
             memcpy(l.ap[i].ies, rsn, 22); l.ap[i].ie_len = 22;
         }
         l.ap[2].ssid[0] = 'x'; l.ap[2].rssi = -10;
-        assert(!wcn_find(&t, &l) && t.channel == 2 && t.bssid[5] == 2 && t.group == TKIP);      /* the strongest of that name */
+        assert(!wcn_find(&t, &l) && t.channel == 2 && t.bssid[5] == 2 && t.group == TKIP && !memcmp(t.rsn, rsn, 22));      /* the strongest of that name */
         q[53] = 1; assert(!wcn_want(&t, q, 104) && !wcn_find(&t, &l) && t.channel == 1);        /* the one that was asked for */
         l.ap[0].ies[13] = 2; assert(wcn_find(&t, &l) == 6);     /* no AES */
         l.ap[0].ies[8] = 0xff; l.ap[0].ies[9] = 0xff; assert(wcn_find(&t, &l) == 6);            /* wrong count */
@@ -240,7 +330,10 @@ int main(void)
         b[n] = 1; b[n + 1] = MSG_ESSID; b[n + 2] = 4; n += 8;
         memset(&s, 0, sizeof(s));
         s.cmd = MSG_ESSID;
+        static struct wcn_logins lg;
+        s.login = &lg;
         wcn_take(&s, rx, n);
+        assert(lg.n == 1 && lg.len[0] == 21 && lg.f[0][12] == 0x88 && lg.f[0][20] == 0x8a);
         assert(s.joined == 0x100 && !memcmp(s.rsn, rsn, 22) && s.logins == 1 && s.login1 == 1 && s.left == 0x1000f && s.answer == 0x100);
         b[k + 4 + 2 + 19] = 1; b[14] = 17;                      /* signed: not the first one; refused */
         memset(&s, 0, sizeof(s));
@@ -253,7 +346,11 @@ int main(void)
             for (j = 0; j < 3 && len; j++)
                 ((uint8_t *)c)[(uint32_t)rand() % len] = (uint8_t)rand();
             memset(&s, 0, sizeof(s));
+            s.login = &lg;
             wcn_take(&s, c, len);
+            assert(lg.n <= WCN_LOGINS);
+            if (i % 9 == 0)
+                lg.n = 0;
             free(c);
         }
     }

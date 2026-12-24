@@ -9,19 +9,22 @@
 #define MSG_CHANNEL     10u
 #define MSG_BSSID       11u
 #define MSG_ESSID       12u
+#define MSG_KEY_ADD     13u
+#define MSG_KEY_USE     15u
 #define MSG_DISCONNECT  16u
 #define MSG_PSK         24u
 #define TKIP            3u
 #define CCMP            4u
-#define JOIN_REQ        72u             /* so much of the request is read: the key behind it is not needed yet */
+#define JOIN_REQ        104u            /* so much of the request is read; the last 32 bytes are the key (PMK) */
 #define FRAME_MAX       200u            /* only login frames so far */
 
 struct wcn_want {
     uint8_t ssid[32], bssid[6], ssid_len, channel, group, key_len;
+    uint8_t rsn[66];                    /* the network's cipher list, to compare with message 3; [0] = 0: too long */
     uint32_t auth;                      /* iOS's flags: high half = kind of WPA */
 };
 
-/* iOS's request 20 without the key itself; 0 = usable, else the step to show */
+/* iOS's request 20, all but the key itself; 0 = usable, else the step to show */
 static uint32_t wcn_want(struct wcn_want *t, const uint8_t *d, uint32_t whole)
 {
     uint32_t i, n = d[12];
@@ -72,6 +75,9 @@ static uint32_t wcn_find(struct wcn_want *t, const struct wcn_aps *l)
         if (e[0] != 48u || n < 8u)
             continue;
         t->group = e[7] == 2u ? TKIP : CCMP;
+        t->rsn[0] = 0;
+        for (i = 0; n <= 64u && i < n + 2u; i++)
+            t->rsn[i] = e[i];
         for (k = 0, i = e[8] | (uint32_t)e[9] << 8; k < i && 10u + 4u * k + 4u <= n + 2u; k++)
             if (e[10u + 4u * k + 3u] == 4u)
                 return 0;

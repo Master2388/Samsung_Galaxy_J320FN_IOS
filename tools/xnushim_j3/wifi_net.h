@@ -1,7 +1,7 @@
 /*
  * The chip as iOS's Wi-Fi connection en0 (part of wifi.c): network interface, IOKit objects that wifid looks for, answers to its
  * 802.11 requests.  Adapted from m0xnu's tools/xnushim/wifi.c (GPL-3.0), which is for a BCM4334 but the same iOS kernel.
- * So far iOS can look for networks (Run 194); joining one is not done.  No names or addresses go to the log.
+ * iOS can look for networks (Run 194) and join one with WPA2 (Run 202); no other data goes through yet.  No names or addresses go to the log.
  */
 #define if_allocate   ((int (*)(const void *, void **))0x80141a89)
 #define if_attach     ((int (*)(void *, const void *))0x80127be5)
@@ -43,6 +43,7 @@ extern uint32_t j3_cid[4];                      /* emmc.c */
 extern void *volatile j3_display_service;       /* disp.c: a parent for the objects */
 
 static struct wcn_aps *aps;
+static struct wcn_logins *logins;
 static uint32_t *ctl_vt;
 static uint32_t if_info[16];
 static void *en0;
@@ -50,8 +51,11 @@ static uint8_t mac[8];
 static uint32_t net_state;              /* 1 en0 attached, 2 controller, 4 interface object, 8 family loaded, 16 device ID given */
 static volatile uint32_t net_power = 1, scan_want, ap_next, asked_ios, asked_scan, given, unknown_req, table_lock;
 
-static uint8_t join_req[JOIN_REQ];      /* iOS's last request to join, without the key */
-static volatile uint32_t join_want, join_len, join_result;
+static uint8_t join_req[JOIN_REQ];      /* iOS's last request to join; the key is wiped when it has been taken over */
+static volatile uint32_t join_want, join_len, join_result, leave_want, link_up, link_auth, asked_join;
+static volatile uint32_t join_due, scan_due;    /* iOS has not yet fetched the result: how often it may be told again */
+static uint32_t post_bad;
+static struct wcn_ap *cur;              /* the network that iOS is connected to */
 
 static void lock(void)
 {
@@ -72,7 +76,25 @@ static void post_80211(uint32_t code)
     m[3] = code;
     m[4] = sizeof(name);
     m[5] = (uint32_t)(uintptr_t)name;
-    (void)kev_post(m);
+    if (kev_post(m))
+        post_bad++;
+}
+
+/* the connection as the rest of iOS sees it: 13 = there, 12 = gone */
+static void post_link(uint32_t code)
+{
+    static const struct { uint32_t family, unit; char name[16]; } en = { 2, 0, "en" };
+    uint32_t m[14], i;
+    for (i = 0; i < 14u; i++)
+        m[i] = 0;
+    m[0] = 1;                           /* Apple, network, data link */
+    m[1] = 1;
+    m[2] = 2;
+    m[3] = code;
+    m[4] = sizeof(en);
+    m[5] = (uint32_t)(uintptr_t)&en;
+    if (kev_post(m))
+        post_bad++;
 }
 
 struct a80211req {
@@ -125,27 +147,64 @@ static int give_ap(uint32_t to, const struct wcn_ap *a)
     return copy_out(t, to, sizeof(t));
 }
 
+/* a copy of the network that iOS is connected to; 0 = none */
+static uint32_t current(struct wcn_ap *a)
+{
+    uint32_t up, i, k;
+    lock();
+    up = link_up;
+    if (up) {
+        for (k = 0; k < aps->n; k++) {  /* the last scan knows the signal better */
+            for (i = 0; i < 6u && aps->ap[k].bssid[i] == cur->bssid[i]; i++)
+                ;
+            if (i == 6u)
+                cur->rssi = aps->ap[k].rssi;
+        }
+        *a = *cur;
+    }
+    unlock();
+    return up;
+}
+
 static int get_80211(struct a80211req *r)
 {
+    struct wcn_ap a;
     uint32_t t[56], i;
     for (i = 0; i < 56u; i++)
         t[i] = 0;
     t[0] = 1;                           /* most answers start with version 1 */
     switch (r->type) {
     case 1:                             /* name of the network */
-        return 6;
+        if (!current(&a))
+            return 6;
+        if (r->len > a.ssid_len)
+            r->len = a.ssid_len;
+        return r->data && r->len ? copy_out(a.ssid, r->data, r->len) : 0;
     case 9:                             /* its address */
+        if (!current(&a))
+            return 57;                  /* not connected */
+        return r->data && r->len >= 6u ? copy_out(a.bssid, r->data, 6) : 0;
     case 103:                           /* all about it */
-        return 57;                      /* not connected */
+        if (!current(&a))
+            return 57;
+        if (!r->data || r->len < 144u)
+            return 22;
+        a.ie_len = (uint16_t)wcn_known_logins(a.ies, a.ie_len);
+        return give_ap(r->data, &a);
     case 2:                             /* kind of login */
-        t[1] = t[2] = 1;
+        t[1] = 1;
+        t[2] = link_up ? link_auth : 1u;
         return give(r, t, 12);
     case 4:                             /* channel */
-        t[1] = t[2] = 1;
+        t[1] = 1;
+        t[2] = current(&a) ? a.channel : 1u;
         t[3] = 0x0a;
         return give(r, t, 16);
-    case 5: case 18: case 32: case 37: case 50: case 57: case 13:       /* 13 = state: 0, not connected */
+    case 5: case 18: case 32: case 37: case 50: case 57:
         r->val = 0;
+        return 0;
+    case 13:                            /* state: 4 = connected */
+        r->val = link_up ? 4 : 0;
         return 0;
     case 54:
     case 15:                            /* ordinary station */
@@ -156,6 +215,8 @@ static int get_80211(struct a80211req *r)
         return 0;
     case 21:                            /* result of joining */
         r->val = (int32_t)join_result;
+        if (r->val != 0xffff)
+            join_due = 0;
         return 0;
     case 6:
         return give(r, t, 12);
@@ -167,8 +228,8 @@ static int get_80211(struct a80211req *r)
         t[1] = 1;
         t[2] = 54;
         return give(r, t, 24);
-    case 11: {                          /* next network of the last scan */
-        struct wcn_ap a;
+    case 11:                            /* next network of the last scan */
+        scan_due = 0;
         if (!r->data || r->len < 144u)
             return 22;
         lock();
@@ -181,7 +242,6 @@ static int get_80211(struct a80211req *r)
         a.ie_len = (uint16_t)wcn_known_logins(a.ies, a.ie_len);
         given++;
         return give_ap(r->data, &a);
-    }
     case 12:                            /* what the card can do */
         t[0] = 0x0fe76fu;
         return give(r, t, 224);
@@ -192,7 +252,7 @@ static int get_80211(struct a80211req *r)
     case 16:                            /* signal, noise */
     case 17:
         t[1] = t[2] = 1;
-        t[3] = t[7] = (uint32_t)-90;
+        t[3] = t[7] = r->type == 16 && current(&a) ? (uint32_t)(int32_t)a.rssi : (uint32_t)-90;
         return give(r, t, 52);
     case 19:
         t[1] = 1;
@@ -250,12 +310,14 @@ static int set_80211(struct a80211req *r)
             lock();
             aps->n = 0;
             unlock();
+            leave_want = 1;
         }
         post_80211(1);
         return 0;
     case 10:                            /* look for networks: the driver's own thread does it */
     case 86:
         asked_scan++;
+        scan_due = 0;
         scan_want = 1;
         return 0;
     case 20: {                          /* join: the driver's own thread does it */
@@ -270,12 +332,22 @@ static int set_80211(struct a80211req *r)
             join_req[i] = q[i];
         join_len = r->len;
         join_result = 0xffffu;          /* under way */
+        join_due = 0;
         join_want = 1;
+        asked_join++;
         unlock();
+        wcn_wipe(q, sizeof(q));
         return 0;
     }
     case 22:                            /* leave */
-        join_want = 0;
+        lock();
+        if (join_want) {                /* asked for and not begun: over */
+            join_want = 0;
+            join_result = 9;
+            join_due = 20;
+        }
+        leave_want = 1;
+        unlock();
         return 0;
     case 5: case 18: case 51:
         return 0;
@@ -286,11 +358,11 @@ static int set_80211(struct a80211req *r)
 
 static int en0_ioctl(void *ifp, uint32_t cmd, void *data)
 {
-    if (cmd == 0xc0286938u && data) {   /* SIOCGIFMEDIA: Wi-Fi, no connection */
+    if (cmd == 0xc0286938u && data) {   /* SIOCGIFMEDIA: Wi-Fi; status: valid, connected */
         uint32_t *m = data, one = 0x80u, room = m[8], to = m[9];
         m[4] = 0x80u;
         m[5] = 0;
-        m[6] = 1;
+        m[6] = link_up ? 3u : 1u;
         m[7] = 0x80u;
         m[8] = 1;
         return room && to ? copy_out(&one, to, 4) : 0;
@@ -306,7 +378,7 @@ static int en0_output(void *ifp, void *m)
 {
     (void)ifp;
     if (m)
-        mbuf_free(m);                   /* not connected: nowhere to send it */
+        mbuf_free(m);                   /* sending iOS's own data is not done yet */
     return 0;
 }
 
@@ -433,8 +505,13 @@ static int net_memory(void)
         aps = io_malloc(sizeof(*aps));
     if (!ctl_vt)
         ctl_vt = io_malloc(VT_WORDS * 4u);
-    if (!aps || !ctl_vt)
+    if (!cur)
+        cur = io_malloc(sizeof(*cur));
+    if (!logins)
+        logins = io_malloc(sizeof(*logins));
+    if (!aps || !ctl_vt || !cur || !logins)
         return -1;
+    logins->n = 0;
     aps->n = 0;
     return 0;
 }
