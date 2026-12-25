@@ -5681,10 +5681,31 @@ came up shortly, then the Lock Screen.
 
 **Not known:** why the slider is missing in Control Center. Apple's code makes it always and does not hide it.
 
-## Run 239 (flashed 25 Dec, KERNEL and SYSTEM, started 21:07:31, result pending): louder, lock and charging sounds, sound without end
+## Run 239 (flashed 25 Dec, KERNEL and SYSTEM, started 21:07:31; louder, still no lock click): louder, lock and charging sounds, sound without end
 
 - **Louder by 9 dB:** iOS's full scale stays full scale (+6 dB), and the speaker's gain goes from step 8 to 9 (+3 dB). Samsung's default is step 10, so the loudest stays 3 dB below that. Samsung's own limits for each volume step are still not known.
 - **Ringer:** SpringBoard is always told "ring".
 - **Voice Control** by holding Home is skipped.
 - **The sound service stays** until the phone is restarted. If it ends by itself, it is not started again and SpringBoard gets no sound any more, as before.
 - Control Center's views are written into the log when it opens (twice at most), to find the slider.
+
+**Result (user):** louder, but should still be a bit louder. No lock click, no charging sound. Control Center has only the brightness slider. The Apple logo does not come up any more on the way to TWRP. After plugging in, the battery symbol needs about 6 seconds.
+
+**Proven by the logs (var240):**
+
+- **The explanation with the ringer switch was wrong:** iOS asked for "ring" by itself, before we did anything.
+- Voice Control was skipped twice, and SpringBoard did not end.
+- One very short sound (6 pieces, 0.14 s) reached our device as pure silence. `VirtualAudio` refused the ringer category (`crng`) 720 times.
+- The volume slider exists, but is hidden and has no height. Apple's code hides it when `MPAVRoutingController volumeControlIsAvailable` says no.
+- The battery driver looked at the charger every 5 seconds only.
+
+**Found by reading and by running Apple's code on the Mac:** iOS learns its product from `product-id` in the device tree (`/product`, 20 bytes) and looks it up in a table in `libMobileGestalt`. In Apple's file the bytes of each word are the other way round; probably iBoot turns them, and we start without iBoot. So the lookup fails and every
+program that asks is told "unknown product". `VirtualAudio` then uses rule set 0; with the right value it uses set 45, which contains the ringer categories.
+
+## Run 240 (built 25 Dec, KERNEL and SYSTEM, not flashed): iOS learns that it is an iPhone 4S
+
+- **`product-id` turned the right way.** It is now in the table (checked). This can change many parts of iOS, not only sound: every framework that asks for the product.
+- **Charger:** asked every second while the screen is on, every 5 seconds while it is off.
+- **Volume slider:** shown while the sound service runs; what iOS says itself goes into the log.
+- **Not louder yet:** Apple's rules for this iPhone bring an equalizer and a limiter with their own gain, so the level must be heard first.
+- **Not proven yet:** that the lock click and charging sound come back with it, and that `VirtualAudio` accepts our device with the new rules.

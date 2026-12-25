@@ -154,14 +154,14 @@ static uint32_t cc_loudest(const uint32_t *pcm, uint32_t frames)
     return top;
 }
 
-/* iOS's volume (a float in dB, -60 to 0 as we offer; half of the slider is -30) as a factor, 32768 = 1.  A third of the dB, because the phone's
+/* iOS's volume (a float in dB, -60 to 0 as we offer, Apple's rules for this iPhone begin at -58) as a factor, 32768 = 1.  A third of the dB, because the phone's
  * speaker is small: half of the slider becomes -10 dB, the last step before silence -20 dB. */
 static uint32_t cc_gain(uint32_t db_bits, uint32_t mute)
 {
     static const uint16_t step5[13] = { 32768, 27047, 22325, 18427, 15210, 12554, 10362, 8553, 7060, 5827, 4810, 3970, 3277 };
     union { uint32_t u; float f; } v = { db_bits };
     uint32_t t, i;
-    if (mute || !(v.f > -59.5f))        /* also for a value that is no number */
+    if (mute || !(v.f > -57.9f))        /* also for a value that is no number */
         return 0;
     if (v.f >= 0)
         return 32768;

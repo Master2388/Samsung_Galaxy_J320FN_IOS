@@ -163,6 +163,9 @@ DT_SET = {
     ("chosen", "board-id"): 8,
     ("chosen", "chip-id"): 0x8940,
     ("chosen", "unique-chip-id"): (0x4558594E, 0x34343132),
+    # Run 240: iOS (MGGetProductType) looks this up in a table to know which product it runs on.  Apple's file has the bytes of each word the
+    # other way round, and iBoot, which we do not have, must turn them; until Run 239 every program was told "unknown product".
+    ("product", "product-id"): bytes.fromhex("c079cf0f893fe51f5fe7e19ce5a24f81cd854aeb"),
 }
 
 DT_RENAME = {

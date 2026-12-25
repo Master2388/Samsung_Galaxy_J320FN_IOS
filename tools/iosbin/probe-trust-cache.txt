@@ -23,8 +23,8 @@ a884c943e9723e97fea7f09e6977aca6c814143a
 923c5e44a6a03c4a324f348a5629235b1f671daf
 # /usr/libexec/j3touchd (Run160: power button, no system sleep)
 373cac862105a38b61926ea97fe7033c0898329f
-# /usr/lib/libj3probe.dylib (Run239: sound for SpringBoard, never silent, no Voice Control)
-6a2223f6ed7cb5b76d762013077acc38d70df975
+# /usr/lib/libj3probe.dylib (Run240: also the volume slider in Control Center)
+1990a53a4d00ef76512eb96e48ca9be3d53d7222
 # /usr/libexec/j3gltest (Run161: OpenGL ES test, speed breakdown)
 f3aef2965aa300c433c398fd7a3763d484268f5b
 # Mali400GLDriverEX.bundle (Run219: passes the brightness slider to the kernel)
@@ -57,5 +57,5 @@ af1b6c89c418ff78014991ac4cf3e02a132e78c1
 a3e70211eb882d44e8dedd2925f8738377eb10dd
 # /usr/sbin/mediaserverd (Run232: Apple's, loads libj3media.dylib)
 b28956e779ba8c3a085193b8fe219874cdf3b4fe
-# /Library/Audio/Plug-Ins/HAL/J3Codec.pdev/J3Codec (Run239: our sound device, loudest per stretch)
-b9cb866cdb27309f9712b74c2960ce529f0c8e6a
+# /Library/Audio/Plug-Ins/HAL/J3Codec.pdev/J3Codec (Run240: our sound device, silent from -58 dB)
+4128da1e4426b0cd234f6d7e47ce091afb95fa25

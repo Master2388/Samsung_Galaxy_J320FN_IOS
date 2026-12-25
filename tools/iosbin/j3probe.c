@@ -809,6 +809,17 @@ static void rep_ringer(id self, SEL cmd, BOOL muted)
 ORIG(voice, bool_fn_t);
 static BOOL rep_voice(id self, SEL cmd) { (void)self; (void)cmd; wmsg("VOICE CONTROL skipped"); return 0; }
 
+/* Control Center hides its volume slider when this says no (seen in Run 239). */
+ORIG(vol_there, bool_fn_t);
+static BOOL rep_vol_there(id self, SEL cmd)
+{
+    static int said = -1;
+    int r = orig_vol_there(self, cmd) != 0;
+    if (r != said) wkv("VOLUME control", "iOS says", (unsigned long)r);
+    said = r;
+    return av_ready ? 1 : (BOOL)r;
+}
+
 static void av_tell(void *what)
 {
     id *name = (id *)dlsym((void *)-2, "AVSystemController_ServerConnectionDiedNotification");
@@ -1596,6 +1607,7 @@ __attribute__((constructor)) static void probe_init(void)
     install_class("SBFDeviceLockController", "_selectDeviceLockModel", (IMP)rep_select_model, (IMP *)&orig_select_model);
     clear_old_wallpaper();
     clear_old_answers();
+    install_inst("MPAVRoutingController", "volumeControlIsAvailable", (IMP)rep_vol_there, (IMP *)&orig_vol_there);
     install_inst("SBMediaController", "setRingerMuted:", (IMP)rep_ringer, (IMP *)&orig_ringer);
     install_inst("SBVoiceControlController", "handleHomeButtonHeld", (IMP)rep_voice, (IMP *)&orig_voice);
     install_inst("SBSoundController", "_playAVItem:forSound:", (IMP)rep_play_av, (IMP *)&orig_play_av);

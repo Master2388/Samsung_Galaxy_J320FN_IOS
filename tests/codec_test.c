@@ -68,7 +68,7 @@ int main(void)
         {   /* the volume: never above 1, always falling, half of the slider is -10 dB */
             uint32_t k, last = 32769, g;
             union { float f; uint32_t u; } d;
-            for (k = 0; k <= 700; k++) { d.f = -(float)k / 10; g = cc_gain(d.u, 0); assert(g <= last && (k >= 595 ? !g : g >= 3270)); last = g; }
+            for (k = 0; k <= 700; k++) { d.f = -(float)k / 10; g = cc_gain(d.u, 0); assert(g <= last && (k >= 579 ? !g : g >= 3270)); last = g; }
             d.f = -30; assert(abs((int)cc_gain(d.u, 0) - 10362) < 3 && !cc_gain(d.u, 1) && !cc_gain(0x7fc00000u, 0) && cc_gain(0, 0) == 32768);
             d.f = 20; assert(cc_gain(d.u, 0) == 32768);
         }

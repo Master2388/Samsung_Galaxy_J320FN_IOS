@@ -214,6 +214,7 @@ extern uintptr_t gpt0;
 extern void *volatile j3_display_service;       /* disp.c: the parent */
 static struct bat_level level;
 static struct bat_guard guard;
+extern volatile uint32_t j3_dark;
 extern void j3_power_off(void);                 /* touch.c */
 static void *ps;
 static uint32_t ps_state, last_tick;
@@ -477,6 +478,19 @@ static void bat_poll(void)
         j3_power_off();
 }
 
+/* While the screen is on, the charger is asked every second, so that the symbol comes at once (Run 240; it took up to 5 s).  1 = nothing new, and
+ * the last full look is less than 5 s ago. */
+static int charger_same(void)
+{
+    static uint32_t last;
+    uint32_t st = 0, now = ticks();
+    if (bt->polls >= 4u && !bt->err && torch_want == ts.want && now - last < 32768u * 9u / 2u && !chg_read(0x06u, 3, &st) &&
+        !((st ^ bt->chg_status) & (ST_VBUS | ST_CHGON)))
+        return 1;
+    last = now;
+    return 0;
+}
+
 static void bat_step(void *p0, void *p1)
 {
     uint64_t dl = 0;
@@ -497,10 +511,10 @@ static void bat_step(void *p0, void *p1)
         bt->magic = BAT_MAGIC;
         gauge_on();
     }
-    if (bt)
+    if (bt && !charger_same())
         bat_poll();
     __atomic_store_n(&busy, 0u, __ATOMIC_RELEASE);
-    bat_deadline(torch_want != ts.want && bt && !(bt->err & 12u) ? 20u : 5000u, 1000000u, &dl);
+    bat_deadline(torch_want != ts.want && bt && !(bt->err & 12u) ? 20u : j3_dark ? 5000u : 1000u, 1000000u, &dl);
     bat_tc_enter(bat_tc, 0u, 0u, 0u, (uint32_t)dl, (uint32_t)(dl >> 32), 0u, 0u, 1u);
 }
 

@@ -58,7 +58,7 @@ As of Run 231 (25 December 2026). Every run is described in
 | Wi-Fi (2.4 GHz): on and off, list of networks (Run 196), connecting to a WPA2 network with a password, "incorrect password" (Run 202), internet in apps (Run 204), tick and IP address in Settings, web pages (Run 205), a connection that lasts (Run 206) | Networks without a password or with WPA3 only |
 | Saved Wi-Fi passwords in iOS's keychain (Run 200) | |
 | Settings > General > About: model, serial number, Wi-Fi address (Run 198) | |
-| Ringtones in Settings and key clicks through the speaker, clear but quiet (Run 237), volume buttons with their display (Run 238). Still a test: the sound service runs for the first 15 minutes after a start | Volume slider in Control Center, lock click and charging sound, sound all the time, headphones, microphone, vibration for alerts |
+| Ringtones in Settings and key clicks through the speaker, clear (Run 237), volume buttons with their display (Run 238), louder and without a time limit (Run 239) | Volume slider in Control Center, lock click and charging sound, headphones, microphone, vibration for alerts |
 | | Bluetooth, GPS, mobile network, sensors |
 
 ## Build and install iOS
