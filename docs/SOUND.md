@@ -109,7 +109,7 @@ without its clock hangs the processor, so each clock is switched on and checked 
 Values found for this chip: requests 29 (left) and 30 (right); channels 24 and 25, the first with all registers, at `0x20101000` + 0x40 each; one block of 22,080 samples instead of a ring. In
 `APB_EB0`: mixer bit 19, codec 18, link 17; in `APB_RST0` one bit higher each; `VBC_CTRL` bits 4 to 19 = 0 give the mixer to the application processor.
 
-## Step 3 in detail: a sound device for iOS (plan, 25 December; nothing built)
+## Step 3 in detail: a sound device for iOS (plan, 25 December; 3a built as Run 232, not tested)
 
 Read from iOS 9.3.5's own files. Marked where it is a guess.
 
@@ -135,6 +135,6 @@ the code of Run 231, repeating instead of once, and publishes how far it is, whi
 | 3d | allow SpringBoard to use the sound service again (switched off since Run 148), then volume buttons, ringer sounds, timer and alarms, Music | each checked on the phone |
 | 3e | vibration for alerts through `Actuator` or the motor directly | an alert vibrates |
 
-Safety: automatic restarts stay off until 3b has worked for a whole run, because the restarts were what flooded the start in Run 69. `LaunchOnlyOnce` in the service's plist looks right for that, to be checked.
+Safety: automatic restarts stay off until 3b has worked for a whole run, because the restarts were what flooded the start in Run 69 (3a: `tools/iosbin/j3mediad.c` adds the service while iOS runs and removes it).
 The amplifier's limits from Run 231 stay in the kernel, so a plug-in cannot go around them.
 

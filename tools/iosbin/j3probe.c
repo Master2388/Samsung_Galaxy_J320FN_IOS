@@ -758,7 +758,8 @@ static void rep_ids_block(id self, SEL cmd)
 /* Run 148: mediaserverd is disabled on this port.  sharedAVSystemController then tries to create the
  * controller 25 times, sleeping 0.25 s before each, returns nil and does not remember that, so every
  * caller waits again (42 of 45 main thread samples in Run 147's first 420 s).  Try once; after a
- * failure return the same nil at once, and look again after a minute in case audio has appeared. */
+ * failure return the same nil at once.  Until Run 231 it looked again after a minute; not while the sound
+ * service is only being tested (Run 232, j3mediad.c), because SpringBoard could wait for it and hang. */
 ORIG(av_shared, sel_fn_t);
 static id rep_av_shared(id self, SEL cmd)
 {
@@ -767,7 +768,7 @@ static id rep_av_shared(id self, SEL cmd)
     struct timeval tv = { 0 };
     id o;
     gettimeofday(&tv, 0);
-    if (failed_at && tv.tv_sec - failed_at < 60) {
+    if (failed_at) {
         skipped++;
         return 0;
     }

@@ -23,8 +23,8 @@ a884c943e9723e97fea7f09e6977aca6c814143a
 923c5e44a6a03c4a324f348a5629235b1f671daf
 # /usr/libexec/j3touchd (Run160: power button, no system sleep)
 373cac862105a38b61926ea97fe7033c0898329f
-# libj3probe.dylib (Run221: closes hung apps, logs what is switched on)
-4ee68586c7b6624750434a85d84761b74a860b18
+# /usr/lib/libj3probe.dylib (Run232: asks for the sound controller only once)
+f0ed2d04ea92f52a3e7732663e18f45c33432ebb
 # /usr/libexec/j3gltest (Run161: OpenGL ES test, speed breakdown)
 f3aef2965aa300c433c398fd7a3763d484268f5b
 # Mali400GLDriverEX.bundle (Run219: passes the brightness slider to the kernel)
@@ -51,3 +51,9 @@ b365bcfc9c8428ad7c01bac5b4478ee82e21d691
 0f7322f07ce03694021a19cc9ff41626c574b639
 # /Applications/Maps.app/Maps (Run211: Apple's, loads libj3wifid.dylib)
 af1b6c89c418ff78014991ac4cf3e02a132e78c1
+# /usr/lib/libj3media.dylib (Run232: why the sound service ends)
+5378998bee96f0e049d5a3b4ad197eb3a8f43a4c
+# /usr/libexec/j3mediad (Run232: starts the sound service once)
+788fb0afe7514d59d3a4498c0b10eb54259f6ffa
+# /usr/sbin/mediaserverd (Run232: Apple's, loads libj3media.dylib)
+b28956e779ba8c3a085193b8fe219874cdf3b4fe

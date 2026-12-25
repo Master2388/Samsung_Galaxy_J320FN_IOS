@@ -1,6 +1,6 @@
 /*
- * Vibration motor.  One buzz 10 s after iOS has drawn its first picture (Run 230, felt); from Run 231 short, a second before the
- * test beep of sound.c.
+ * Vibration motor.  One buzz 10 s after iOS has drawn its first picture (Run 230, felt); in Run 231 short, a second before the
+ * test beep of sound.c (heard).  Both only with TEST_AT_START.
  * iOS's own vibration comes later: Apple treats the motor as part of the sound hardware (mediaserverd).
  */
 #include <stdint.h>
@@ -9,6 +9,7 @@ extern int j3_pmic_write(uint32_t off, uint32_t v);
 #define MOT_READ  j3_pmic_read
 #define MOT_WRITE j3_pmic_write
 #include "motor.h"
+#define TEST_AT_START 0
 
 #define iosleep       ((void (*)(uint32_t))0x80328fd1)
 #define thread_start  ((int (*)(void (*)(void *, int), void *, void **))0x80042c15)
@@ -46,7 +47,7 @@ static void motor_thread(void *arg, int r)
 {
     uint32_t i, drawn = 0, v;
     (void)arg; (void)r;
-    for (i = 0; i < 1800u && drawn < 100u; i++) {
+    for (i = 0; TEST_AT_START && i < 1800u && drawn < 100u; i++) {
         drawn += drawn || j3_mali_queued();
         iosleep(100);
     }

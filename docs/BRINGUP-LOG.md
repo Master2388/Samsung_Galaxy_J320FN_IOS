@@ -5528,3 +5528,17 @@ The Wi-Fi part waits for a full battery.
 
 **First part, reported 25 Dec:** the beep was heard and was clean, and the phone works as before. **Proven:** our kernel can play sound through the speaker, with DMA and without Samsung's driver.
 Not read yet: the log. The Wi-Fi part waits for a full battery.
+
+## Run 232 (built 25 Dec, KERNEL and SYSTEM, not flashed): iOS's sound service, once and watched
+
+Step 3a of `docs/SOUND.md`. No sound is expected; the question is why `mediaserverd` ended in Runs 69 and 77.
+
+- `/usr/libexec/j3mediad` (new, `j3mediad.c`) waits two minutes, hands Apple's job for `mediaserverd` to launchd (`SubmitJob`), without automatic restarts, looks once a second for three minutes
+  and takes the job away again (`RemoveJob`), at once if the service ends. Before and after that launchd does not know the service, so nothing waits for it. Log: `/var/log/j3mediad.log`.
+- `mediaserverd` loads `/usr/lib/libj3media.dylib` (new, `j3media.c`): writes where a crash or an exit came from and where its threads wait, with iOS's own messages, to
+  `/var/mobile/Library/Logs/j3media.log`. After a crash it ends quietly, because in Run 77 iOS's handling of that crash stopped the phone.
+- SpringBoard asks for the sound controller only once, at the start (until now once a minute), so it cannot hang on the service during the test.
+- The test buzz and beep of Run 231 are off (`TEST_AT_START`). Contains Runs 228 to 231.
+- SYSTEM: three new files (the service file reuses the switched-off `com.apple.crash_mover.plist`, so that it belongs to root), three changed ones. Trust cache: 35 hashes.
+- Read in launchd's code: `SubmitJob` checks only the form of the request. **Not proven yet:** that it accepts this one on the phone.
+
