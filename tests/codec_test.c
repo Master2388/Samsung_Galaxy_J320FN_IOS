@@ -14,13 +14,14 @@ int main(void)
 {
     static const uint32_t all[] = { CC('c','l','a','s'), CC('b','c','l','s'), CC('s','t','d','v'), CC('c','s','c','p'), CC('o','w','n','d'), CC('s','t','m','#'),
         CC('t','r','a','n'), CC('t','e','r','m'), CC('f','s','i','z'), CC('n','s','r','t'), CC('n','s','r','#'), CC('s','f','m','t'), CC('s','f','m','a'),
-        CC('d','c','h','2'), CC('s','r','n','d'), CC('v','d','b','#'), CC('h','i','d','n'), CC('u','i','d',' '), CC('l','n','a','m'), CC('l','i','v','n') };
+        CC('d','c','h','2'), CC('s','r','n','d'), CC('v','d','b','#'), CC('s','a','f','t'), CC('s','a','c','t'), CC('s','c','c','i'), CC('s','s','r','c'), CC('s','s','c','#'), CC('s','l','a','y'), CC('s','d','i','r'), CC('r','s','r','c'),
+        CC('h','i','d','n'), CC('u','i','d',' '), CC('l','n','a','m'), CC('l','i','v','n') };
     struct { uint32_t pad, guard0; uint32_t w[16], guard1; } b __attribute__((aligned(8)));
     struct cc_clock c;
     uint32_t i, id, n, m, v;
     double d;
-    cc_id.device = 40; cc_id.stream = 41; cc_id.output = 42;
-    for (id = 40; id < 43; id++)
+    cc_id.device = 40; cc_id.stream = 41; cc_id.output = 42; cc_id.in_stream = 43; cc_id.input = 44;
+    for (id = 40; id < 45; id++)
         for (i = 0; i < sizeof(all) / 4; i++) {
             memset(&b, 0xa5, sizeof(b));
             assert(!get(id, all[i], CC_OUT, 0, 0, &n) && n <= sizeof(b.w));
@@ -33,7 +34,19 @@ int main(void)
     assert(!get(40, CC('n','s','r','t'), 0, &d, 8, &n) && d == 44100.0 && n == 8);
     assert(!get(41, CC('s','f','m','t'), 0, b.w, 64, &n) && n == 40 && !memcmp(b.w, &d, 8) && b.w[2] == 0x6c70636d && b.w[4] == b.w[6] && b.w[4] == b.w[7] * b.w[8] / 8);
     assert(!get(42, CC('v','d','b','#'), 0, b.w, 64, &n) && n == 16 && (memcpy(&d, b.w, 8), d == -60.0));
-    assert(!get(40, CC('s','t','m','#'), CC('i','n','p','t'), 0, 0, &n) && n == 0);     /* no microphone */
+    /* iOS refuses the device without an input (Run 233); one stream each way, both when asked for all */
+    assert(!get(40, CC('s','t','m','#'), CC_IN, b.w, 64, &n) && n == 4 && b.w[0] == 43 && !get(40, CC('s','t','m','#'), CC_OUT, b.w, 64, &n) && n == 4 && b.w[0] == 41);
+    assert(!get(40, CC('s','t','m','#'), CC_GLOBAL, b.w, 64, &n) && n == 8 && b.w[0] == 41 && b.w[1] == 43);
+    assert(!get(43, CC('s','d','i','r'), 0, &v, 4, &n) && v == 1 && !get(41, CC('s','d','i','r'), 0, &v, 4, &n) && v == 0);
+    assert(!get(40, CC('s','s','c','#'), CC_IN, &v, 4, &n) && v == CC_MIC && !get(40, CC('s','s','r','c'), CC_OUT, &v, 4, &n) && v == CC_SPEAKER);
+    assert(!get(44, CC('s','c','c','i'), CC_GLOBAL, &v, 4, &n) && v == CC_MIC && !get(42, CC('s','c','a','i'), CC_GLOBAL, &v, 4, &n) && v == CC_SPEAKER);
+    assert(!get(44, CC('c','s','c','p'), 0, &v, 4, &n) && v == CC_IN && !get(40, CC('o','w','n','d'), 0, 0, 0, &n) && n == 16);
+    {
+        const void *name = 0;
+        struct cc_names t = { &v, 4, &name, sizeof(name) };
+        assert(!get(40, CC('l','s','c','n'), CC_IN, &t, sizeof(t), &n) && name && n == sizeof(t) && text_asked & 16);
+        t.out_size = 1; assert(get(40, CC('l','s','c','n'), CC_IN, &t, sizeof(t), &n) == CC_SIZE);
+    }
     assert(!get(40, CC('h','i','d','n'), 0, &v, 4, &n) && v == 0);
     assert(get(99, CC('c','l','a','s'), 0, 0, 0, &n) == CC_OBJECT && get(40, CC('r','t','c','f'), 0, 0, 0, &n) == CC_UNKNOWN);
     assert(cc_settable(CC('n','s','r','t')) && !cc_settable(CC('u','i','d',' ')));

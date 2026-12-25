@@ -1,17 +1,23 @@
 /* What our sound device answers (j3codec.c, tests/codec_test.c).  The questions are CoreAudio's (four letters), the answers those of a device with
- * one stream of 16 bit stereo at 44100 Hz and one output, the speaker; Apple's own dummy device (NullHALPlugin) shows which ones are needed.
- * The user provides cc_text(which) = a new CFString: 0 name, 1 maker, 2 UID, 3 output. */
+ * a stream of 16 bit stereo at 44100 Hz to the speaker and one from the microphone; Apple's own dummy device (NullHALPlugin) shows which ones are
+ * needed.  iOS refuses a "Codec" without an input (Run 233) and finds the microphone by the source name imic.
+ * The user provides cc_text(which) = a new CFString: 0 name, 1 maker, 2 UID, 3 speaker, 4 microphone, 5 the plug-in's folder. */
 #include <stdint.h>
 #define CC(a, b, c, d) ((uint32_t)(a) << 24 | (uint32_t)(b) << 16 | (uint32_t)(c) << 8 | (uint32_t)(d))
 #define CC_UNKNOWN CC('w', 'h', 'o', '?')
 #define CC_SIZE    CC('!', 's', 'i', 'z')
 #define CC_OBJECT  CC('!', 'o', 'b', 'j')
 #define CC_OUT     CC('o', 'u', 't', 'p')
+#define CC_IN      CC('i', 'n', 'p', 't')
+#define CC_GLOBAL  CC('g', 'l', 'o', 'b')
+#define CC_SPEAKER CC('i', 's', 'p', 'k')
+#define CC_MIC     CC('i', 'm', 'i', 'c')
 #define CC_RATE    44100u
 #define CC_PERIOD  11025u               /* the clock gives a point every quarter of a second */
 #define CC_FRAMES  4096u                /* most that iOS may hand over at once */
 struct cc_addr { uint32_t what, scope, element; };
-static struct { uint32_t device, stream, output; } cc_id;
+struct cc_names { const void *in; uint32_t in_size; const void **out; uint32_t out_size; };
+static struct { uint32_t device, stream, output, in_stream, input; } cc_id;     /* streams to and from us; output, input: the sources */
 
 static uint32_t cc_words(void *to, uint32_t room, uint32_t *size, const uint32_t *w, uint32_t n)
 {
@@ -33,23 +39,28 @@ static uint32_t cc_answer(uint32_t id, const struct cc_addr *a, uint32_t room, v
     static const uint32_t rate[4] = { 0, 0x40e58880u, 0, 0x40e58880u };
     static const uint32_t format[14] = { 0, 0x40e58880u, CC('l', 'p', 'c', 'm'), 0xc, 4, 1, 4, 2, 16, 0, 0, 0x40e58880u, 0, 0x40e58880u };
     static const uint32_t stereo[2] = { 1, 2 }, db[4] = { 0, 0xc04e0000u, 0, 0 };       /* -60 to 0 dB */
-    uint32_t both[2], place[13] = { 0x00650002u, 0, 2, 1, 0, 0, 0, 0, 2 }, text = ~0u;
-    int dev = id == cc_id.device, out = id == cc_id.output;
-    if (!dev && !out && id != cc_id.stream)
+    uint32_t all[4], place[13] = { 0x00650002u, 0, 2, 1, 0, 0, 0, 0, 2 }, text = ~0u;
+    int dev = id == cc_id.device, src = id == cc_id.output || id == cc_id.input;
+    int in = id == cc_id.in_stream || id == cc_id.input || (dev && a->scope == CC_IN);
+    if (!dev && !src && id != cc_id.stream && id != cc_id.in_stream)
         return CC_OBJECT;
     switch (a->what) {
-    case CC('c', 'l', 'a', 's'): return cc_one(to, room, size, dev ? CC('a', 'd', 'e', 'v') : out ? CC('d', 's', 'r', 'c') : CC('a', 's', 't', 'r'));
-    case CC('b', 'c', 'l', 's'): return cc_one(to, room, size, out ? CC('s', 'l', 'c', 't') : CC('a', 'o', 'b', 'j'));
+    case CC('c', 'l', 'a', 's'): return cc_one(to, room, size, dev ? CC('a', 'd', 'e', 'v') : src ? CC('d', 's', 'r', 'c') : CC('a', 's', 't', 'r'));
+    case CC('b', 'c', 'l', 's'): return cc_one(to, room, size, src ? CC('s', 'l', 'c', 't') : CC('a', 'o', 'b', 'j'));
     case CC('s', 't', 'd', 'v'): return cc_one(to, room, size, dev ? 1u : cc_id.device);
-    case CC('c', 's', 'c', 'p'): return cc_one(to, room, size, out ? CC_OUT : CC('g', 'l', 'o', 'b'));
+    case CC('c', 's', 'c', 'p'): return cc_one(to, room, size, !src ? CC_GLOBAL : in ? CC_IN : CC_OUT);
     case CC('o', 'w', 'n', 'd'):
-        both[0] = cc_id.stream; both[1] = cc_id.output;
-        return cc_words(to, room, size, both, dev ? 2 : 0);
+        all[0] = cc_id.stream; all[1] = cc_id.output; all[2] = cc_id.in_stream; all[3] = cc_id.input;
+        return cc_words(to, room, size, all, dev ? 4 : 0);
     case CC('s', 't', 'm', '#'):
-        return cc_words(to, room, size, &cc_id.stream, a->scope == CC_OUT || a->scope == CC('g', 'l', 'o', 'b') ? 1 : 0);
-    case CC('a', 'k', 'i', 'n'): return cc_words(to, room, size, both, 0);
+        all[0] = in ? cc_id.in_stream : cc_id.stream; all[1] = cc_id.in_stream;
+        return cc_words(to, room, size, all, a->scope == CC_GLOBAL ? 2 : a->scope == CC_OUT || in ? 1 : 0);
+    case CC('a', 'k', 'i', 'n'): return cc_words(to, room, size, all, 0);
     case CC('t', 'r', 'a', 'n'): return cc_one(to, room, size, CC('b', 'l', 't', 'n'));
-    case CC('t', 'e', 'r', 'm'): return cc_one(to, room, size, CC('s', 'p', 'k', 'r'));
+    case CC('t', 'e', 'r', 'm'): return cc_one(to, room, size, in ? CC('m', 'i', 'c', 'r') : CC('s', 'p', 'k', 'r'));
+    case CC('s', 'd', 'i', 'r'): return cc_one(to, room, size, (uint32_t)in);          /* 1 = from the device */
+    case CC('s', 's', 'c', '#'): case CC('s', 's', 'r', 'c'): case CC('s', 'c', 'a', 'i'): case CC('s', 'c', 'c', 'i'):
+        return cc_one(to, room, size, in ? CC_MIC : CC_SPEAKER);
     case CC('o', 'i', 'n', 'k'): return cc_one(to, room, size, ~0u);
     case CC('f', 's', 'i', 'z'): return cc_one(to, room, size, CC_PERIOD);
     case CC('s', 'p', 'a', 'n'): return cc_one(to, room, size, 0x3f000000u);
@@ -61,18 +72,30 @@ static uint32_t cc_answer(uint32_t id, const struct cc_addr *a, uint32_t room, v
     case CC('s', 'r', 'n', 'd'): return cc_words(to, room, size, place, 13);
     case CC('v', 'd', 'b', '#'): return cc_words(to, room, size, db, 4);
     /* yes, or the first and only choice */
-    case CC('l', 'i', 'v', 'n'): case CC('s', 'c', 'a', 'i'): case CC('s', 'c', 'i', 'i'): case CC('s', 's', 'c', '#'): case CC('s', 's', 'r', 'c'):
-    case CC('s', 'c', 'h', 'n'): return cc_one(to, room, size, 1);
+    case CC('l', 'i', 'v', 'n'): case CC('s', 'a', 'c', 't'): case CC('s', 'c', 'h', 'n'): return cc_one(to, room, size, 1);
     case CC('j', 'a', 'c', 'k'): return a->scope == CC_OUT ? cc_one(to, room, size, 1) : CC_UNKNOWN;
     /* no, or none */
-    case CC('h', 'i', 'd', 'n'): case CC('m', 'u', 't', 'e'): case CC('v', '2', 'd', 'b'): case CC('a', 's', 'c', 't'): case CC('a', 's', 'f', 't'):
-    case CC('v', 'o', 'l', 'd'): case CC('v', 'o', 'l', 'm'): case CC('s', 'd', 'i', 'r'): case CC('s', 'f', 'l', 't'): case CC('c', 'l', 'k', 'd'):
+    case CC('h', 'i', 'd', 'n'): case CC('m', 'u', 't', 'e'): case CC('v', '2', 'd', 'b'): case CC('s', 'a', 'f', 't'):
+    case CC('v', 'o', 'l', 'd'): case CC('v', 'o', 'l', 'm'): case CC('s', 'f', 'l', 't'): case CC('c', 'l', 'k', 'd'):
     case CC('c', 'e', 'l', 'm'): case CC('d', 'f', 'l', 't'): case CC('s', 'm', 'u', 't'): case CC('s', 'o', 'l', 'o'): case CC('l', 't', 'n', 'c'):
-    case CC('i', 's', 'u', 'b'): case CC('g', 'o', 'i', 'n'): case CC('g', 'o', 'n', 'e'): return cc_one(to, room, size, 0);
-    case CC('l', 'n', 'a', 'm'): text = out ? 3 : 0; break;
+    case CC('i', 's', 'u', 'b'): case CC('g', 'o', 'i', 'n'): case CC('g', 'o', 'n', 'e'):
+    case CC('l', 'c', 'd', 'v'): case CC('l', 'c', 's', 'v'): case CC('m', 'd', 'd', '#'): case CC('p', 'l', 'u', 'g'): return cc_one(to, room, size, 0);
+    case CC('l', 'n', 'a', 'm'): text = !src ? 0 : in ? 4 : 3; break;
     case CC('l', 'm', 'a', 'k'): text = 1; break;
     case CC('u', 'i', 'd', ' '): case CC('m', 'u', 'i', 'd'): text = 2; break;
-    case CC('s', 'c', 'i', 'n'): text = 3; break;
+    case CC('s', 'c', 'i', 'n'): text = in ? 4 : 3; break;
+    case CC('r', 's', 'r', 'c'): text = 5; break;
+    case CC('s', 'l', 'a', 'y'): all[0] = 1; all[1] = 2; all[2] = all[3] = 0; return cc_words(to, room, size, all, 4);
+    case CC('l', 's', 'c', 'n'):                /* the name of a source, through two pointers */
+        if (to) {
+            const struct cc_names *n = to;
+            if (room < sizeof(*n) || !n->out || n->out_size < sizeof(void *))
+                return CC_SIZE;
+            *n->out = cc_text(in ? 4 : 3);
+        }
+        if (size)
+            *size = sizeof(struct cc_names);
+        return 0;
     default: return CC_UNKNOWN;
     }
     if (to && room < sizeof(void *))
@@ -88,7 +111,7 @@ static uint32_t cc_settable(uint32_t what)      /* taken and ignored so far */
 {
     switch (what) {
     case CC('n', 's', 'r', 't'): case CC('s', 'f', 'm', 't'): case CC('p', 'f', 't', ' '): case CC('o', 'i', 'n', 'k'): case CC('m', 'u', 't', 'e'):
-    case CC('v', 'o', 'l', 'm'): case CC('v', 'o', 'l', 'd'): case CC('s', 's', 'r', 'c'): case CC('a', 's', 'c', 't'): return 1;
+    case CC('v', 'o', 'l', 'm'): case CC('v', 'o', 'l', 'd'): case CC('s', 's', 'r', 'c'): case CC('s', 'c', 'c', 'i'): case CC('s', 'a', 'c', 't'): return 1;
     }
     return 0;
 }

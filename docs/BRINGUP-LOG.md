@@ -5558,7 +5558,7 @@ Step 3a of `docs/SOUND.md`. No sound is expected; the question is why `mediaserv
 
 **Still a guess:** why the HDR code no longer fails; it may need graphics, which did not work then. Not tested: the service with programs using it, and for longer than three minutes.
 
-## Run 233 (flashed 25 Dec, KERNEL and SYSTEM, started 19:31:35, result pending): our own silent sound device
+## Run 233 (flashed 25 Dec, KERNEL and SYSTEM, started 19:31:35; plug-in loaded, device refused): our own silent sound device
 
 Step 3b of `docs/SOUND.md`.
 
@@ -5570,3 +5570,19 @@ Step 3b of `docs/SOUND.md`.
 - **Not proven yet:** that CoreAudio loads the plug-in, that `VirtualAudio` accepts it as the phone's sound chip, and that iOS sends it sound. The order of some arguments when iOS hands over a buffer is
   taken from the dummy device and logged once.
 
+**Result (user):** all steps done; Notes kept up with typing, nothing slow, and **Music stayed open** (it always closed after about a minute before).
+
+**Proven by the logs (var234):**
+
+- CoreAudio loads our plug-in and makes the device; `VirtualAudio` recognises it as `Codec` and then refuses it: "The HAL returned input stream size of 0". It wants a microphone side too.
+- The service ran without a crash from start to restart, about six minutes, with programs using it: from 19:36:59 they asked for ways to play, each refused with "Route change failed: noct" because there was no device.
+- Our device could not answer `saft` (safety offset): the name was misread from the dummy device, like two others. Publishing its parts ended with an error, `who?`, probably for that reason.
+
+**Still a guess:** that Music stays open because the sound service answers now; it fits, and nothing else changed for Music.
+
+## Run 234 (built 25 Dec, KERNEL and SYSTEM, not flashed): the sound device with a microphone side
+
+- `Codec` now has a second stream, from a microphone that gives silence, with the source name `imic`, by which `VirtualAudio` makes the port of the built-in microphone. The speaker's source is `ispk`.
+- The three misread names are right, and all names that the dummy device answers were compared by a script. `tests/codec_test.c` checks both sides.
+- Still silent, still 15 minutes, SpringBoard still leaves the service alone. KERNEL changes only by one hash.
+- **Not proven yet:** that `VirtualAudio` accepts it now, and that sound arrives.

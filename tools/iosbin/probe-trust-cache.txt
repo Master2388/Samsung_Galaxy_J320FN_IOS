@@ -57,5 +57,5 @@ af1b6c89c418ff78014991ac4cf3e02a132e78c1
 774ee00e365df5a96c5db2ff37645ac0a6e9618a
 # /usr/sbin/mediaserverd (Run232: Apple's, loads libj3media.dylib)
 b28956e779ba8c3a085193b8fe219874cdf3b4fe
-# /Library/Audio/Plug-Ins/HAL/J3Codec.pdev/J3Codec (Run233: our sound device, silent)
-a1ce0ae8ce48d2d3a608a072f8e3657b2a9c7648
+# /Library/Audio/Plug-Ins/HAL/J3Codec.pdev/J3Codec (Run234: our sound device with a microphone side, silent)
+1106b7be5635929842f8515f956234cb0ca4d320

@@ -1,5 +1,6 @@
 /* /Library/Audio/Plug-Ins/HAL/J3Codec.pdev (Run 233): the sound device "Codec", the name under which iOS looks for the phone's sound chip.
- * CoreAudio loads it into mediaserverd.  Silent so far: it takes what iOS wants to play and counts it.  Log: the program's error output
+ * CoreAudio loads it into mediaserverd.  Silent so far: it takes what iOS wants to play and counts it, and its
+ * microphone gives silence (Run 234; iOS wants one).  Log: the program's error output
  * (j3media.log), with every question that it could not answer. */
 extern long write(int, const void *, unsigned long);
 extern void *dlsym(void *, const char *);
@@ -13,12 +14,12 @@ static int (*p_base)(uint32_t *);
 static struct host { int (*f0)(void); int (*added)(struct host *, uint32_t, const uint32_t *); int (*gone)(struct host *, uint32_t, const uint32_t *); void *f3;
                      void *plug; void *f5; int (*parts)(struct host *, uint32_t, uint32_t, const uint32_t *, uint32_t, const uint32_t *); } *host;
 static struct cc_clock clk;
-static uint32_t pcm[CC_FRAMES], held, held_frames, writes, taken, loudest, asked;
+static uint32_t pcm[2][CC_FRAMES], held[2], held_frames, writes, taken, loudest, asked;
 
 static const void *cc_text(unsigned which)
 {
-    static const char *const t[4] = { "Codec", "J3", "Codec", "Speaker" };
-    return cf_str(0, t[which & 3], 0x08000100u);
+    static const char *const t[6] = { "Codec", "J3", "Codec", "Speaker", "Microphone", "/Library/Audio/Plug-Ins/HAL/J3Codec.pdev" };
+    return cf_str(0, t[which < 6 ? which : 0], 0x08000100u);
 }
 static void say(const char *s, const uint32_t *v, uint32_t n, uint32_t letters)       /* the first values as letters */
 {
@@ -67,9 +68,14 @@ int PhysicalDevicePlugIn_Initialize(struct host *h)
     if (!(e = ao_create(h->plug, 1, CC('a', 'd', 'e', 'v'), &cc_id.device)) &&
         !(e = ao_create(h->plug, cc_id.device, CC('a', 's', 't', 'r'), &cc_id.stream)) &&
         !(e = ao_create(h->plug, cc_id.device, CC('d', 's', 'r', 'c'), &cc_id.output)) &&
-        !(e = h->added(h, 1, &cc_id.device)) && !(e = h->parts(h, cc_id.device, 1, &cc_id.stream, 0, 0)))
-        e = h->parts(h, cc_id.device, 1, &cc_id.output, 0, 0);
-    { uint32_t v[6] = { (uint32_t)e, cc_id.device, cc_id.stream, cc_id.output, base[0], base[1] }; say("J3C device made", v, 6, 0); }
+        !(e = ao_create(h->plug, cc_id.device, CC('a', 's', 't', 'r'), &cc_id.in_stream)) &&
+        !(e = ao_create(h->plug, cc_id.device, CC('d', 's', 'r', 'c'), &cc_id.input)) && !(e = h->added(h, 1, &cc_id.device))) {
+        const uint32_t part[4] = { cc_id.stream, cc_id.output, cc_id.in_stream, cc_id.input };
+        uint32_t i, r;
+        for (i = 0; i < 4; i++)
+            if ((r = (uint32_t)h->parts(h, cc_id.device, 1, &part[i], 0, 0))) { say("J3C part", (const uint32_t[2]) { i, r }, 2, 0); e = (int)r; }
+    }
+    { uint32_t v[6] = { (uint32_t)e, cc_id.device, cc_id.stream, cc_id.output, cc_id.in_stream, cc_id.input }; say("J3C device made", v, 6, 0); say("J3C clock", base, 2, 0); }
     return e;
 }
 int PhysicalDevicePlugIn_Teardown(void) { say("J3C end", 0, 0, 0); return 0; }
@@ -120,31 +126,34 @@ int PhysicalDevicePlugIn_EndIOCycle(void) { return 0; }
 /* The place of the last argument is the one that Apple's dummy device uses; the ones before it are not known and not used. */
 int PhysicalDevicePlugIn_AcquireIOBufferForStream(uint32_t id, uint32_t stream, uint32_t frames, uint32_t x3, uint32_t x4, uint32_t x5, uint32_t x6, uint32_t x7, void **buf)
 {
-    static uint32_t said;
-    uint32_t w[8] = { id, stream, frames, x3, x4, x5, x6, x7 };
-    if (!said) { said = 1; say("J3C first buffer", w, 8, 0); }
-    if (held)
+    static uint32_t said[2];
+    uint32_t w[8] = { id, stream, frames, x3, x4, x5, x6, x7 }, in = stream == cc_id.in_stream, i;
+    if (!said[in]) { said[in] = 1; say("J3C first buffer", w, 8, 0); }
+    if (held[in])
         return (int)CC('u', 'n', 'o', 'p');
     if (frames > CC_FRAMES)
         return (int)CC_SIZE;
-    held = 1;
-    held_frames = frames;
-    *buf = pcm;
+    held[in] = 1;
+    if (!in)
+        held_frames = frames;
+    for (i = 0; in && i < frames; i++)
+        ((volatile uint32_t *)pcm[1])[i] = 0;
+    *buf = pcm[in];
     return 0;
 }
 int PhysicalDevicePlugIn_ReleaseIOBufferForStream(uint32_t id, uint32_t stream, uint32_t x2, uint32_t x3, uint32_t x4, uint32_t x5, uint32_t x6, uint32_t x7, void *buf)
 {
     (void)id; (void)stream; (void)x2; (void)x3; (void)x4; (void)x5; (void)x6; (void)x7;
-    if (buf == pcm)
-        held = 0;
+    if (buf == pcm[0]) held[0] = 0;
+    if (buf == pcm[1]) held[1] = 0;
     return 0;
 }
-int PhysicalDevicePlugIn_ReadFromStream(void) { return (int)CC('u', 'n', 'o', 'p'); }
+int PhysicalDevicePlugIn_ReadFromStream(void) { return 0; }         /* the buffer is already silent */
 int PhysicalDevicePlugIn_WriteToStream(void)
 {
     uint32_t i, n = held_frames <= CC_FRAMES ? held_frames : 0;
     for (i = 0; i < n; i++) {
-        int32_t l = (int16_t)pcm[i], r = (int16_t)(pcm[i] >> 16);
+        int32_t l = (int16_t)pcm[0][i], r = (int16_t)(pcm[0][i] >> 16);
         if (l < 0) l = -l;
         if (r < 0) r = -r;
         if ((uint32_t)l > loudest) loudest = (uint32_t)l;
