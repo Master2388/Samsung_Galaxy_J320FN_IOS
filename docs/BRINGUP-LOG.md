@@ -5467,6 +5467,9 @@ Both only while the screen is black, and both end with the first picture after t
 - All host tests pass, with a new one for the command's bytes.
 - **Guess:** this lowers the about 45 mA that Wi-Fi costs with the screen off (Run 223). **Risk:** slower answers or a lost connection; Run 227 can be put back from TWRP.
 
+**First numbers (var231), a run of 5 minutes on an almost empty battery:** the chip took Samsung's setup command (answer `0102`, as expected), and Wi-Fi connected. With the screen off
+252 to 271 mA at 3.4 V, so no saving can be seen yet; the short time and the low voltage make this a poor comparison.
+
 **Not tested yet (25 Dec):** the battery was too low for the test steps; to be done again with a full battery. The build stays on the phone.
 
 ### Open: the phone switches itself off after a long time (user report, 25 Dec)
@@ -5478,9 +5481,10 @@ Both only while the screen is black, and both end with the first picture after t
   with no hold of the TWRP buttons in the log; the last seconds may be missing. iOS's kernel was running again about 49 s later. Shortly before, touches were logged while the screen was off.
   Whether the phone went off by itself there is not proven. If so, the fault is older than the resting processor.
 - Second user report, same day: left in iOS overnight and found off; started again, found off about 5 hours later; started again, found off after less than 30 minutes. The battery is now quite low.
-- Later that day TWRP showed 5 % and 3.77 V, charging.
-- **Likely, not proven: the battery ran empty.** Earlier the log said that the first report rules this out; that was wrong, because an almost empty battery recovers a little when the phone is off
-  and can start it once more, for a shorter time. It also fits the numbers: Run 212 used 57 % in about 3 hours at about 325 mA, so at the 220 mA of Runs 223 to 226 with the screen off a full battery
-  would last roughly 8 hours. The start that ended at about 88 % is not explained by this and stays open.
-- To do with charging control: tell iOS when the battery is nearly empty, so that it warns and shuts down properly instead of losing power while files are being written.
-- Next: leave the phone on until it happens and pull the logs without starting iOS again. The log is written every 32 s and shows voltage, current and time.
+- **Proven for these switch-offs (var231): the battery ran empty.** The night's run (Run 227's build) lasted 10 hours 41 minutes with the screen off and used about 2,230 mAh, 209 mA on
+  average. The voltage fell to 2.72 V, then the log ends. The next start began at 3.19 V, 0 %, and ended after 5 minutes at 2.92 V. An earlier entry said that the first report rules this out; that was wrong.
+- The start of Run 212 that ended at about 88 % is not explained by this and stays open.
+- **To fix soon:** going down to 2.7 V is harmful to the battery, and losing power while files are written can damage the storage. Our driver has to make iOS warn and shut down properly. In the night's run
+  the level said 2 % at 3.37 V, 107 minutes before the end, and 0 % 22 minutes before the end; 3.3 V was reached 17 minutes before the end.
+- **Also found: Wi-Fi was lost after about 37 minutes with the screen off** (chip's reason 196) and did not come back: the next tries were refused with status 1, then none succeeded for 10 hours,
+  although iOS kept looking for networks. Whether the router or hotspot was still there at night is not known.

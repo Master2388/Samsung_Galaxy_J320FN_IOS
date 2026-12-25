@@ -1,6 +1,6 @@
 # Sound and vibration (batch 3 of M5): what is known, and the plan
 
-State: 25 December 2026, reading only. No sound code has run on the phone yet. Sources: Samsung's public kernel (GPL-2.0, branch 3.10.100: `sound/soc/sprd`, `sprd-sound.dtsi`,
+State: 25 December 2026. Samsung's driver has been tried in TWRP (below); nothing of our own has run in iOS yet. Sources: Samsung's public kernel (GPL-2.0, branch 3.10.100: `sound/soc/sprd`, `sprd-sound.dtsi`,
 the J3's device tree rev05) and the iOS 9.3.5 kernel of this port.
 
 ## The phone's hardware
@@ -39,5 +39,43 @@ Order for the speaker in Samsung's driver: supplies (VB, reference, common volta
 - TWRP's own system has Samsung's sound driver running (sound card `sprdphone`, playback device `HiFi`) and a motor switch (`timed_output/vibrator`), seen on 25 December, nothing
   played yet. A short test there would show that the hardware works and which settings Samsung uses, before anything is built for iOS.
 - Sound and the resting processor cores (Run 223) and later deep sleep: the clocks must stay on while something plays.
-- `tools/sound/sndtest.c` is that test: `list` only reads the controls, `play` plays a quiet 1 kHz tone (24 dB below full) for a second, prints the registers seen meanwhile and puts the
-  controls back. It compiles; it has not run on the phone yet.
+
+## Test in TWRP, 25 December
+
+- `tools/sound/sndtest.c` (`list`, `accepts`, `play`) played a quiet 1 kHz tone through Samsung's driver without an error. Whether it was heard is not reported yet.
+- The motor took pulses of 300 ms (`timed_output/vibrator`). Whether they were felt is not reported yet.
+- The playback device takes 16 bit, one or two channels, 8 to 96 kHz, blocks of 160 frames, at most 5,280 stereo frames in all: Samsung keeps the sound buffer in the chip's small internal memory.
+- Controls used: `Speaker Function` 1, `SPKL Mixer DACLSPKL Switch` 1, `SPKL Playback Volume` 8 (0 dB; 3 dB a step), `DACL`/`DACR Playback Volume` 7 (0 dB). `Inter PA Config` was 19.
+- **Never read `/proc/asound/sprdphone/aud-glb`:** Samsung's code frees that memory wrongly (`devm_kzalloc`, then `kfree`). The kernel's memory was damaged and the phone restarted into TWRP. The tool no
+  longer reads it.
+
+Registers while the tone played (codec digital half from `0x40000000`; analog half in the power chip; mixer without its data inputs, from +0x10):
+
+```
+sprd-codec.37 digital part
+0x0000 | 0x0001 0x0000 0x0780 0x03f2
+0x0010 | 0x0100 0x0008 0x0000 0x0120
+0x0020 | 0x0000 0x0000 0x0000 0x0003
+0x0030 | 0x0000 0x0018 0x9999 0x0001
+sprd-codec.37 analog part
+0x0000 | 0xab10 0xfc81 0xb400 0x473c
+0x0010 | 0x1070 0xe000 0x0000 0x0900
+0x0020 | 0x44e8 0x9050 0x0004 0x2000
+0x0030 | 0x0000 0x2000 0x0000 0x0000
+0x0040 | 0x2080 0x4800 0x8000 0x0000
+0x0050 | 0x6780 0x6780 0x0000 0xee1e
+0x0060 | 0x0000 0x0000 0x0300 0x4300
+0x0070 | 0x04d8 0x1000 0x00c0 0xffff
+0x0080 | 0x0000 0x0000 0x0000 0x2200
+0x0090 | 0x69a0 0x2100 0x0000 0x4000
+0x00a0 | 0x0000 0x0000 0x0000 0x0000
+mixer 0x40020000
+00009f00 00000000 0000e000 00000000
+00002525 00000000 00000000 00000000 00000000 00000000 00000000 00004000
+00000000 00001818 00000d7f 000001e0 00002000 000004fe 0000001f 0000ffe2
+00007fff 0000028c 00000010 000004dd 00000000 00000062 00000183 00000183
+00000000 00001818 00001818 00000000 00000000 00000000 00000000 00000044
+00000000 00000000 0000000c 00000000 00000000 00000000 00000000 00001330
+00000000 00000000 00000003 00000000 00000000 00000000 00000000 00000000
+00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000
+```

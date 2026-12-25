@@ -1,5 +1,6 @@
 /* Sound test for TWRP: uses Samsung's own sound driver in TWRP's kernel (card "sprdphone").  Lives in /tmp only.
  *   sndtest list                      names, ranges and values of all controls; changes nothing
+ *   sndtest accepts                   which formats and buffer sizes the playback device takes; makes no sound
  *   sndtest play "name=value" ...     sets the controls, plays a quiet 1 kHz tone for one second, prints the registers seen while it
  *                                     played, puts the controls back
  * arm-none-eabi-gcc -marm -mcpu=cortex-a7 -mfloat-abi=soft -Os -nostdlib -static -ffreestanding -Ttext=0x10000 ... -lgcc */
@@ -43,9 +44,9 @@ _Static_assert(sizeof(struct list) == 72 && sizeof(struct info) == 272 && sizeof
 static struct id ids[400];
 static struct list ls;
 static const short wave[441] = { 0,28,57,85,114,142,171,199,227,256,284,312,340,368,396,424,452,480,507,535,562,590,617,644,671,697,724,751,777,803,829,855,881,906,931,957,981,1006,1031,1055,1079,1103,1127,1150,1173,1196,1219,1241,1264,1286,1307,1329,1350,1371,1391,1412,1432,1451,1471,1490,1509,1528,1546,1564,1581,1599,1616,1632,1648,1664,1680,1695,1710,1725,1739,1753,1767,1780,1793,1805,1817,1829,1840,1851,1862,1872,1882,1891,1900,1909,1917,1925,1933,1940,1947,1953,1959,1964,1970,1974,1979,1983,1986,1989,1992,1994,1996,1998,1999,2000,2000,2000,1999,1998,1997,1995,1993,1991,1988,1984,1981,1977,1972,1967,1962,1956,1950,1943,1936,1929,1921,1913,1905,1896,1887,1877,1867,1856,1846,1835,1823,1811,1799,1786,1773,1760,1746,1732,1718,1703,1688,1672,1656,1640,1624,1607,1590,1573,1555,1537,1518,1500,1481,1461,1442,1422,1402,1381,1360,1339,1318,1296,1275,1253,1230,1208,1185,1162,1138,1115,1091,1067,1043,1018,994,969,944,919,893,868,842,816,790,764,737,711,684,657,630,603,576,549,521,494,466,438,410,382,354,326,298,270,242,213,185,157,128,100,71,43,14,-14,-43,-71,-100,-128,-157,-185,-213,-242,-270,-298,-326,-354,-382,-410,-438,-466,-494,-521,-549,-576,-603,-630,-657,-684,-711,-737,-764,-790,-816,-842,-868,-893,-919,-944,-969,-994,-1018,-1043,-1067,-1091,-1115,-1138,-1162,-1185,-1208,-1230,-1253,-1275,-1296,-1318,-1339,-1360,-1381,-1402,-1422,-1442,-1461,-1481,-1500,-1518,-1537,-1555,-1573,-1590,-1607,-1624,-1640,-1656,-1672,-1688,-1703,-1718,-1732,-1746,-1760,-1773,-1786,-1799,-1811,-1823,-1835,-1846,-1856,-1867,-1877,-1887,-1896,-1905,-1913,-1921,-1929,-1936,-1943,-1950,-1956,-1962,-1967,-1972,-1977,-1981,-1984,-1988,-1991,-1993,-1995,-1997,-1998,-1999,-2000,-2000,-2000,-1999,-1998,-1996,-1994,-1992,-1989,-1986,-1983,-1979,-1974,-1970,-1964,-1959,-1953,-1947,-1940,-1933,-1925,-1917,-1909,-1900,-1891,-1882,-1872,-1862,-1851,-1840,-1829,-1817,-1805,-1793,-1780,-1767,-1753,-1739,-1725,-1710,-1695,-1680,-1664,-1648,-1632,-1616,-1599,-1581,-1564,-1546,-1528,-1509,-1490,-1471,-1451,-1432,-1412,-1391,-1371,-1350,-1329,-1307,-1286,-1264,-1241,-1219,-1196,-1173,-1150,-1127,-1103,-1079,-1055,-1031,-1006,-981,-957,-931,-906,-881,-855,-829,-803,-777,-751,-724,-697,-671,-644,-617,-590,-562,-535,-507,-480,-452,-424,-396,-368,-340,-312,-284,-256,-227,-199,-171,-142,-114,-85,-57,-28 };
-static short pcm[1600 * 2];
-static char text[2][24000];
-static int len[2];
+static short pcm[1280 * 2];
+static char text[1][24000];
+static int len[1];
 static u32 vbc[64];
 
 static int find(const char *a, int n)
@@ -78,6 +79,32 @@ static void list(int ctl)
     }
 }
 
+/* what the playback device accepts; bit k of how sets one more condition */
+static struct hw h;
+static long accepts(int f, u32 how)
+{
+    static const char *const names[12] = { "sample bits", "frame bits", "channels", "rate", "period time", "period size", "period bytes",
+        "periods", "buffer time", "buffer size", "buffer bytes", "tick" };
+    int i; long r;
+    memset(&h, 0, sizeof(h));
+    for (i = 0; i < 24; i++) h.mask[i / 8][i % 8] = ~0u;
+    for (i = 0; i < 12; i++) h.iv[i].max = ~0u;
+#define IS(p, x) (h.iv[p - 8].min = h.iv[p - 8].max = (x), h.iv[p - 8].flags = 4u)
+    if (how & 1u) { memset(h.mask[0], 0, 32); h.mask[0][0] = 1u << 3; }     /* interleaved */
+    if (how & 2u) { memset(h.mask[1], 0, 32); h.mask[1][0] = 1u << 2; }     /* 16 bit */
+    if (how & 4u) IS(10, 2);
+    if (how & 8u) IS(11, 44100);
+    h.rmask = ~0u; h.info = ~0u;
+    r = IOCTL(f, 0xc25c4110u, &h);
+    say("how "); dec((long)how); say(": "); dec(r);
+    if (r >= 0) {
+        say(" access "); hex(h.mask[0][0]); say(" format "); hex(h.mask[1][0]);
+        for (i = 2; i < 11; i++) { say(", "); say(names[i]); say(" "); dec((long)h.iv[i].min); say(".."); dec((long)h.iv[i].max); }
+    }
+    say("\n");
+    return r;
+}
+
 static void slurp(const char *p, int k)
 {
     int f = (int)OPEN(p, 0); long n;
@@ -88,7 +115,7 @@ static void slurp(const char *p, int k)
 
 static int play(int ctl, int argc, char **argv)
 {
-    static struct value old[24], v; static struct hw h;
+    static struct value old[24], v;
     struct xfer x; int i, k, n, f, set = 0, bad = 0, mem; long val, r = 0; u32 at = 0;
     f = (int)OPEN("/dev/snd/pcmC2D0p", 1);
     if (f < 0) { say("no playback device "); dec(f); say("\n"); return 1; }
@@ -107,18 +134,17 @@ static int play(int ctl, int argc, char **argv)
         memset(&h, 0, sizeof(h));
         h.mask[0][0] = 1u << 3; h.mask[1][0] = 1u << 2; h.mask[2][0] = 1u;      /* interleaved, 16 bit */
         for (i = 0; i < 12; i++) h.iv[i].max = ~0u;
-#define IS(p, x) (h.iv[p - 8].min = h.iv[p - 8].max = (x), h.iv[p - 8].flags = 4u)
-        IS(8, 16); IS(9, 32); IS(10, 2); IS(11, 44100); IS(13, 1600); IS(15, 4);
+        IS(8, 16); IS(9, 32); IS(10, 2); IS(11, 44100); IS(13, 1280); IS(15, 4);
         h.rmask = ~0u; h.info = ~0u;
         r = IOCTL(f, P_HW, &h);
         if (r >= 0) r = IOCTL(f, P_PREP, 0);
         say("prepared "); dec(r); say("\n");
-        for (k = 0; k < 28 && r >= 0; k++) {            /* 28 x 36 ms */
-            for (i = 0; i < 1600; i++, at = (at + 10u) % 441u) {
-                int s = wave[at] * (k == 0 ? i : k == 27 ? 1600 - i : 1600) / 1600;     /* no click at the ends */
+        for (k = 0; k < 35 && r >= 0; k++) {            /* 35 x 29 ms */
+            for (i = 0; i < 1280; i++, at = (at + 10u) % 441u) {
+                int s = wave[at] * (k == 0 ? i : k == 34 ? 1280 - i : 1280) / 1280;     /* no click at the ends */
                 pcm[2 * i] = pcm[2 * i + 1] = (short)s;
             }
-            x.result = 0; x.buf = pcm; x.frames = 1600;
+            x.result = 0; x.buf = pcm; x.frames = 1280;
             r = IOCTL(f, P_WRITE, &x);
             if (k == 10 && r >= 0) {
                 slurp("/proc/asound/sprdphone/sprd-codec", 0);
@@ -129,15 +155,16 @@ static int play(int ctl, int argc, char **argv)
                     CLOSE(mem);
                 }
             }
-            if (k == 16 && r >= 0) slurp("/proc/asound/sprdphone/aud-glb", 1);
+            /* Never read /proc/asound/sprdphone/aud-glb: Samsung's code frees its memory wrongly, which corrupted TWRP's kernel and
+             * restarted the phone (25 December). */
         }
-        say("played "); dec(k); say(" of 28, last "); dec(r); say("\n");
-        { long t[2] = { 0, 160000000L }; sc(162, (long)t, 0, 0, 0, 0, 0); }
+        say("played "); dec(k); say(" of 35, last "); dec(r); say("\n");
+        { long t[2] = { 0, 128000000L }; sc(162, (long)t, 0, 0, 0, 0, 0); }
         IOCTL(f, P_DROP, 0);
     }
     CLOSE(f);
     while (set--) if (IOCTL(ctl, C_WRITE, &old[set]) < 0) say("one control not put back\n");
-    WRITE(1, text[0], len[0]); WRITE(1, text[1], len[1]);
+    WRITE(1, text[0], len[0]);
     say("mixer 0x40020000\n");
     for (i = 4; i < 64; i++) { hex(vbc[i]); say((i & 7) == 7 ? "\n" : " "); }
     return bad || r < 0;
@@ -151,6 +178,11 @@ void go(long *sp)
     ls.space = 400; ls.ids = ids;
     if (ctl < 0 || IOCTL(ctl, C_LIST, &ls) < 0) { say("no sound card\n"); EXIT(1); }
     if (argc > 1 && argv[1][0] == 'l') { list(ctl); r = 0; }
+    else if (argc > 1 && argv[1][0] == 'a') {
+        int f = (int)OPEN("/dev/snd/pcmC2D0p", 1); u32 k;
+        for (k = 0; k < 16; k = k * 2 + 1) (void)accepts(f, k);
+        CLOSE(f); r = 0;
+    }
     else if (argc > 2 && argv[1][0] == 'p') r = play(ctl, argc - 2, argv + 2);
     EXIT(r);
 }
