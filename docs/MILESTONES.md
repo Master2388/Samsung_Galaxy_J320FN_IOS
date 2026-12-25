@@ -201,3 +201,16 @@ Done when: a photo taken in the Camera app is saved and opens in Photos; an SMS 
 Other J3 (2016) variants (Exynos 3475, Snapdragon 410, dual-SIM variants
 beyond what works automatically), and anything that needs Samsung-signed
 bootloader components.
+
+## Out of scope
+
+The port runs iOS 9.3.5 as an iPhone 4s (`iPhone4,1`, A5). What that iPhone and that iOS never had cannot be ported:
+
+| Not possible here | Why |
+|---|---|
+| Metal | needs an iPhone with an A7 or later; iOS draws with OpenGL ES here |
+| Face ID | came with the iPhone X and iOS 11; needs its camera hardware |
+| HEVC video encoding | came with iOS 11 and an A10 or later; the iPhone 4s records H.264 |
+| Apple Pay in Wallet | needs an iPhone 6 or later with Apple's secure chip. Passes and tickets in Wallet are a separate matter: not tested |
+
+Camera, Bluetooth, mobile network and NFC are not in this list: they are planned for M6.
