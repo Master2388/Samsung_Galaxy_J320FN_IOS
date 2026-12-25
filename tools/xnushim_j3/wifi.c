@@ -997,7 +997,11 @@ static void link_gone(uint32_t why)
     post_link(12);
 }
 
-/* Every 5 s while connected: ask the chip for the signal, tell iOS when it changed by 2 dB or more, and at least every 30 s.  A chip that
+/* from disp.c: the screen is off.  Then look less often for data (30 ms, but 1 ms for a while after some came) and for the signal. */
+static volatile uint32_t dark;
+void j3_wifi_dark(uint32_t d) { dark = d; }
+
+/* Every 5 s while connected (30 s while dark): ask the chip for the signal, tell iOS when it changed by 2 dB or more, and at least every 30 s.  A chip that
  * gives no usable answer three times in a row is not asked again until the next connection. */
 static uint32_t ask_signal(void)
 {
@@ -1011,7 +1015,7 @@ static uint32_t ask_signal(void)
         said = 0;
         at = ticks();                   /* first let iOS get its address */
     }
-    if (!link_up || fails >= 3u || ticks() - at < 5000u * 33u)
+    if (!link_up || fails >= 3u || ticks() - at < (dark ? 30000u : 5000u) * 33u)
         return 0;
     at = ticks();
     seen.signal = 0;
@@ -1115,6 +1119,13 @@ static uint32_t run(void)
         return e;
     if ((e = listen(&seen.open_ok, 8000u)))
         return e == 95u ? 96u : e;
+    /* As Samsung's driver does right after opening: power saving.  Without an answer go on as until Run 227.  The upper half of
+     * word 1 shows the answer from here on: 0x100 | its first byte (2 is right), or 0 for none. */
+    e = tell(MSG_SETUP, wcn_may_sleep, sizeof(wcn_may_sleep), 1000u);
+    if (e && e != 95u)
+        return e;
+    w[1] = (w[1] & 0xffffu) | (e ? 0 : seen.answer) << 16;
+    join_info = 0;
     step(19);
     scan_t0 = ticks();
     if ((e = scan()))                   /* one of our own first, so that the list is there when iOS asks */
@@ -1144,7 +1155,7 @@ static uint32_t run(void)
             iosleep(1);                 /* sent below; the chip may have no room yet */
             e = 0;
         } else {
-            iosleep(!link_up ? 30u : ticks() - busy_at < 300u * 33u ? 1u : 10u);
+            iosleep(!link_up ? 30u : ticks() - busy_at < 300u * 33u ? 1u : dark ? 30u : 10u);
             logins->n = 0;
             e = 0;
         }

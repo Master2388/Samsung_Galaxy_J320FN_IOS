@@ -400,6 +400,7 @@ static int vbl_gated_action(void *owner, void *a0, void *a1, void *a2, void *a3)
 extern void j3_smp_publish(void);
 extern void j3_mali_dark(void);
 extern void j3_rest_care(uint32_t dark);
+extern void j3_wifi_dark(uint32_t dark);
 
 /* 60 times a second, only from the tick below */
 static void panel_care(void)
@@ -412,6 +413,7 @@ static void panel_care(void)
     if (ds.dark)
         j3_mali_dark();
     j3_rest_care(ds.dark);
+    j3_wifi_dark(ds.dark);
     now = panel.state | panel.sleeps << 4 | panel.fails << 24 | panel.broken << 31;
     if (now != told || panel.sets != told_sets) {
         told = now;

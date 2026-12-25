@@ -220,6 +220,8 @@ int main(void)
         assert(wcn_msg(p, MSG_OPEN, open, 8, 7) == 76);
         assert(p[0] == 0x004c0100u && p[1] == 0x00081600u && p[15] == 7 && p[16] == p[1] && !memcmp(&p[17], open, 8));
         assert(wcn_msg(p, MSG_CLOSE, open, 1, 0) == 72 && p[18] == 0);
+        assert(wcn_msg(p, MSG_SETUP, wcn_may_sleep, sizeof(wcn_may_sleep), 1) == 76);
+        assert(p[0] == 0x004c0100u && p[1] == 0x00082100u && p[16] == p[1] && p[17] == 0x00042801u && p[18] == 3u);
         memset(rx, 0, sizeof(rx));
         memcpy(b + n, "\x01\x16\x04\x00\x00\x00\x00\x00", 8); n += 8;
         for (k = 0; k < 3; k++) {

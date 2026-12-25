@@ -4,6 +4,7 @@
 #define MSG_SCAN        4u
 #define MSG_OPEN        22u
 #define MSG_CLOSE       23u
+#define MSG_SETUP       33u             /* carries Samsung's setup commands (wlan_cmd_set_cap); its answer starts with 2 = reply */
 #define EV_JOIN         128u
 #define EV_LEFT         129u
 #define EV_SCAN_DONE    130u
@@ -12,6 +13,9 @@
 #define MSG_TX          1024u           /* always sent in pieces of this size */
 #define MSG_RX_MAX      12288u
 #define MSG_DATA        64u             /* longest command */
+
+/* setup command 40 with one word: 3 = the chip may sleep between the network's beacons (Samsung's normal setting), 0 = never */
+static const uint8_t wcn_may_sleep[8] = { 1, 40, 4, 0, 3, 0, 0, 0 };
 
 /* one command with up to MSG_DATA bytes into p, MSG_HEAD + 4 + MSG_DATA bytes; returns the length in whole words */
 static uint32_t wcn_msg(uint32_t *p, uint32_t cmd, const uint8_t *d, uint32_t n, uint32_t count)
