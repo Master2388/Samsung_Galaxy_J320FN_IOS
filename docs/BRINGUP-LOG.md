@@ -5721,7 +5721,7 @@ program that asks is told "unknown product". `VirtualAudio` then uses rule set 0
 
 **Not known yet:** whether SpringBoard asks for the two sounds at all, or whether the sound service refuses them.
 
-## Run 241 (built 25 Dec, KERNEL and SYSTEM, not flashed): who drops the lock click?
+## Run 241 (flashed 25 Dec, KERNEL and SYSTEM, started 21:52:26, result pending): who drops the lock click?
 
 - **Microphone gain:** our device says up to +32 dB, so routes with a microphone are accepted. There is still no real microphone behind it, only silence.
 - **Louder:** the speaker's own step 10 (+6 dB) in place of 9 (+3 dB). That is the default in Samsung's own settings for this phone.
