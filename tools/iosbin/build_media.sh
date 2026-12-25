@@ -22,3 +22,6 @@ python3 "$ROOT/tools/codesign.py" "$OUT/libj3media.dylib" --ident com.j3.media
 "${LD[@]}" -execute -pie -o "$OUT/j3mediad" "$OUT/j3mediad.o" "$OUT/libSystem.B.dylib"
 python3 "$ROOT/tools/codesign.py" "$OUT/j3mediad" --ident com.j3.mediad
 python3 "$DIR/patch_sb_probe.py" "$1" -o "$OUT/mediaserverd" --dylib /usr/lib/libj3media.dylib --ident com.apple.mediaserverd
+"${CC[@]}" -c "$DIR/j3codec.c" -o "$OUT/j3codec.o"
+"${LD[@]}" -bundle -o "$OUT/J3Codec" "$OUT/j3codec.o" "$OUT/libSystem.B.dylib"
+python3 "$ROOT/tools/codesign.py" "$OUT/J3Codec" --ident com.j3.codec

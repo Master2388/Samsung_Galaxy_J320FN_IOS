@@ -80,14 +80,14 @@ static void *watch(void *arg)
 {
     unsigned t, i, self = p_self();
     (void)arg;
-    for (t = 0; t < 40; t++) {
+    for (t = 0; t < 180; t++) {
         unsigned *list = 0, count = 0;
         usleep(t < 10 ? 1000000 : 5000000);
         images();
         if (p_threads(mach_task_self_, &list, &count))
             continue;
         for (i = 0; i < count; i++) {
-            if (list[i] != self && (t == 2 || t == 9 || t == 25 || !i) && !p_stop(list[i])) {
+            if (list[i] != self && (t == 2 || t == 9 || t == 25 || (!i && t % 12 == 0)) && !p_stop(list[i])) {
                 unsigned st[17], n = 17;
                 struct line l = { 0, { 0 } };
                 int kr = p_state(list[i], 1, st, &n);

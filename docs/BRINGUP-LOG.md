@@ -5557,3 +5557,16 @@ Step 3a of `docs/SOUND.md`. No sound is expected; the question is why `mediaserv
   Celestial and MediaToolbox: camera software, not sound. So the missing `Codec` was **not** the reason for that crash.
 
 **Still a guess:** why the HDR code no longer fails; it may need graphics, which did not work then. Not tested: the service with programs using it, and for longer than three minutes.
+
+## Run 233 (built 25 Dec, KERNEL and SYSTEM, not flashed): our own silent sound device
+
+Step 3b of `docs/SOUND.md`.
+
+- New plug-in `/Library/Audio/Plug-Ins/HAL/J3Codec.pdev` (`j3codec.c`, `j3codec.h`): device `Codec`, 16 bit stereo at 44100 Hz, one output of the kind "speaker". It has the same 15 functions as Apple's
+  dummy device and answers the same questions. It takes what iOS wants to play and counts it; nothing goes to the speaker.
+- It logs questions that it cannot answer, what iOS sets, and calls, samples and the loudest value of the sound, to `/var/mobile/Library/Logs/j3media.log`.
+- The helper starts the service two minutes after iOS, as in Run 232, but watches it for 15 minutes (three before), so that apps can use it. SpringBoard still leaves it alone.
+- KERNEL changes only by the list of trusted programs (36). All tests pass, new: `tests/codec_test.c`.
+- **Not proven yet:** that CoreAudio loads the plug-in, that `VirtualAudio` accepts it as the phone's sound chip, and that iOS sends it sound. The order of some arguments when iOS hands over a buffer is
+  taken from the dummy device and logged once.
+

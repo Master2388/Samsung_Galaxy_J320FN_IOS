@@ -51,9 +51,11 @@ b365bcfc9c8428ad7c01bac5b4478ee82e21d691
 0f7322f07ce03694021a19cc9ff41626c574b639
 # /Applications/Maps.app/Maps (Run211: Apple's, loads libj3wifid.dylib)
 af1b6c89c418ff78014991ac4cf3e02a132e78c1
-# /usr/lib/libj3media.dylib (Run232: why the sound service ends)
-5378998bee96f0e049d5a3b4ad197eb3a8f43a4c
-# /usr/libexec/j3mediad (Run232: starts the sound service once)
-788fb0afe7514d59d3a4498c0b10eb54259f6ffa
+# /usr/lib/libj3media.dylib (Run233: why the sound service ends)
+1a99d6859a9a7670b754310e3c88d74aa431cfa5
+# /usr/libexec/j3mediad (Run233: starts the sound service once, 15 minutes)
+774ee00e365df5a96c5db2ff37645ac0a6e9618a
 # /usr/sbin/mediaserverd (Run232: Apple's, loads libj3media.dylib)
 b28956e779ba8c3a085193b8fe219874cdf3b4fe
+# /Library/Audio/Plug-Ins/HAL/J3Codec.pdev/J3Codec (Run233: our sound device, silent)
+a1ce0ae8ce48d2d3a608a072f8e3657b2a9c7648

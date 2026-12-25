@@ -1,0 +1,47 @@
+/* Host test of tools/iosbin/j3codec.h: the answers of our sound device to CoreAudio. */
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+static unsigned text_asked;
+static const void *cc_text(unsigned which) { text_asked |= 1u << which; return "text"; }
+#include "../tools/iosbin/j3codec.h"
+static uint32_t get(uint32_t id, uint32_t what, uint32_t scope, void *to, uint32_t room, uint32_t *n)
+{
+    struct cc_addr a = { what, scope, 0 };
+    return cc_answer(id, &a, room, to, n);
+}
+int main(void)
+{
+    static const uint32_t all[] = { CC('c','l','a','s'), CC('b','c','l','s'), CC('s','t','d','v'), CC('c','s','c','p'), CC('o','w','n','d'), CC('s','t','m','#'),
+        CC('t','r','a','n'), CC('t','e','r','m'), CC('f','s','i','z'), CC('n','s','r','t'), CC('n','s','r','#'), CC('s','f','m','t'), CC('s','f','m','a'),
+        CC('d','c','h','2'), CC('s','r','n','d'), CC('v','d','b','#'), CC('h','i','d','n'), CC('u','i','d',' '), CC('l','n','a','m'), CC('l','i','v','n') };
+    struct { uint32_t pad, guard0; uint32_t w[16], guard1; } b __attribute__((aligned(8)));
+    struct cc_clock c;
+    uint32_t i, id, n, m, v;
+    double d;
+    cc_id.device = 40; cc_id.stream = 41; cc_id.output = 42;
+    for (id = 40; id < 43; id++)
+        for (i = 0; i < sizeof(all) / 4; i++) {
+            memset(&b, 0xa5, sizeof(b));
+            assert(!get(id, all[i], CC_OUT, 0, 0, &n) && n <= sizeof(b.w));
+            assert(!get(id, all[i], CC_OUT, b.w, n, &m) && m == n);     /* the size asked for is enough, and nothing is written beyond it */
+            assert(b.guard0 == 0xa5a5a5a5 && b.guard1 == 0xa5a5a5a5);
+            assert(n == sizeof(b.w) || ((uint8_t *)b.w)[n] == 0xa5);
+            if (n >= 4) assert(get(id, all[i], CC_OUT, b.w, n - 1, &m) == CC_SIZE);
+        }
+    assert(!get(40, CC('c','l','a','s'), 0, &v, 4, &n) && v == CC('a','d','e','v') && !get(41, CC('c','l','a','s'), 0, &v, 4, &n) && v == CC('a','s','t','r'));
+    assert(!get(40, CC('n','s','r','t'), 0, &d, 8, &n) && d == 44100.0 && n == 8);
+    assert(!get(41, CC('s','f','m','t'), 0, b.w, 64, &n) && n == 40 && !memcmp(b.w, &d, 8) && b.w[2] == 0x6c70636d && b.w[4] == b.w[6] && b.w[4] == b.w[7] * b.w[8] / 8);
+    assert(!get(42, CC('v','d','b','#'), 0, b.w, 64, &n) && n == 16 && (memcpy(&d, b.w, 8), d == -60.0));
+    assert(!get(40, CC('s','t','m','#'), CC('i','n','p','t'), 0, 0, &n) && n == 0);     /* no microphone */
+    assert(!get(40, CC('h','i','d','n'), 0, &v, 4, &n) && v == 0);
+    assert(get(99, CC('c','l','a','s'), 0, 0, 0, &n) == CC_OBJECT && get(40, CC('r','t','c','f'), 0, 0, 0, &n) == CC_UNKNOWN);
+    assert(cc_settable(CC('n','s','r','t')) && !cc_settable(CC('u','i','d',' ')));
+    assert(text_asked & 4 && cc_div(1000000007ull * 12345, 12345) == 1000000007ull && cc_div(7, 8) == 0);
+    cc_clock_start(&c, 1000, 125, 3);   /* 24 MHz */
+    assert(c.ticks == 6000000);
+    cc_clock_go(&c, 500); assert(!c.periods);                                           /* never back */
+    cc_clock_go(&c, 1000 + 6000000ull * 7 + 5); assert(c.periods == 7 && c.at == 1000 + 6000000ull * 7);
+    puts("codec ok");
+    return 0;
+}

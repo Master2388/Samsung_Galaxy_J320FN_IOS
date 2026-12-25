@@ -109,12 +109,12 @@ without its clock hangs the processor, so each clock is switched on and checked 
 Values found for this chip: requests 29 (left) and 30 (right); channels 24 and 25, the first with all registers, at `0x20101000` + 0x40 each; one block of 22,080 samples instead of a ring. In
 `APB_EB0`: mixer bit 19, codec 18, link 17; in `APB_RST0` one bit higher each; `VBC_CTRL` bits 4 to 19 = 0 give the mixer to the application processor.
 
-## Step 3 in detail: a sound device for iOS (plan, 25 December; 3a done in Run 232)
+## Step 3 in detail: a sound device for iOS (plan, 25 December; 3a done in Run 232, 3b built as Run 233, not tested)
 
 Read from iOS 9.3.5's own files. Marked where it is a guess.
 
 **The way in: a plug-in instead of a kernel driver.** CoreAudio loads plug-ins named `.pdev` from `/Library/Audio/Plug-Ins/HAL`. Bluetooth, AirPlay and a dummy device (`NullHALPlugin`, 35 KB) are
-built like this. The dummy shows what is needed: 17 functions named `PhysicalDevicePlugIn_…`, one device, one stream and one data source. This replaces the plan of adding an `IOAudio2Device` to
+built like this. The dummy shows what is needed: 15 functions named `PhysicalDevicePlugIn_…`, one device, one stream and one data source. This replaces the plan of adding an `IOAudio2Device` to
 Apple's kernel framework: less to imitate, and a mistake stops one program instead of the phone.
 
 **What iOS looks for.** `VirtualAudio.plugin` makes the volume, routes and mixing, and recognises hardware by the name (UID) of the device: `Codec` is the main one; `Baseband Voice`, `HighlandPark`,
