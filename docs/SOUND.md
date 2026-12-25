@@ -109,7 +109,7 @@ without its clock hangs the processor, so each clock is switched on and checked 
 Values found for this chip: requests 29 (left) and 30 (right); channels 24 and 25, the first with all registers, at `0x20101000` + 0x40 each; one block of 22,080 samples instead of a ring. In
 `APB_EB0`: mixer bit 19, codec 18, link 17; in `APB_RST0` one bit higher each; `VBC_CTRL` bits 4 to 19 = 0 give the mixer to the application processor.
 
-## Step 3 in detail: a sound device for iOS (plan, 25 December; 3a done in Run 232, 3b: device accepted in Run 234, played through in Run 235, samples measured in Run 236, built)
+## Step 3 in detail: a sound device for iOS (plan, 25 December; 3a done in Run 232, 3b: device accepted in Run 234, played through in Run 235, real samples in Run 236; 3c built as Run 237)
 
 Read from iOS 9.3.5's own files. Marked where it is a guess.
 
@@ -124,7 +124,7 @@ Apple's kernel framework: less to imitate, and a mistake stops one program inste
 - `Could not locate codec device` in the lookup is only logged too, but other places give up with an error when there is no codec or no default microphone.
 - What made `mediaserverd` abort in the early runs: an old crash report shows camera software (`HDR.videoprocessor`), not the missing codec. In Run 232 it ran for three minutes without a crash.
 
-**The way of the sound (idea):** the plug-in and our kernel share a ring of memory. The graphics driver already maps such memory into programs (`MALI_CMD_MAP_VA`). The kernel plays the ring with
+**The way of the sound (Run 237):** the plug-in gives each piece to our kernel with a call of the graphics service, and the kernel plays a ring. The first idea, not used: the plug-in and our kernel share a ring of memory. The graphics driver already maps such memory into programs (`MALI_CMD_MAP_VA`). The kernel plays the ring with
 the code of Run 231, repeating instead of once, and publishes how far it is, which the plug-in reports as its clock. Open: whether `mediaserverd` may use the graphics driver's connection.
 
 | Part | What | Done when |

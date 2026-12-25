@@ -52,6 +52,44 @@ int main(void)
         if (i >= SND_SAMPLES - SND_QUIET || !i) assert(!s);
     }
     assert(SND_SAMPLES % 160 == 0 && SND_QUIET >= 480 && SND_SAMPLES * 2 <= 0x10000);
+    {   /* the ring: pieces of 1024 every 1024 samples, with clocks that differ by up to 0.2 %; every sample is played once, in order, then silence */
+        static volatile uint32_t mem[RING_LEN / 2];
+        struct snd_ring r;
+        int ppm, pass;
+        for (ppm = -2000; ppm <= 1000; ppm += 250) {
+            int16_t in[1024];
+            uint32_t t, at = 0, sent = 0, jumps = 0, heard = 0;
+            double due = 0;
+            int last = 0;
+            ring_reset(&r, mem);
+            for (t = 0; t < 4000; t++) {
+                uint32_t k;
+                if (t < 3900) {
+                    for (k = 0; k < 1024; k++) in[k] = (int16_t)(1000 + (sent + k) % 30000);
+                    assert(!ring_put(&r, in, 1024)); sent += 1024;
+                }
+                for (due += 1024.0 * (1 + ppm / 1e6); due >= 160; due -= 160) {        /* the DMA takes blocks of 160 */
+                    for (k = 0; k < 160; k++, at = (at + 1) % RING_LEN) {
+                        int v = (int16_t)(mem[at / 2] >> (at & 1 ? 16 : 0));
+                        assert(v <= SND_PEAK);
+                        if (v) { heard++; if (last && v != last && v != last + 1 && v > 300) jumps++; last = v; }
+                        else if (t < 3890 && heard) assert(!"hole");
+                        if (t > 3960) assert(!v);
+                    }
+                }
+                ring_track(&r, at);
+                assert(r.lead <= RING_LEN - RING_ROOM && r.put % 2 == 0);
+            }
+            assert(!r.holes && !r.lost && heard > 3890u * 1024u && jumps <= r.nudged);
+            assert(ppm > -2000 && ppm < 500 ? 1 : r.nudged > 0);     /* small differences stay inside the band */
+        }
+        ring_reset(&r, mem);                    /* nobody plays: full, not overwritten */
+        { int16_t in[1024]; for (pass = 0; pass < 1024; pass++) in[pass] = -32768; for (pass = 0; pass < 20; pass++) (void)ring_put(&r, in, 1024); }
+        assert(r.lost && (int16_t)mem[RING_GAP / 2] == -SND_PEAK && !mem[0]);
+        ring_track(&r, RING_LEN + 5); assert(!r.play);          /* nonsense from the chip changes nothing */
+        ring_track(&r, r.put); assert(!r.lead && !mem[RING_GAP / 2]);
+        { int16_t in[2] = { 100, -100 }; assert(!ring_put(&r, in, 2) && r.holes == 1 && ring_put(&r, in, 1)); }
+    }
     puts("sound ok");
     return 0;
 }

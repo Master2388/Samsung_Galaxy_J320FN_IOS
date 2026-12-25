@@ -1,5 +1,6 @@
 /* /Library/Audio/Plug-Ins/HAL/J3Codec.pdev (Run 233): the sound device "Codec", the name under which iOS looks for the phone's sound chip.
- * CoreAudio loads it into mediaserverd.  Silent so far: it takes what iOS wants to play and measures it, and its
+ * CoreAudio loads it into mediaserverd.  It mixes what iOS wants to play to one channel and gives it
+ * to our kernel, which owns the speaker and limits the level (Run 237, tools/xnushim_j3/sound.c).  The volume that iOS sets is only logged so far.  Its
  * microphone gives silence (Run 234; iOS wants one).  The samples come with WriteToStream, in CoreAudio's own buffer; nothing calls
  * AcquireIOBufferForStream (Run 235).  Log: the program's error output
  * (j3media.log), with every question that it could not answer. */
@@ -51,6 +52,47 @@ static void not_known(uint32_t id, const struct cc_addr *a, const char *how)
         seen[asked++] = a->what ^ id << 1;
         say(how, v, 4, 2);
     }
+}
+
+/* A call to our kernel: selector 53 of the graphics service (tools/xnushim_j3/mali.c).  op: 0 stop, 1 start, 2 samples. */
+static uint32_t speaker, told[4];
+static int (*k_call)(uint32_t, uint32_t, const uint64_t *, uint32_t, const void *, uint32_t, uint64_t *, uint32_t *, void *, uint32_t *);
+static void speaker_open(void)
+{
+    static uint32_t tries;
+    void *d = (void *)-2, *(*matching)(const char *);
+    uint32_t (*find)(uint32_t, void *), svc, w[2] = { 0, 0 };
+    int (*open)(uint32_t, uint32_t, uint32_t, uint32_t *);
+    if (speaker || !my_task || tries >= 5)
+        return;
+    tries++;
+    *(void **)&matching = dlsym(d, "IOServiceMatching");
+    *(void **)&find = dlsym(d, "IOServiceGetMatchingService");
+    *(void **)&open = dlsym(d, "IOServiceOpen");
+    *(void **)&k_call = dlsym(d, "IOConnectCallMethod");
+    if (!matching || !find || !open || !k_call) {
+        say("J3C no IOKit", 0, 0, 0);
+        return;
+    }
+    w[0] = svc = find(0, matching("SGXDriver543"));
+    if (svc)
+        w[1] = (uint32_t)open(svc, *my_task, 0, &speaker);
+    say("J3C speaker", w, 2, 0);
+}
+static void speaker_call(uint32_t op, const void *pcm, uint32_t bytes)
+{
+    static uint32_t errors;
+    uint64_t in = op, out[4] = { 0, 0, 0, 0 };
+    uint32_t n = 4, i, e;
+    if (!speaker)
+        return;
+    e = (uint32_t)k_call(speaker, 53, &in, 1, pcm, bytes, out, &n, 0, 0);
+    if (e) {
+        if (errors++ < 8) say("J3C speaker error", (const uint32_t[2]) { op, e }, 2, 0);
+        return;
+    }
+    for (i = 0; i < 4; i++)
+        told[i] = (uint32_t)out[i];
 }
 
 int PhysicalDevicePlugIn_Initialize(struct host *h)
@@ -117,6 +159,10 @@ int PhysicalDevicePlugIn_ObjectSetPropertyData(uint32_t id, const struct cc_addr
     static uint32_t runs;
     if (a->what == CC('g', 'o', 'i', 'n')) {
         uint32_t r[8] = { w[4], runs++, (uint32_t)p_now(), calls[0], taken[0], calls[1], taken[1], loudest };
+        if (n >= 4 && v) {
+            if (w[4]) speaker_open();
+            speaker_call(w[4] != 0, 0, 0);
+        }
         if (runs < 200) say("J3C run", r, 8, 0);        /* on or off, how often, ticks, then calls and samples so far: played, recorded */
     } else if (said < 40) { said++; say("J3C set", w, 5, 2); }
     return (int)cc_set(id, a, n, v);
@@ -173,6 +219,12 @@ static int transfer(uint32_t in, uint32_t id, uint32_t stream, uint32_t frames, 
             ((volatile uint32_t *)buf)[i] = 0;
         return 0;
     }
+    for (i = 0; speaker && !cc_now.mute && i + 2 <= frames; i += 1024) {
+        int16_t one[1024];
+        uint32_t k = frames - i > 1024 ? 1024 : (frames - i) & ~1u;
+        cc_mono(one, buf + i, k);
+        speaker_call(2, one, k * 2);
+    }
     i = cc_loudest(buf, frames);
     if (i > loudest)
         loudest = i;
@@ -180,9 +232,9 @@ static int transfer(uint32_t in, uint32_t id, uint32_t stream, uint32_t frames, 
         heard++;
         say("J3C samples", buf + (frames > 8 ? frames - 8 : 0), frames > 8 ? 8 : frames, 0);
     }
-    if (!(calls[0] & 255)) {            /* now and then: ticks, calls, samples, loudest since the last line, place */
-        uint32_t w[6] = { (uint32_t)p_now(), calls[0], taken[0], loudest, frames, when ? (uint32_t)*when : 0 };
-        say("J3C sound", w, 6, 0);
+    if (!(calls[0] & 255)) {            /* now and then: ticks, calls, loudest since the last line, size, place, then what the kernel said */
+        uint32_t w[9] = { (uint32_t)p_now(), calls[0], loudest, frames, when ? (uint32_t)*when : 0, told[0], told[1], told[2], told[3] };
+        say("J3C sound", w, 9, 0);
         loudest = 0;
     }
     return 0;

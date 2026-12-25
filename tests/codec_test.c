@@ -62,6 +62,8 @@ int main(void)
     assert(text_asked & 4 && cc_div(1000000007ull * 12345, 12345) == 1000000007ull && cc_div(7, 8) == 0);
     {
         const uint32_t some[3] = { 0, 0x0005fffdu, 0x80000001u };
+        int16_t m[3];
+        cc_mono(m, some, 3); assert(m[0] == 0 && m[1] == 1 && m[2] == -16383);
         assert(cc_loudest(some, 1) == 0 && cc_loudest(some, 2) == 5 && cc_loudest(some, 3) == 32768 && cc_loudest(some, 0) == 0);
     }
     cc_clock_start(&c, 1000, 125, 3);   /* 24 MHz */

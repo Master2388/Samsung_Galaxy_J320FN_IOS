@@ -5616,10 +5616,31 @@ Step 3b of `docs/SOUND.md`.
 
 **Not known:** what "Category crnp is not supported" / "Route change failed: noct" means. It comes in bursts from 20:03:18 on, and does not stop the device from being started.
 
-## Run 236 (flashed 25 Dec, KERNEL and SYSTEM, started 20:13:36, result pending): the sound device takes the samples
+## Run 236 (flashed 25 Dec, KERNEL and SYSTEM, started 20:13:36; real sound arrives): the sound device takes the samples
 
 - `WriteToStream` measures the samples from CoreAudio's buffer (loudest, count, first real ones for the format, place in time); `ReadFromStream` fills the microphone's buffer with silence.
 - Each new buffer address is first tried by the kernel (`vm_read_overwrite`), so that a wrong guess is a log line (`J3C bad buffer`) and not a crash.
 - Lines have the timer's ticks (32768 per second), to compare our clock with the samples.
 - Still silent, still 15 minutes, SpringBoard still leaves the service alone. KERNEL changes only by one hash.
 - **Not proven yet:** that the samples are real sound in the format that we ask for (16 bit stereo, 44100 Hz).
+
+**Result (user):** as the runs before, nothing unusual.
+
+**Proven by the logs (var237):**
+
+- **iOS's sound arrives in our device:** 3,256 pieces of 1,024 samples in three stretches, no bad buffer. The loudest sample in each stretch of the log lies between 0x2736 and 0x39f0 (up to 45 % of full scale).
+- **The speed is right:** 262,144 samples in 194,780 ticks of the 32,768 Hz timer = 44,100 per second.
+- The format is 16 bit: read as floating point, such values could not stay that small.
+- The microphone was never asked (0 calls).
+
+**Still open:** "Category crnp is not supported" as before.
+
+## Run 237 (built 25 Dec, KERNEL and SYSTEM, not flashed): iOS's sound to the speaker
+
+- The plug-in mixes both sides to one and gives each piece to our kernel with a call of the graphics service (selector 53, only for `mediaserverd`). No shared memory needed.
+- The kernel puts it into a ring of 0.46 s, which two DMA channels play without end, with a list in memory as in Samsung's driver. A thread of its own switches the hardware on (as in Run 231) and off after 1.5 s without data, and wipes what
+  was played, so that nothing repeats. Small differences between the clocks are corrected by two samples at a time.
+- **Level:** full scale becomes 8,000 of 32,768, the peak of the test beep; the kernel does that, so the plug-in cannot go around it. The volume set by iOS is not used yet.
+- `tests/sound_test.c` plays 4 million samples through the ring for each of 13 clock differences, up to 0.2 %.
+- Service still 15 minutes, SpringBoard still leaves it alone.
+- **Not proven yet:** whether `mediaserverd` may open the graphics service, the DMA list on this chip from our kernel, and that it is heard.

@@ -1,5 +1,5 @@
 /*
- * Speaker.  Run 231: one beep of half a second from our own kernel, a second after the motor's test buzz.  No interrupts: two DMA channels
+ * Speaker.  iOS's sound since Run 237, at the end of this file.  Run 231: one beep of half a second from our own kernel, a second after the motor's test buzz.  No interrupts: two DMA channels
  * each take one block of samples to the mixer (left, right), and everything is switched off again.
  */
 #include <stdint.h>
@@ -121,13 +121,9 @@ static void data_off(void)
         wr(ahb + REG_CLR, DMA_EB);
 }
 
-/*
- * Result for the log.  Bits 0-3: 0 all steps done, 1 no registers, 2 supplies, 3 main chip, 4 way to the speaker, 5 amplifier.
- * Bit 4: steps for switching off failed.  Bit 5: the mixer's counter ran.  Bits 6, 7: left, right channel took all samples.
- */
-uint32_t j3_sound_beep(void)
+/* 0 = on, amplifier too; else the part that failed: 1 no registers, 2 supplies, 3 main chip, 4 way to the speaker, 5 amplifier */
+static uint32_t power_on(void)
 {
-    uint32_t r = 0, i, c;
     if (!aon) aon = ml_io_map(AON_PA, 0x4000u);
     if (!ahb) ahb = ml_io_map(AHB_PA, 0x3000u);
     if (!dma) dma = ml_io_map(DMA_PA, 0x4000u);
@@ -135,17 +131,44 @@ uint32_t j3_sound_beep(void)
     if (!vbc) vbc = ml_io_map(VBC_PA, 0x1000u);
     if (!aon || !ahb || !dma || !dig || !vbc)
         return 1u;
-    snd_tone((volatile uint32_t *)BUF_PA);
     playing = 1;
     if (snd_run(snd_supply, SND_N(snd_supply), 1))
-        r = 2u;
-    else if (main_on())
-        r = 3u;
-    else if (snd_run(snd_path, SND_N(snd_path), 1))
-        r = 4u;
-    else if (snd_run(snd_amp_on, SND_N(snd_amp_on), 1))
-        r = 5u;
-    else {
+        return 2u;
+    if (main_on())
+        return 3u;
+    if (snd_run(snd_path, SND_N(snd_path), 1))
+        return 4u;
+    return snd_run(snd_amp_on, SND_N(snd_amp_on), 1) ? 5u : 0;
+}
+
+/* r = what power_on said; 0 = every step worked */
+static uint32_t power_off(uint32_t r)
+{
+    uint32_t bad;
+    if (r == 1u)
+        return 0;
+    bad = snd_run(snd_off, SND_N(snd_off), 0);
+    playing = 0;
+    if (!r)
+        data_off();
+    if (r != 2u) {
+        if ((rd(aon) & (EB_AUD | EB_VBC)) == (EB_AUD | EB_VBC))
+            upd(dig, 1u, 0);
+        wr(aon + REG_CLR, EB_AUD | EB_VBC);
+    }
+    return bad;
+}
+
+/*
+ * Result for the log.  Bits 0-3: power_on.  Bit 4: steps for switching off failed.  Bit 5: the mixer's counter ran.
+ * Bits 6, 7: left, right channel took all samples.
+ */
+uint32_t j3_sound_beep(void)
+{
+    uint32_t r, i, c;
+    snd_tone((volatile uint32_t *)BUF_PA);
+    r = power_on();
+    if (!r) {
         data_on();
         c = rd(vbc + 0x20u);
         for (i = 0; i < 60u; i++) {             /* 0.6 s: the tone and a little more */
@@ -157,17 +180,143 @@ uint32_t j3_sound_beep(void)
             if (rd(chan(i) + 0x10u) >= BUF_PA + SND_SAMPLES * 2u - 640u || !(rd(chan(i) + 0x08u) & 1u))
                 r |= 1u << (6u + i);
     }
-    if (snd_run(snd_off, SND_N(snd_off), 0))
+    if (power_off(r & 0xfu))
         r |= 1u << 4;
-    playing = 0;
-    if ((r & 0xfu) == 0)
-        data_off();
-    if ((r & 0xfu) != 2u) {
-        if ((rd(aon) & (EB_AUD | EB_VBC)) == (EB_AUD | EB_VBC))
-            upd(dig, 1u, 0);
-        wr(aon + REG_CLR, EB_AUD | EB_VBC);
-    }
     return r;
+}
+
+/*
+ * iOS's sound (Run 237).  The plug-in J3Codec in mediaserverd gives pieces of samples with a call of the graphics service (mali.c,
+ * selector 53).  The hardware is switched on and off by a thread of its own, because that takes time and the plug-in may not wait.
+ */
+#define iolock_alloc  ((void *(*)(void))0x8032969d)
+#define iolock_mach   ((void *(*)(void *))0x80329749)
+#define mtx_lock      ((void (*)(void *))0x800c2ae9)
+#define mtx_unlock    ((void (*)(void *))0x800c2b79)
+#define mtx_sleep     ((int (*)(void *, uint32_t, void *, uint32_t))0x80026db9)
+#define wakeup        ((int (*)(void *, int, int))0x8002ca11)
+#define thread_start  ((int (*)(void (*)(void *, int), void *, void **))0x80042c15)
+#define NODE_PA       (BUF_PA + 0xa000u)        /* behind the ring: the DMA's list, two pieces for each side that point at each other */
+#define TICK_MS       20u
+#define QUIET_OFF     75u                       /* 1.5 s without data: off */
+#define MAX_FAILS     3u
+_Static_assert(RING_LEN * 2u <= 0xa000u && RING_LEN % 320u == 0, "ring");
+
+enum { OFF, STARTING, ON, STOPPING };
+static struct snd_ring ring;
+static void *lock;
+static volatile uint32_t state, want, quiet, fails, last_err, starts;
+
+/* As Samsung's driver: the channel itself only knows where the list is. */
+static void ring_on(void)
+{
+    uint32_t i, k, m;
+    dma_was = rd(ahb) & DMA_EB;
+    wr(ahb + REG_SET, DMA_EB);
+    for (i = 0; i < 2u; i++) {
+        uintptr_t c = chan(i);
+        for (k = 0; k < 2u; k++) {
+            volatile uint32_t *n = (volatile uint32_t *)(NODE_PA + (i * 2u + k) * 0x40u);
+            for (m = 0; m < 16u; m++)
+                n[m] = 0;
+            n[2] = 1u << 12 | 1u << 4;
+            n[4] = BUF_PA + k * RING_LEN;       /* half of the ring, in bytes */
+            n[5] = VBC_PA + 4u * i;
+            n[6] = 1u << 30 | 1u << 28 | 1u << 21 | 1u << 20 | 320u;
+            n[7] = RING_LEN;
+            n[8] = RING_LEN;
+            n[9] = 2u;
+            n[12] = NODE_PA + (i * 2u + (k ^ 1u)) * 0x40u + 0x10u;
+        }
+        for (m = 0; m < 0x40u; m += 4u)
+            wr(c + m, 0);
+        wr(c + 0x08u, 1u << 12 | 1u << 4);
+        wr(c + 0x10u, BUF_PA);
+        wr(c + 0x14u, VBC_PA + 4u * i);
+        wr(c + 0x30u, NODE_PA + i * 0x80u + 0x10u);
+        wr(dma + 0x2000u + 4u * (UID_DA0 + i - 1u), CH + i + 1u);
+        wr(c + 0x08u, 1u << 12 | 1u << 4 | 1u);
+    }
+    upd(vbc + 0x18u, 3u << 13 | 1u << 15, 3u << 13 | 1u << 15);
+}
+
+static void speaker(void *arg, int x)
+{
+    uint32_t r;
+    (void)arg; (void)x;
+    mtx_lock(lock);
+    for (;;) {
+        while (!want)
+            mtx_sleep(lock, 0, (void *)&want, 0);
+        want = quiet = 0;
+        ring_reset(&ring, (volatile uint32_t *)BUF_PA);
+        state = STARTING;
+        starts++;
+        mtx_unlock(lock);
+        r = power_on();
+        mtx_lock(lock);
+        if (r) {
+            last_err = r;
+            fails++;
+        } else {
+            ring_on();
+            state = ON;
+            while (quiet++ < QUIET_OFF) {
+                mtx_unlock(lock);
+                iosleep(TICK_MS);
+                mtx_lock(lock);
+                ring_track(&ring, (rd(chan(0) + 0x10u) - BUF_PA) / 2u);
+            }
+        }
+        state = STOPPING;
+        mtx_unlock(lock);
+        if (power_off(r))
+            last_err |= 1u << 4;
+        mtx_lock(lock);
+        state = OFF;
+    }
+}
+
+/* op: 0 iOS stops playing, 1 it starts, 2 samples.  out (4): state and errors, samples ahead, holes and lost pieces, starts and corrections. */
+int j3_sound_call(uint32_t op, const int16_t *pcm, uint32_t bytes, uint64_t *out)
+{
+    static void *th;
+    int e = 0;
+    if (!lock) {
+        void *l = op == 1u ? iolock_alloc() : 0;
+        if (!l)
+            return -1;
+        lock = iolock_mach(l);
+        if (thread_start(speaker, 0, &th)) {
+            fails = MAX_FAILS;
+            last_err = 0xfu;
+        }
+    }
+    mtx_lock(lock);
+    if (!op) {
+        if (quiet < QUIET_OFF - 25u)
+            quiet = QUIET_OFF - 25u;            /* what is in the ring is still played */
+    } else if (fails < MAX_FAILS) {
+        quiet = 0;
+        if (state == OFF || state == STOPPING) {
+            want = 1;
+            wakeup((void *)&want, 0, 0);
+        } else if (op == 2u) {
+            if (state == ON)
+                ring_track(&ring, (rd(chan(0) + 0x10u) - BUF_PA) / 2u);
+            e = ring_put(&ring, pcm, bytes / 2u);
+        }
+    } else {
+        e = -1;
+    }
+    if (out) {
+        out[0] = state | last_err << 8 | fails << 16;
+        out[1] = ring.lead;
+        out[2] = ring.holes << 16 | (ring.lost & 0xffffu);
+        out[3] = starts << 16 | (ring.nudged & 0xffffu);
+    }
+    mtx_unlock(lock);
+    return e;
 }
 
 /* before a restart or power-off: the power chip keeps its settings */

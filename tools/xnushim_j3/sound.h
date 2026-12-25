@@ -118,3 +118,84 @@ static void snd_tone(volatile uint32_t *out)
             half = (uint32_t)v & 0xffffu;
     }
 }
+
+/*
+ * iOS's sound (Run 237): a ring that the DMA plays without end.  All counts are samples, one channel, two in a word; the memory is not cached and
+ * takes whole words only.  What was played is wiped, so that nothing is heard twice when no more data comes.
+ */
+#define RING_LEN   20480u               /* 0.46 s, 128 blocks of 160 */
+#define RING_GAP   2048u                /* silence before the first sound, and after a hole */
+#define RING_LOW   1536u                /* the two clocks differ a little: below LOW a pair is played twice, above HIGH one is left out */
+#define RING_HIGH  8192u
+#define RING_ROOM  4096u                /* stays free: played, but maybe not wiped yet */
+struct snd_ring { volatile uint32_t *buf; uint32_t play, put, lead, dirty, holes, lost, nudged; };
+
+static void ring_reset(struct snd_ring *r, volatile uint32_t *buf)
+{
+    uint32_t i;
+    for (i = 0; i < RING_LEN / 2u; i++)
+        buf[i] = 0;
+    r->buf = buf;
+    r->play = r->dirty = r->holes = r->lost = r->nudged = 0;
+    r->put = r->lead = RING_GAP;
+}
+
+/* at = where the DMA reads now */
+static void ring_track(struct snd_ring *r, uint32_t at)
+{
+    uint32_t d, i;
+    if (at > RING_LEN)
+        return;
+    at = at == RING_LEN ? 0 : at & ~1u;
+    d = (at + RING_LEN - r->play) % RING_LEN;
+    r->dirty += d;
+    if (r->dirty > RING_LEN)
+        r->dirty = RING_LEN;
+    r->play = at;
+    if (d >= r->lead) {                 /* everything played */
+        r->lead = 0;
+        r->put = at;
+    } else {
+        r->lead -= d;
+    }
+    for (i = (at + RING_LEN - r->dirty) % RING_LEN; r->dirty; r->dirty -= 2u) {
+        r->buf[i >> 1] = 0;
+        i = (i + 2u) % RING_LEN;
+    }
+}
+
+/* n = even.  The level is limited here, for everybody: full scale becomes SND_PEAK. */
+static uint32_t ring_level(const int16_t *s)
+{
+    int32_t a = s[0] * SND_PEAK / 32768, b = s[1] * SND_PEAK / 32768;
+    return ((uint32_t)a & 0xffffu) | (uint32_t)b << 16;
+}
+static int ring_put(struct snd_ring *r, const int16_t *s, uint32_t n)
+{
+    uint32_t i;
+    if (!r->lead) {
+        r->holes++;
+        r->lead = RING_GAP;
+        r->put = (r->play + RING_GAP) % RING_LEN;
+    }
+    if (n & 1u || r->lead + n + 2u > RING_LEN - RING_ROOM) {
+        r->lost++;
+        return -1;
+    }
+    if (n > 2u && r->lead > RING_HIGH) {
+        n -= 2u;
+        r->nudged++;
+    }
+    for (i = 0; i < n; i += 2u) {
+        r->buf[r->put >> 1] = ring_level(s + i);
+        r->put = (r->put + 2u) % RING_LEN;
+    }
+    if (n && r->lead < RING_LOW) {
+        r->buf[r->put >> 1] = ring_level(s + n - 2u);
+        r->put = (r->put + 2u) % RING_LEN;
+        n += 2u;
+        r->nudged++;
+    }
+    r->lead += n;
+    return 0;
+}

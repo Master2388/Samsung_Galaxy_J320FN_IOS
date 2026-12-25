@@ -718,7 +718,8 @@ static int allowed(void)
 extern int j3_torch_set(uint32_t want);
 extern void j3_bright_set(uint32_t level);
 extern void j3_power_read(uint64_t *out);
-static void *torch_uc;
+extern int j3_sound_call(uint32_t op, const int16_t *pcm, uint32_t bytes, uint64_t *out);
+static void *torch_uc, *sound_uc;
 
 static uint32_t part_len(int s) { return J3_GL >= 2 && !s ? BB_SLOTS * APP_POOL : client[s].parts > 1u ? client[s].parts * APP_POOL : APP_POOL; }
 
@@ -952,6 +953,10 @@ void exy_mali_uc_stop(void *self, void *provider)
         torch_uc = 0;
         j3_torch_set(0);
     }
+    if (self == sound_uc) {             /* the sound service is gone */
+        sound_uc = 0;
+        (void)j3_sound_call(0, 0, 0, 0);
+    }
     if (ready) {
         mtx_lock(mtx);
         s = slot_of(self, 0);
@@ -1026,6 +1031,17 @@ uint32_t exy_mali_external_method(void *self, uint32_t sel, struct ext_args *a, 
             return KR_BAD_ARG;
         torch_uc = self;
         return j3_torch_set((uint32_t)a->scalar_in[0]) ? KR_IO : KR_OK;
+    }
+    if (sel == 53u) {                   /* sound, for J3Codec: 0 stop, 1 start, 2 samples (16 bit, one channel, 44100 Hz) */
+        uint32_t op;
+        if (!is_named("mediaserverd", 13u) || !a->scalar_in || a->scalar_in_cnt < 1u || !a->scalar_out || a->scalar_out_cnt < 4u)
+            return KR_BAD_ARG;
+        op = (uint32_t)a->scalar_in[0];
+        if (op > 2u || (op == 2u && (!a->struct_in || !a->struct_in_cnt || a->struct_in_cnt > 2048u || a->struct_in_cnt & 3u)))
+            return KR_BAD_ARG;
+        sound_uc = self;
+        a->scalar_out_cnt = 4;
+        return j3_sound_call(op, a->struct_in, a->struct_in_cnt, a->scalar_out) ? KR_IO : KR_OK;
     }
     if (sel == 52u) {                   /* what is switched on: read only */
         if (allowed() != 2 || !a->scalar_out || a->scalar_out_cnt < 16u)
