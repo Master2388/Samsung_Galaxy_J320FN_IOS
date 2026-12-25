@@ -5635,7 +5635,7 @@ Step 3b of `docs/SOUND.md`.
 
 **Still open:** "Category crnp is not supported" as before.
 
-## Run 237 (flashed 25 Dec, KERNEL and SYSTEM, started 20:29:32, result pending): iOS's sound to the speaker
+## Run 237 (flashed 25 Dec, KERNEL and SYSTEM, started 20:29:32; iOS is heard): iOS's sound to the speaker
 
 - The plug-in mixes both sides to one and gives each piece to our kernel with a call of the graphics service (selector 53, only for `mediaserverd`). No shared memory needed.
 - The kernel puts it into a ring of 0.46 s, which two DMA channels play without end, with a list in memory as in Samsung's driver. A thread of its own switches the hardware on (as in Run 231) and off after 1.5 s without data, and wipes what
@@ -5644,3 +5644,17 @@ Step 3b of `docs/SOUND.md`.
 - `tests/sound_test.c` plays 4 million samples through the ring for each of 13 clock differences, up to 0.2 %.
 - Service still 15 minutes, SpringBoard still leaves it alone.
 - **Not proven yet:** whether `mediaserverd` may open the graphics service, the DMA list on this chip from our kernel, and that it is heard.
+
+**Result (user):** the sound was quiet but clear. Ringtones and key clicks all worked, nothing unexpected.
+
+**Proven by the user and the logs (var238):**
+
+- **iOS plays sound through the phone's speaker**, for the first time. Milestone 3c is done.
+- `mediaserverd` may open the graphics service; no call failed.
+- The kernel's ring ran in three stretches (4,460 pieces of 1,024 samples): no piece lost, the lead steady at 0xbe0 to 0xfe0 samples (0.07 to 0.09 s), no clock correction needed. The DMA list works.
+- Switching off after 1.5 s without data and on again works: 3 starts, no errors.
+- One hole of silence, between two ringtones 0.5 s apart; expected, iOS had stopped the device in between.
+
+**Why it is quiet:** the kernel turns full scale into 8,000 of 32,768, and iOS's loudest sample was 0x3de4 (48 %), so the speaker got at most about 3,900, half of the test beep.
+
+**Not done:** iOS's volume (it asks for -30 dB, which is not applied), sounds from SpringBoard, sound after the first 15 minutes.
