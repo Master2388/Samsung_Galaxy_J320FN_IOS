@@ -158,6 +158,16 @@ int j3_pmic_write(uint32_t off, uint32_t v)
     return ok && !j3_pmic_read(off, &got) && got == v ? 0 : -1;
 }
 
+#define OFF_READ  j3_pmic_read
+#define OFF_WRITE j3_pmic_write
+#include "pwroff.h"
+/* comes back only if it did not work */
+void j3_power_off(void)
+{
+    if (adi)
+        (void)power_off_steps();
+}
+
 /* 3.0 V first, then on; only the vddsim2 bits change. */
 static int tp_power(void)
 {

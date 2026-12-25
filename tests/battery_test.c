@@ -20,6 +20,25 @@ int main(void)
     assert(j3_bat_percent(4285, 0) == 100 && j3_bat_percent(4400, 0) == 100);
     assert(j3_bat_percent(3838, 0) == 50 && j3_bat_percent(3400, 0) == 0);
     assert(j3_bat_percent(3000, 0) == 0);
+    {   /* empty: only below the limit, for 30 s, without a charger; a short load or a wrong reading does not count */
+        struct bat_guard g = {0};
+        int i;
+        for (i = 0; i < 1000; i++)
+            assert(!j3_bat_guard(&g, 3401, 0, 5000, 0) && !j3_bat_guard(&g, 3300, -500, 5000, 0));
+        for (i = 0; i < 1000; i++)
+            assert(!j3_bat_guard(&g, 0, 0, 5000, 0) && !j3_bat_guard(&g, 3000, 0, 5000, ST_VBUS));
+        for (i = 0; i < 1000; i++)      /* five low readings, then a good one */
+            assert(!j3_bat_guard(&g, i % 6 == 5 ? 3500 : 3200, 0, 5000, 0));
+        g = (struct bat_guard){0};
+        assert(!j3_bat_guard(&g, 3300, 0, 0xffffffffu, 0));     /* one reading is never enough */
+        for (i = 1; i < 5; i++)
+            assert(j3_bat_guard(&g, 3300, 0, 20000, 0) == (i == 4));
+        for (i = 0; i < 100; i++)       /* stays, but the power goes off only when it is really low */
+            assert(j3_bat_guard(&g, 3390, 0, 5000, 0) == 1 && j3_bat_guard(&g, 3260, 0, 5000, 0) == 1);
+        for (i = 0; i < 12; i++)
+            assert(j3_bat_guard(&g, 3200, 0, 5000, 0) == (i == 11 ? 2u : 1u));
+        assert(j3_bat_guard(&g, 3200, 300, 5000, ST_VBUS) == 0 && j3_bat_guard(&g, 3200, 0, 5000, 0) == 0);
+    }
     /* same battery: sagging under load, lifted while charging */
     assert(j3_bat_percent(3838 - 115, -500) == 50 && j3_bat_percent(3838 + 230, 1000) == 50);
     for (mv = 3300; mv <= 4350; mv++) {

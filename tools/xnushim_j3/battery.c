@@ -79,6 +79,35 @@ int32_t j3_bat_level(struct bat_level *l, int32_t mv, int32_t ma, uint32_t ms, u
     return l->shown;
 }
 
+/* Is the battery empty?  1 = tell iOS, which then shuts down at once; 2 = iOS did not, switch the power off here.  Only without a
+ * charger, only after the voltage has been too low for a while, and with the drop from the present current taken out, so that a short load
+ * does not count.  In all runs until 227 that voltage was never below 3.76 V in normal use; in the night the battery ran empty it passed
+ * 3.40 V 19 minutes and 3.25 V about 10 minutes before the end.  1 stays until a charger is connected. */
+#define EMPTY_MV    3400
+#define EMPTY_MS    30000u
+#define DEAD_MV     3250
+#define DEAD_MS     60000u
+struct bat_guard { uint32_t empty_ms, dead_ms, state; };
+uint32_t j3_bat_guard(struct bat_guard *g, int32_t mv, int32_t ma, uint32_t ms, uint32_t st)
+{
+    int32_t v = mv - ma * BAT_RINT_MOHM / 1000;
+    if (st & ST_VBUS) {
+        g->empty_ms = g->dead_ms = g->state = 0;
+        return 0;
+    }
+    if (mv < 2500 || mv > 4500)         /* no such battery: a wrong reading */
+        return g->state;
+    if (ms > 6000u)
+        ms = 6000u;                     /* at least five readings */
+    g->empty_ms = v < EMPTY_MV ? g->empty_ms + ms : 0;
+    g->dead_ms = v < DEAD_MV ? g->dead_ms + ms : 0;
+    if (g->empty_ms >= EMPTY_MS && !g->state)
+        g->state = 1;
+    if (g->state && g->dead_ms >= DEAD_MS)
+        g->state = 2;
+    return g->state;
+}
+
 /* Torch: registers 14 (boost voltage), 12 (current), 09 (mode), 0f (light), as leds-sm5701.c and
  * sm5701_core.c do.  Values for one register: keep the other bits.  want is the current step + 1, 0 = off;
  * step n is (n + 1) * 10 mA.  mode0 is the mode before the torch was first used. */
@@ -97,7 +126,7 @@ uint32_t j3_torch_reg(uint32_t reg, uint32_t old, uint32_t want, uint32_t usb, u
 }
 
 /* In the commpage below the touch data; tools/iosbin/j3probe.c logs it.  seq is odd while the
- * kernel is writing.  err: 1 gauge read, 2 gauge switched off, 4 I2C mapping, 8 charger read. */
+ * kernel is writing.  err: 1 << 16 iOS was told that the battery is empty, 2 << 16 switched off here, 1 gauge read, 2 gauge switched off, 4 I2C mapping, 8 charger read. */
 #define BAT_SHARE_OFF 0xd00u
 #define BAT_MAGIC     0x4a334254u /* J3BT */
 struct bat_share {
@@ -111,6 +140,7 @@ struct bat_share {
 _Static_assert(sizeof(struct bat_share) == 0x40u, "commpage layout");
 
 #ifndef J3_HOST_TEST
+volatile uint32_t j3_bat_empty;         /* see j3_bat_guard; also in the log, err << 16 */
 void j3_battery_start(void);
 #ifndef J3_BATTERY
 void j3_battery_start(void) { }
@@ -183,6 +213,8 @@ extern uintptr_t gpt0;
 #define OS_FALSE      (*(void *const *)0x80458664)
 extern void *volatile j3_display_service;       /* disp.c: the parent */
 static struct bat_level level;
+static struct bat_guard guard;
+extern void j3_power_off(void);                 /* touch.c */
 static void *ps;
 static uint32_t ps_state, last_tick;
 
@@ -210,7 +242,7 @@ static void tell_ios(int32_t pct, int32_t mv, int32_t ma, uint32_t st)
     ps_can_charge(ps, usb);
     ps_charging(ps, chg);
     ps_warn(ps, !usb && pct <= 15);
-    ps_critical(ps, 0);                         /* never let iOS shut down on this yet */
+    ps_critical(ps, !usb && j3_bat_empty);      /* SpringBoard then shuts down at once */
     ps_time(ps, chg ? 60 : pct * 5);
     ps_adapter(ps, usb ? 500 : 0);
     full = os_symbol("FullyCharged");
@@ -414,17 +446,21 @@ static void bat_poll(void)
         bt->chg_id = id;
     }
     /* The gauge needs a few seconds after it is switched on. */
-    if (!err && bt->polls >= 3u && bt->mv > 3000 && bt->mv < 4500) {
+    if (!err && bt->polls >= 3u && bt->mv > 2500 && bt->mv < 4500) {
         uint32_t now = ticks(), dt = now - last_tick;
-        bt->level = j3_bat_level(&level, bt->mv, bt->ma, dt < 655360u ? dt * 125u / 4096u : 20000u, st);
+        dt = dt < 655360u ? dt * 125u / 4096u : 20000u;
+        bt->level = j3_bat_level(&level, bt->mv, bt->ma, dt, st);
+        j3_bat_empty = j3_bat_guard(&guard, bt->mv, bt->ma, dt, st);
         last_tick = now;
     }
-    bt->err = err;
+    bt->err = err | j3_bat_empty << 16;
     bt->polls++;
     __asm__ volatile("dmb" ::: "memory");
     bt->seq++;
     if (!err && bt->level)
         tell_ios(bt->level, bt->mv, bt->ma, st);
+    if (!err && j3_bat_empty == 2u)
+        j3_power_off();
 }
 
 static void bat_step(void *p0, void *p1)

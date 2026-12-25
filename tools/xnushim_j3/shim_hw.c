@@ -642,11 +642,16 @@ void exy_set_utc_time(void *self, uint32_t sec, uint32_t usec)
 extern volatile uint32_t exy_early_len;
 extern void (*volatile exy_panic_snap_fn)(void);
 void (*volatile j3_halt_fn)(void);   /* set by buttons.c */
+extern void j3_power_off(void);       /* touch.c */
+extern volatile uint32_t j3_bat_empty; /* battery.c */
 LATE int exy_halt_restart(unsigned type)
 {
-    (void)type;
     if (j3_halt_fn)
         j3_halt_fn();                   /* does not return if a restart to TWRP was asked for */
+    /* 0 = iOS has shut down, 3 = the same, asked for by the power management; 1 = restart, which must not go on with an empty battery.
+     * Until Run 228 the processor went on running here, with a dark screen. */
+    if (type == 0 || type == 3u || (type == 1u && j3_bat_empty))
+        j3_power_off();
     {
         const char *m = "\n[j3xnu] halt_restart (panic)\n";
         while (*m)

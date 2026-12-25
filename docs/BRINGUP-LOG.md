@@ -5488,3 +5488,15 @@ Both only while the screen is black, and both end with the first picture after t
   the level said 2 % at 3.37 V, 107 minutes before the end, and 0 % 22 minutes before the end; 3.3 V was reached 17 minutes before the end.
 - **Also found: Wi-Fi was lost after about 37 minutes with the screen off** (chip's reason 196) and did not come back: the next tries were refused with status 1, then none succeeded for 10 hours,
   although iOS kept looking for networks. Whether the router or hotspot was still there at night is not known.
+
+## Run 229 (built 25 Dec, KERNEL only, not flashed): shut down before the battery is empty, and really switch off
+
+- **Empty battery:** `battery.c` tells iOS "critical" when the battery, without a charger, stays below 3.40 V for 30 s (the drop from the present current is taken out, so a short load does not
+  count). SpringBoard then shuts down at once; that is Apple's own rule, read from its code. If the voltage goes on below 3.25 V for a minute, our kernel switches the power off itself.
+- **Checked on all 62 starts in the log:** it acts in the two that ran empty, 20 minutes before the end of the night's run, and in no other.
+- **Really off:** until now, when iOS had shut down, our kernel went on running with a dark screen and used up the battery. It now switches the power off as Samsung's kernel does (`pwroff.h`; SC2723
+  registers 0x814, 0x950, 0x810). With a charger connected the phone should start again and show Samsung's charging picture (guess).
+- Charging itself is not touched. Contains Run 228's Wi-Fi power saving.
+- In the log: upper half of the first `[J3B]` word, 1 = iOS was told, 2 = switched off by us.
+- New host tests for the limit and for the order of the power-off steps; all pass.
+- **Not proven yet:** that iOS's shutdown gets through to our code on this port, and that the power-off works on the phone. Easy to try with "slide to power off".
