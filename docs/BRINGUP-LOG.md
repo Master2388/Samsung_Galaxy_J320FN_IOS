@@ -5489,7 +5489,7 @@ Both only while the screen is black, and both end with the first picture after t
 - **Also found: Wi-Fi was lost after about 37 minutes with the screen off** (chip's reason 196) and did not come back: the next tries were refused with status 1, then none succeeded for 10 hours,
   although iOS kept looking for networks. Whether the router or hotspot was still there at night is not known.
 
-## Run 229 (built 25 Dec, KERNEL only, not flashed): shut down before the battery is empty, and really switch off
+## Run 229 (flashed 25 Dec, KERNEL only, started 18:27:33, result pending): shut down before the battery is empty, and really switch off
 
 - **Empty battery:** `battery.c` tells iOS "critical" when the battery, without a charger, stays below 3.40 V for 30 s (the drop from the present current is taken out, so a short load does not
   count). SpringBoard then shuts down at once; that is Apple's own rule, read from its code. If the voltage goes on below 3.25 V for a minute, our kernel switches the power off itself.
