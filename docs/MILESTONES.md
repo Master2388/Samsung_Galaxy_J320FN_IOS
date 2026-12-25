@@ -212,6 +212,7 @@ The port runs iOS 9.3.5 as an iPhone 4s (`iPhone4,1`, A5). What that iPhone and 
 | Face ID | came with the iPhone X and iOS 11; needs its camera hardware |
 | HEVC video encoding | came with iOS 11 and an A10 or later; the iPhone 4s records H.264 |
 | Apple Pay in Wallet | needs Apple's secure chip with keys from the factory, which Apple and the bank check. A working NFC chip does not change that. Passes and tickets in Wallet are a separate matter: not tested |
+| Auto-brightness | the SM-J320FN has no light sensor: Samsung's kernel lists only a motion sensor (BMA254) and a proximity sensor (CM36672P). The brightness slider works |
 
 Camera, Bluetooth, mobile network and NFC are not in this list: they are planned for M6. For NFC the aim is reading
 and writing tags with our own software; iOS 9 does not let ordinary apps use NFC. An iPhone 6 IPSW would not add any of the above: its system is 64-bit, this processor is 32-bit only.
