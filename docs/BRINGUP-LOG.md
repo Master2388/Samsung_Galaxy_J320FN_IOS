@@ -5504,7 +5504,7 @@ Both only while the screen is black, and both end with the first picture after t
 **First part, reported 25 Dec:** the "slide to power off" test was done and no problem was reported. The log of it is not read yet, so how the shutdown got to our code is still open.
 The Wi-Fi part waits for a full battery.
 
-## Run 230 (built 25 Dec, KERNEL only, not flashed): the vibration motor, from our own kernel
+## Run 230 (flashed 25 Dec, KERNEL only, started 18:39:09, result pending): the vibration motor, from our own kernel
 
 - One buzz of half a second, 10 s after iOS has drawn its first picture (`motor.c`, `motor.h`). Same register steps as Samsung's driver, which was felt in TWRP the same day (`docs/SOUND.md`).
 - Limits: at most one second in one go; switching off is tried five times and again every 0.1 s if it failed; the motor is stopped before a restart or power-off. If the kernel crashed during that half
