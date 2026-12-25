@@ -154,12 +154,31 @@ static uint32_t cc_loudest(const uint32_t *pcm, uint32_t frames)
     return top;
 }
 
-/* Both sides together: the phone has one speaker. */
-static void cc_mono(int16_t *to, const uint32_t *pcm, uint32_t frames)
+/* iOS's volume (a float in dB, -60 to 0 as we offer; half of the slider is -30) as a factor, 32768 = 1.  A third of the dB, because the phone's
+ * speaker is small: half of the slider becomes -10 dB, the last step before silence -20 dB. */
+static uint32_t cc_gain(uint32_t db_bits, uint32_t mute)
+{
+    static const uint16_t step5[13] = { 32768, 27047, 22325, 18427, 15210, 12554, 10362, 8553, 7060, 5827, 4810, 3970, 3277 };
+    union { uint32_t u; float f; } v = { db_bits };
+    uint32_t t, i;
+    if (mute || !(v.f > -59.5f))        /* also for a value that is no number */
+        return 0;
+    if (v.f >= 0)
+        return 32768;
+    t = (uint32_t)(-v.f * 256.0f);      /* 1280 = 5 dB */
+    for (i = 0; t >= 1280; t -= 1280)
+        i++;
+    return step5[i] - (((uint32_t)step5[i] - step5[i + 1]) * t >> 8) / 5;
+}
+
+/* Both sides together: the phone has one speaker.  The volume goes from one value to the other without a jump; at most 1024 frames. */
+static void cc_mono(int16_t *to, const uint32_t *pcm, uint32_t frames, uint32_t from, uint32_t gain)
 {
     uint32_t i;
-    for (i = 0; i < frames; i++)
-        to[i] = (int16_t)(((int16_t)pcm[i] + (int16_t)(pcm[i] >> 16)) / 2);
+    for (i = 0; i < frames; i++) {
+        int32_t g = (int32_t)from + (((int32_t)gain - (int32_t)from) * (int32_t)i >> 10);
+        to[i] = (int16_t)(((int16_t)pcm[i] + (int16_t)(pcm[i] >> 16)) / 2 * g / 32768);
+    }
 }
 
 /* The clock: a point every CC_PERIOD samples, counted from the start.  ticks = length of a period. */

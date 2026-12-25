@@ -35,7 +35,7 @@ Order for the speaker in Samsung's driver: supplies (VB, reference, common volta
 ## Open questions
 
 - What `mediaserverd` asks an `IOAudio2Device` for, and whether it accepts a device that is not Apple's.
-- Samsung's volume limits and speaker settings: they are in files of the phone's Android system, not in the kernel. Until they are known: low volume only, since too much can damage a speaker.
+- Samsung's volume limits and speaker settings: they are in files of the phone's Android system, not in the kernel. The public `tiny_hw.xml` for this phone sets the speaker to step 10 (+6 dB) by default; the table for each volume step (`audio_para`) is not understood yet. Until the limits are known: low volume only, since too much can damage a speaker.
 - TWRP's own system has Samsung's sound driver running (sound card `sprdphone`, playback device `HiFi`) and a motor switch (`timed_output/vibrator`), seen on 25 December, nothing
   played yet. A short test there would show that the hardware works and which settings Samsung uses, before anything is built for iOS.
 - Sound and the resting processor cores (Run 223) and later deep sleep: the clocks must stay on while something plays.
@@ -109,7 +109,7 @@ without its clock hangs the processor, so each clock is switched on and checked 
 Values found for this chip: requests 29 (left) and 30 (right); channels 24 and 25, the first with all registers, at `0x20101000` + 0x40 each; one block of 22,080 samples instead of a ring. In
 `APB_EB0`: mixer bit 19, codec 18, link 17; in `APB_RST0` one bit higher each; `VBC_CTRL` bits 4 to 19 = 0 give the mixer to the application processor.
 
-## Step 3 in detail: a sound device for iOS (plan, 25 December; 3a done in Run 232, 3b: device accepted in Run 234, played through in Run 235, real samples in Run 236; 3c done in Run 237: iOS is heard)
+## Step 3 in detail: a sound device for iOS (plan, 25 December; 3a done in Run 232, 3b: device accepted in Run 234, played through in Run 235, real samples in Run 236; 3c done in Run 237: iOS is heard; 3d started with Run 238, built)
 
 Read from iOS 9.3.5's own files. Marked where it is a guess.
 

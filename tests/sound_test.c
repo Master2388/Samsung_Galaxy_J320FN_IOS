@@ -71,8 +71,8 @@ int main(void)
                 for (due += 1024.0 * (1 + ppm / 1e6); due >= 160; due -= 160) {        /* the DMA takes blocks of 160 */
                     for (k = 0; k < 160; k++, at = (at + 1) % RING_LEN) {
                         int v = (int16_t)(mem[at / 2] >> (at & 1 ? 16 : 0));
-                        assert(v <= SND_PEAK);
-                        if (v) { heard++; if (last && v != last && v != last + 1 && v > 300) jumps++; last = v; }
+                        assert(v <= IOS_PEAK);
+                        if (v) { heard++; if (last && v != last && v != last + 1 && v > 600) jumps++; last = v; }
                         else if (t < 3890 && heard) assert(!"hole");
                         if (t > 3960) assert(!v);
                     }
@@ -85,7 +85,7 @@ int main(void)
         }
         ring_reset(&r, mem);                    /* nobody plays: full, not overwritten */
         { int16_t in[1024]; for (pass = 0; pass < 1024; pass++) in[pass] = -32768; for (pass = 0; pass < 20; pass++) (void)ring_put(&r, in, 1024); }
-        assert(r.lost && (int16_t)mem[RING_GAP / 2] == -SND_PEAK && !mem[0]);
+        assert(r.lost && (int16_t)mem[RING_GAP / 2] == -IOS_PEAK && !mem[0]);
         ring_track(&r, RING_LEN + 5); assert(!r.play);          /* nonsense from the chip changes nothing */
         ring_track(&r, r.put); assert(!r.lead && !mem[RING_GAP / 2]);
         { int16_t in[2] = { 100, -100 }; assert(!ring_put(&r, in, 2) && r.holes == 1 && ring_put(&r, in, 1)); }

@@ -1,4 +1,5 @@
 /* Host test of tools/iosbin/j3codec.h: the answers of our sound device to CoreAudio. */
+#include <stdlib.h>
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -63,7 +64,20 @@ int main(void)
     {
         const uint32_t some[3] = { 0, 0x0005fffdu, 0x80000001u };
         int16_t m[3];
-        cc_mono(m, some, 3); assert(m[0] == 0 && m[1] == 1 && m[2] == -16383);
+        cc_mono(m, some, 3, 32768, 32768); assert(m[0] == 0 && m[1] == 1 && m[2] == -16383);
+        {   /* the volume: never above 1, always falling, half of the slider is -10 dB */
+            uint32_t k, last = 32769, g;
+            union { float f; uint32_t u; } d;
+            for (k = 0; k <= 700; k++) { d.f = -(float)k / 10; g = cc_gain(d.u, 0); assert(g <= last && (k >= 595 ? !g : g >= 3270)); last = g; }
+            d.f = -30; assert(abs((int)cc_gain(d.u, 0) - 10362) < 3 && !cc_gain(d.u, 1) && !cc_gain(0x7fc00000u, 0) && cc_gain(0, 0) == 32768);
+            d.f = 20; assert(cc_gain(d.u, 0) == 32768);
+        }
+        {
+            uint32_t full[1024], k; int16_t o[1024];
+            for (k = 0; k < 1024; k++) full[k] = 0x80008000u;
+            cc_mono(o, full, 1024, 0, 32768); for (k = 1; k < 1024; k++) assert(o[k] <= o[k - 1] && o[k - 1] - o[k] <= 33);
+            cc_mono(o, full, 1024, 32768, 0); for (k = 1; k < 1024; k++) assert(o[k] >= o[k - 1]);
+        }
         assert(cc_loudest(some, 1) == 0 && cc_loudest(some, 2) == 5 && cc_loudest(some, 3) == 32768 && cc_loudest(some, 0) == 0);
     }
     cc_clock_start(&c, 1000, 125, 3);   /* 24 MHz */

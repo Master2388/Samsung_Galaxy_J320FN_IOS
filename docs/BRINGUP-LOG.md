@@ -5658,3 +5658,12 @@ Step 3b of `docs/SOUND.md`.
 **Why it is quiet:** the kernel turns full scale into 8,000 of 32,768, and iOS's loudest sample was 0x3de4 (48 %), so the speaker got at most about 3,900, half of the test beep.
 
 **Not done:** iOS's volume (it asks for -30 dB, which is not applied), sounds from SpringBoard, sound after the first 15 minutes.
+
+## Run 238 (built 25 Dec, KERNEL and SYSTEM, not flashed): volume, and sound for SpringBoard
+
+- **Volume:** the plug-in applies what iOS sets (dB, -60 to 0; half of the slider seems to be -30). It takes a third of the dB, so half is -10 dB; changes go smoothly over one piece. Mute works too.
+- **Level:** full scale from iOS now becomes 16,000 of 32,768 (before: 8,000), still limited in the kernel. Samsung's public settings for this phone (`tiny_hw.xml`) use +6 dB for the speaker by default; we use 0 dB, so the loudest is 12 dB below that. Samsung's table for each volume step (`audio_para`) could not be read, so its real limits are not known.
+- **SpringBoard:** `j3mediad` makes a file once the service has run for 10 seconds and removes it 5 seconds before it takes the service away. A thread of its own in SpringBoard then creates `AVSystemController`; only afterwards may SpringBoard use it, so the main thread does not wait for the
+  first connection. It is told with `AVSystemController_ServerConnectionDiedNotification`: its own handlers for that sign up again for volume and routes (read in the program). Alert sounds are not skipped any more while the service runs.
+- Service still 15 minutes, to see also what SpringBoard does when it goes.
+- **Not proven yet:** all of it on the phone; whether SpringBoard stays quick, and whether sounds sent through the system sound service (lock, charging) work in a SpringBoard that started before the service.

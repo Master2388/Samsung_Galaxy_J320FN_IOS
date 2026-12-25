@@ -689,9 +689,13 @@ static BOOL rep_ml3_fileexists(id self, SEL cmd)
  * when a timer runs out.  Stay silent instead; stopSound: does nothing for a sound that is not playing. */
 typedef void (*play_av_fn_t)(id, SEL, id, id);
 ORIG(play_av, play_av_fn_t);
+static volatile int av_ready;            /* SpringBoard: the sound service answers (av_watch) */
 static void rep_play_av(id self, SEL cmd, id item, id sound)
 {
-    (void)self; (void)cmd; (void)item; (void)sound;
+    if (av_ready) {
+        orig_play_av(self, cmd, item, sound);
+        return;
+    }
     wmsg("SOUND skipped: no sound service");
 }
 
@@ -759,7 +763,13 @@ static void rep_ids_block(id self, SEL cmd)
  * controller 25 times, sleeping 0.25 s before each, returns nil and does not remember that, so every
  * caller waits again (42 of 45 main thread samples in Run 147's first 420 s).  Try once; after a
  * failure return the same nil at once.  Until Run 231 it looked again after a minute; not while the sound
- * service is only being tested (Run 232, j3mediad.c), because SpringBoard could wait for it and hang. */
+ * service is only being tested (Run 232, j3mediad.c), because SpringBoard could wait for it and hang.
+ * Run 238: j3mediad says with a file when the service runs.  A thread of its own then makes the controller, and only when that worked may
+ * SpringBoard have it.  It is told with the note that iOS sends when the service has ended: SpringBoard then signs up again for changes
+ * of volume, routes and so on, which did not work while it had no controller. */
+extern int access(const char *, int);
+extern void *dlsym(void *, const char *);
+#define UP_FILE "/var/log/j3media.up"
 ORIG(av_shared, sel_fn_t);
 static id rep_av_shared(id self, SEL cmd)
 {
@@ -768,7 +778,9 @@ static id rep_av_shared(id self, SEL cmd)
     struct timeval tv = { 0 };
     id o;
     gettimeofday(&tv, 0);
-    if (failed_at) {
+    if (av_ready)
+        return orig_av_shared(self, cmd);
+    if (failed_at || !access(UP_FILE, 0)) {             /* the service is there, but av_watch is not done yet */
         skipped++;
         return 0;
     }
@@ -782,6 +794,43 @@ static id rep_av_shared(id self, SEL cmd)
     failed_at = tv.tv_sec;
     wtime("AV_CONTROLLER unavailable");
     wkv("AV_CONTROLLER", "skipped", skipped);
+    return 0;
+}
+
+static void av_tell(void *what)
+{
+    id *name = (id *)dlsym((void *)-2, "AVSystemController_ServerConnectionDiedNotification");
+    id c = av_ready ? orig_av_shared((id)objc_getClass("AVSystemController"), sel_registerName("sharedAVSystemController")) : 0;
+    (void)what;
+    wtime(av_ready ? "SOUND SpringBoard connects" : "SOUND SpringBoard lets go");
+    if (name && *name)
+        ((void (*)(id, SEL, id, id))objc_msgSend)(m0((id)objc_getClass("NSNotificationCenter"), "defaultCenter"),
+            sel_registerName("postNotificationName:object:"), *name, c);
+    wtime("SOUND SpringBoard told");
+}
+extern int usleep(unsigned int us);
+static void (*av_after)(unsigned long long, void *, void *, void (*)(void *));
+static void *av_main;
+static void *av_watch(void *arg)
+{
+    int up, tries = 0;
+    (void)arg;
+    for (;; usleep(2000000)) {
+        up = !access(UP_FILE, 0);
+        if (up == av_ready || (up && tries >= 5) || !orig_av_shared)
+            continue;
+        if (up) {
+            id c;
+            tries++;
+            wtime("SOUND service is up");
+            c = orig_av_shared((id)objc_getClass("AVSystemController"), sel_registerName("sharedAVSystemController"));
+            wkv("SOUND", "controller", c != 0);
+            if (!c)
+                continue;
+        }
+        av_ready = up;
+        av_after(0, av_main, 0, av_tell);
+    }
     return 0;
 }
 
@@ -1433,7 +1482,9 @@ static void start_sampler(void)
     *(void **)&p_after_f = dlsym(dflt, "dispatch_after_f");
     *(void **)&p_time = dlsym(dflt, "dispatch_time");
     p_main_q = dlsym(dflt, "_dispatch_main_q");
-    if (objc_getClass("SBControlCenterController")) { p_pthread_create(&t, 0, cc_watch, 0); p_pthread_create(&t, 0, launch_sampler, 0); if (SWIPE_PROFILE) p_pthread_create(&t, 0, swipe_sampler, 0); }
+    av_after = (void (*)(unsigned long long, void *, void *, void (*)(void *)))p_after_f;
+    av_main = p_main_q;
+    if (objc_getClass("SBControlCenterController")) { if (av_after && av_main) p_pthread_create(&t, 0, av_watch, 0); p_pthread_create(&t, 0, cc_watch, 0); p_pthread_create(&t, 0, launch_sampler, 0); if (SWIPE_PROFILE) p_pthread_create(&t, 0, swipe_sampler, 0); }
 }
 
 /* iOS keeps blurred and tinted copies of the wallpaper.  Those on the phone are one plain colour: made before the wallpaper

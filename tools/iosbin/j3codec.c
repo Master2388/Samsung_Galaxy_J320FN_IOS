@@ -1,6 +1,6 @@
 /* /Library/Audio/Plug-Ins/HAL/J3Codec.pdev (Run 233): the sound device "Codec", the name under which iOS looks for the phone's sound chip.
  * CoreAudio loads it into mediaserverd.  It mixes what iOS wants to play to one channel and gives it
- * to our kernel, which owns the speaker and limits the level (Run 237, tools/xnushim_j3/sound.c).  The volume that iOS sets is only logged so far.  Its
+ * to our kernel, which owns the speaker and limits the level (Run 237, tools/xnushim_j3/sound.c).  iOS's volume is applied here (Run 238).  Its
  * microphone gives silence (Run 234; iOS wants one).  The samples come with WriteToStream, in CoreAudio's own buffer; nothing calls
  * AcquireIOBufferForStream (Run 235).  Log: the program's error output
  * (j3media.log), with every question that it could not answer. */
@@ -219,10 +219,13 @@ static int transfer(uint32_t in, uint32_t id, uint32_t stream, uint32_t frames, 
             ((volatile uint32_t *)buf)[i] = 0;
         return 0;
     }
-    for (i = 0; speaker && !cc_now.mute && i + 2 <= frames; i += 1024) {
+    for (i = 0; speaker && i + 2 <= frames; i += 1024) {
+        static uint32_t gain;
         int16_t one[1024];
+        uint32_t next = cc_gain(cc_now.volume, cc_now.mute);
         uint32_t k = frames - i > 1024 ? 1024 : (frames - i) & ~1u;
-        cc_mono(one, buf + i, k);
+        cc_mono(one, buf + i, k, gain, next);
+        gain = next;
         speaker_call(2, one, k * 2);
     }
     i = cc_loudest(buf, frames);

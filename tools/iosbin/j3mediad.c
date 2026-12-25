@@ -5,11 +5,15 @@
 extern int open(const char *, int, ...);
 extern long write(int, const void *, unsigned long);
 extern int usleep(unsigned);
+extern int unlink(const char *);
+extern int close(int);
 extern int chmod(const char *, unsigned short);
 extern void *dlsym(void *, const char *);
 #include "media_names.h"
 #define WAIT_S  120
 #define WATCH_S 900
+#define UP_S    10
+#define UP_FILE "/var/log/j3media.up"          /* there while the service runs: j3probe.c lets SpringBoard use it then (Run 238) */
 #define LABEL   "com.apple.mediaserverd"
 
 typedef void *LD;
@@ -95,7 +99,8 @@ int main(void)
         { &l_alloc, "launch_data_alloc" }, { &l_str, "launch_data_new_string" }, { &l_bool, "launch_data_new_bool" }, { &l_msg, "launch_msg" },
         { &l_put, "launch_data_dict_insert" }, { &l_set, "launch_data_array_set_index" }, { &l_type, "launch_data_get_type" },
         { &l_errno, "launch_data_get_errno" }, { &p_list, "proc_listallpids" }, { &p_name, "proc_name" } };
-    int pid = 0, was = 0, seen = 0, t, i;
+    int pid = 0, was = 0, seen = 0, up = 0, t, i;
+    (void)unlink(UP_FILE);
     out = open("/var/log/j3mediad.log", 0x0209, 0644);          /* write, append, create */
     put("helper starts\n");
     for (i = 0; i < (int)(sizeof(g) / sizeof(g[0])); i++)
@@ -115,11 +120,20 @@ int main(void)
             was = pid;
         }
         if (pid > 0)
-            seen = 1;
+            seen++;
+        if (seen == UP_S && !up) {
+            up = open(UP_FILE, 0x0601, 0644);           /* write, create, empty */
+            if (up >= 0) (void)close(up);
+            put("up\n");
+            up = 1;
+        }
         if ((seen && pid <= 0) || (!seen && t >= 30))
             break;                      /* it ended, or never came */
         usleep(1000000);
     }
+    (void)unlink(UP_FILE);
+    if (t >= WATCH_S)
+        usleep(5000000);                /* SpringBoard lets go first */
     put(t >= WATCH_S ? "time is up" : seen ? "it ended" : "it never came");
     put("\nremove:"); num(send(l_str(LABEL), "RemoveJob")); put("\n");
     for (t = 0; t < 30 && (pid = find()) > 0; t++)

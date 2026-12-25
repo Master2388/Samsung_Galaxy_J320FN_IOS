@@ -123,6 +123,9 @@ static void snd_tone(volatile uint32_t *out)
  * iOS's sound (Run 237): a ring that the DMA plays without end.  All counts are samples, one channel, two in a word; the memory is not cached and
  * takes whole words only.  What was played is wiped, so that nothing is heard twice when no more data comes.
  */
+/* Full scale from iOS becomes this: 6 dB below full, with the speaker's gain at 0 dB (step 8).  Samsung's tiny_hw.xml for this phone sets +6 dB
+ * (step 10) as its default, so this stays 12 dB below that. */
+#define IOS_PEAK   16000
 #define RING_LEN   20480u               /* 0.46 s, 128 blocks of 160 */
 #define RING_GAP   2048u                /* silence before the first sound, and after a hole */
 #define RING_LOW   1536u                /* the two clocks differ a little: below LOW a pair is played twice, above HIGH one is left out */
@@ -164,10 +167,10 @@ static void ring_track(struct snd_ring *r, uint32_t at)
     }
 }
 
-/* n = even.  The level is limited here, for everybody: full scale becomes SND_PEAK. */
+/* n = even.  The level is limited here, for everybody: full scale becomes IOS_PEAK. */
 static uint32_t ring_level(const int16_t *s)
 {
-    int32_t a = s[0] * SND_PEAK / 32768, b = s[1] * SND_PEAK / 32768;
+    int32_t a = s[0] * IOS_PEAK / 32768, b = s[1] * IOS_PEAK / 32768;
     return ((uint32_t)a & 0xffffu) | (uint32_t)b << 16;
 }
 static int ring_put(struct snd_ring *r, const int16_t *s, uint32_t n)
