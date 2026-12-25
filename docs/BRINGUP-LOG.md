@@ -5467,6 +5467,8 @@ Both only while the screen is black, and both end with the first picture after t
 - All host tests pass, with a new one for the command's bytes.
 - **Guess:** this lowers the about 45 mA that Wi-Fi costs with the screen off (Run 223). **Risk:** slower answers or a lost connection; Run 227 can be put back from TWRP.
 
+**Not tested yet (25 Dec):** the battery was too low for the test steps; to be done again with a full battery. The build stays on the phone.
+
 ### Open: the phone switches itself off after a long time (user report, 25 Dec)
 
 - Reported after Run 227: at some point iOS "fully shuts off" by itself, after less than about 30 minutes; the phone could be started again afterwards, so the battery was not empty.
