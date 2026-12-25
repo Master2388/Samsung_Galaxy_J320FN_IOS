@@ -797,6 +797,18 @@ static id rep_av_shared(id self, SEL cmd)
     return 0;
 }
 
+/* This phone has no ringer switch, and iOS took that for "silent" (Run 238): no lock click, no charging chime.  Always "ring". */
+typedef void (*set_bool_fn_t)(id, SEL, BOOL);
+ORIG(ringer, set_bool_fn_t);
+static void rep_ringer(id self, SEL cmd, BOOL muted)
+{
+    wkv("RINGER", "asked for silent", (unsigned long)(muted & 0xff));
+    orig_ringer(self, cmd, 0);
+}
+/* Holding Home starts Voice Control once there is sound; its view does not exist here and SpringBoard ended (Run 238). */
+ORIG(voice, bool_fn_t);
+static BOOL rep_voice(id self, SEL cmd) { (void)self; (void)cmd; wmsg("VOICE CONTROL skipped"); return 0; }
+
 static void av_tell(void *what)
 {
     id *name = (id *)dlsym((void *)-2, "AVSystemController_ServerConnectionDiedNotification");
@@ -806,6 +818,8 @@ static void av_tell(void *what)
     if (name && *name)
         ((void (*)(id, SEL, id, id))objc_msgSend)(m0((id)objc_getClass("NSNotificationCenter"), "defaultCenter"),
             sel_registerName("postNotificationName:object:"), *name, c);
+    if (av_ready && orig_ringer)
+        rep_ringer(m0((id)objc_getClass("SBMediaController"), "sharedInstance"), sel_registerName("setRingerMuted:"), 0);
     wtime("SOUND SpringBoard told");
 }
 extern int usleep(unsigned int us);
@@ -815,7 +829,7 @@ static void *av_watch(void *arg)
 {
     int up, tries = 0;
     (void)arg;
-    for (;; usleep(2000000)) {
+    for (;; usleep(av_ready ? 10000000 : 2000000)) {
         up = !access(UP_FILE, 0);
         if (up == av_ready || (up && tries >= 5) || !orig_av_shared)
             continue;
@@ -996,6 +1010,21 @@ static void rep_add_gesture(id self, SEL cmd, id g, unsigned type)
     orig_add_gesture(self, cmd, g, type);
     if (type == 3) { cc_gesture = g; wkv("CC", "recognizer added, enabled", (unsigned long)(mb0(g, "isEnabled") & 0xff)); }
 }
+/* Run 239: the volume slider is missing in Control Center; write down what is there, twice */
+static void cc_tree(void *ctx)
+{
+    static int done;
+    id v = m0(m0((id)objc_getClass("SBControlCenterController"), "sharedInstance"), "view");
+    const char *s;
+    (void)ctx;
+    if (!v || done >= 2 || !responds(v, "recursiveDescription")) return;
+    s = (const char *)m0(m0(v, "recursiveDescription"), "UTF8String");
+    if (!s) return;
+    done++;
+    wtime("CC tree");
+    wstr(s); wstr("\n");
+    wtime("CC tree end");
+}
 static void cc_swiped(void *ctx)
 {
     id cc = m0((id)objc_getClass("SBControlCenterController"), "sharedInstance");
@@ -1006,6 +1035,7 @@ static void cc_swiped(void *ctx)
     if (!cc || (disp_ok() && DISP_WORDS[1])) return;
     shown = mb0(cc, "isPresented") || mb0(cc, "isTransitioning");
     may = mb0(cc, "allowShowTransition");
+    p_after_f(p_time(0, 1500000000LL), p_main_q, 0, cc_tree);
     wtime("CC swipe");
     wkv("CC swipe", "shown", (unsigned long)(shown & 0xff));
     wkv("CC swipe", "allowed", (unsigned long)(may & 0xff));
@@ -1566,6 +1596,8 @@ __attribute__((constructor)) static void probe_init(void)
     install_class("SBFDeviceLockController", "_selectDeviceLockModel", (IMP)rep_select_model, (IMP *)&orig_select_model);
     clear_old_wallpaper();
     clear_old_answers();
+    install_inst("SBMediaController", "setRingerMuted:", (IMP)rep_ringer, (IMP *)&orig_ringer);
+    install_inst("SBVoiceControlController", "handleHomeButtonHeld", (IMP)rep_voice, (IMP *)&orig_voice);
     install_inst("SBSoundController", "_playAVItem:forSound:", (IMP)rep_play_av, (IMP *)&orig_play_av);
     install_class("SBSwitcherMetahostingHomePageContentView", "_usesSnapshots", (IMP)rep_home_snap, (IMP *)&orig_home_snap);
     install_inst("SBFStaticWallpaperView", "_setupWallpaperImage:treated:forceNoTreatment:", (IMP)rep_wp_setup, (IMP *)&orig_wp_setup);

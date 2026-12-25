@@ -1,5 +1,5 @@
-/* /usr/libexec/j3mediad (Run 232): starts iOS's sound service once, two minutes after iOS itself, watches it for 15 minutes (Run 232: three) and takes it
- * away again, at once if it ends by itself.  The service and its names are not known to launchd before that, so nothing waits for them during
+/* /usr/libexec/j3mediad (Run 232): starts iOS's sound service once, two minutes after iOS itself, watches it (Run 232: three minutes,
+ * Run 233: 15, since Run 239 without end) and takes it away for good if it ends by itself.  The service and its names are not known to launchd before that, so nothing waits for them during
  * the start, and afterwards everybody gets a quick no again.  The job is Apple's own (com.apple.mediaserverd.plist), without KeepAlive.
  * tools/iosbin/build_media.sh makes media_names.h from that file. */
 extern int open(const char *, int, ...);
@@ -11,7 +11,7 @@ extern int chmod(const char *, unsigned short);
 extern void *dlsym(void *, const char *);
 #include "media_names.h"
 #define WAIT_S  120
-#define WATCH_S 900
+#define WATCH_S 0x7ffffff0              /* looks, not seconds: no end */
 #define UP_S    10
 #define UP_FILE "/var/log/j3media.up"          /* there while the service runs: j3probe.c lets SpringBoard use it then (Run 238) */
 #define LABEL   "com.apple.mediaserverd"
@@ -129,7 +129,7 @@ int main(void)
         }
         if ((seen && pid <= 0) || (!seen && t >= 30))
             break;                      /* it ended, or never came */
-        usleep(1000000);
+        usleep(up ? 5000000 : 1000000);
     }
     (void)unlink(UP_FILE);
     if (t >= WATCH_S)

@@ -5659,7 +5659,7 @@ Step 3b of `docs/SOUND.md`.
 
 **Not done:** iOS's volume (it asks for -30 dB, which is not applied), sounds from SpringBoard, sound after the first 15 minutes.
 
-## Run 238 (flashed 25 Dec, KERNEL and SYSTEM, started 20:46:39, result pending): volume, and sound for SpringBoard
+## Run 238 (flashed 25 Dec, KERNEL and SYSTEM, started 20:46:39; volume buttons and timer sound work, too quiet): volume, and sound for SpringBoard
 
 - **Volume:** the plug-in applies what iOS sets (dB, -60 to 0; half of the slider seems to be -30). It takes a third of the dB, so half is -10 dB; changes go smoothly over one piece. Mute works too.
 - **Level:** full scale from iOS now becomes 16,000 of 32,768 (before: 8,000), still limited in the kernel. Samsung's public settings for this phone (`tiny_hw.xml`) use +6 dB for the speaker by default; we use 0 dB, so the loudest is 12 dB below that. Samsung's table for each volume step (`audio_para`) could not be read, so its real limits are not known.
@@ -5667,3 +5667,24 @@ Step 3b of `docs/SOUND.md`.
   first connection. It is told with `AVSystemController_ServerConnectionDiedNotification`: its own handlers for that sign up again for volume and routes (read in the program). Alert sounds are not skipped any more while the service runs.
 - Service still 15 minutes, to see also what SpringBoard does when it goes.
 - **Not proven yet:** all of it on the phone; whether SpringBoard stays quick, and whether sounds sent through the system sound service (lock, charging) work in a SpringBoard that started before the service.
+
+**Result (user):** volume works and its display appears, but everything is quiet: low volume can hardly be heard, high volume is quiet. No distortion, no freeze. The timer sound works. No lock click, no sound when the charger is plugged in or out, no volume slider in Control Center. While the buttons for TWRP were held, the Apple logo
+came up shortly, then the Lock Screen.
+
+**Proven by the logs (var239):**
+
+- SpringBoard connected 175 s after its start, in 33 ms on its main thread. No error in our kernel's part.
+- All 16 steps of the volume arrive, evenly from -60 to 0 dB, so half of the slider is -30 as supposed.
+- **The Apple logo was SpringBoard ending itself:** the buttons for TWRP include Home, and holding Home started Voice Control (`SBVoiceControlController handleHomeButtonHeld`), whose view does not exist here ("can't create Siri UI feedback view").
+- **No lock click and no charging chime:** by Apple's `SystemSoundRingerSettings.plist` both sound only with the ringer switch on "ring", timers do not ask. This phone has no such switch. That iOS then takes it for "silent" was read in the program, not yet seen on the phone.
+- The run lasted about 7 minutes, so what happens when the service is taken away was not tested.
+
+**Not known:** why the slider is missing in Control Center. Apple's code makes it always and does not hide it.
+
+## Run 239 (built 25 Dec, KERNEL and SYSTEM, not flashed): louder, lock and charging sounds, sound without end
+
+- **Louder by 9 dB:** iOS's full scale stays full scale (+6 dB), and the speaker's gain goes from step 8 to 9 (+3 dB). Samsung's default is step 10, so the loudest stays 3 dB below that. Samsung's own limits for each volume step are still not known.
+- **Ringer:** SpringBoard is always told "ring".
+- **Voice Control** by holding Home is skipped.
+- **The sound service stays** until the phone is restarted. If it ends by itself, it is not started again and SpringBoard gets no sound any more, as before.
+- Control Center's views are written into the log when it opens (twice at most), to find the slider.

@@ -47,7 +47,7 @@ As of Run 231 (25 December 2026). Every run is described in
 | Lock Screen, Home Screen, search, keyboard, app switcher (Run 172) | Apps take about a second to open |
 | Control Center (Run 163), opened by a workaround | iOS's own detection of the swipe for it |
 | Settings, Calculator, Clock, Calendar, Health; Safari with web pages (Run 205), Weather and Stocks with data from the internet (Run 204), finding cities in Weather and Notes (Run 206), Maps with streets and names (Run 215), place pages (Run 211) and Satellite (Run 215) | Notes crashed once at the iCloud sign-in (Run 206), Camera does not start, Music stays open since the sound service runs (Run 233), but playing a song in it is untested, some apps have black bars. 3D buildings in Maps are untested |
-| Clock: stopwatch and timers (Run 177) | Timers and alarms are untested with sound; do not rely on alarms yet |
+| Clock: stopwatch and timers (Run 177), with sound (Run 238) | Alarms are untested; do not rely on them yet |
 | Date and time from the phone's own clock (Run 159) | Time changes made in iOS are not saved to that clock |
 | The graphics chip puts the screen together (Run 162) and draws for apps that use OpenGL: Maps, and a test cube at 56 pictures a second (Run 184) | Fully smooth: often 35 to 50 pictures a second, fewer at busy moments. Ordinary apps and the Home Screen still draw their parts with the CPU. All apps share one set of graphics memory tables |
 | Wallpaper on both screens (Run 167), see-through Dock (Run 169) | Choosing a wallpaper in Settings crashes Settings |
@@ -58,7 +58,7 @@ As of Run 231 (25 December 2026). Every run is described in
 | Wi-Fi (2.4 GHz): on and off, list of networks (Run 196), connecting to a WPA2 network with a password, "incorrect password" (Run 202), internet in apps (Run 204), tick and IP address in Settings, web pages (Run 205), a connection that lasts (Run 206) | Networks without a password or with WPA3 only |
 | Saved Wi-Fi passwords in iOS's keychain (Run 200) | |
 | Settings > General > About: model, serial number, Wi-Fi address (Run 198) | |
-| Ringtones in Settings and key clicks through the speaker, clear but quiet (Run 237). Still a test: the sound service runs for the first 15 minutes after a start | Volume buttons and volume slider, sounds of the Home and Lock Screen, sound all the time, headphones, microphone, vibration for alerts |
+| Ringtones in Settings and key clicks through the speaker, clear but quiet (Run 237), volume buttons with their display (Run 238). Still a test: the sound service runs for the first 15 minutes after a start | Volume slider in Control Center, lock click and charging sound, sound all the time, headphones, microphone, vibration for alerts |
 | | Bluetooth, GPS, mobile network, sensors |
 
 ## Build and install iOS
