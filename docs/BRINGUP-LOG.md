@@ -5529,7 +5529,7 @@ The Wi-Fi part waits for a full battery.
 **First part, reported 25 Dec:** the beep was heard and was clean, and the phone works as before. **Proven:** our kernel can play sound through the speaker, with DMA and without Samsung's driver.
 Not read yet: the log. The Wi-Fi part waits for a full battery.
 
-## Run 232 (built 25 Dec, KERNEL and SYSTEM, not flashed): iOS's sound service, once and watched
+## Run 232 (flashed 25 Dec, KERNEL and SYSTEM, started 19:08:19, result pending): iOS's sound service, once and watched
 
 Step 3a of `docs/SOUND.md`. No sound is expected; the question is why `mediaserverd` ended in Runs 69 and 77.
 
