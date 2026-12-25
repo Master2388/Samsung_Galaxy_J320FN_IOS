@@ -1,6 +1,6 @@
 # Sound and vibration (batch 3 of M5): what is known, and the plan
 
-State: 25 December 2026. Samsung's driver has been tried in TWRP (below); step 1 of the plan is built (Run 230), but nothing of our own has run in iOS yet. Sources: Samsung's public kernel (GPL-2.0, branch 3.10.100: `sound/soc/sprd`, `sprd-sound.dtsi`,
+State: 25 December 2026. Samsung's driver has been tried in TWRP (below); step 1 of the plan, the motor, works from our own kernel since Run 230; iOS itself does not use it yet. Sources: Samsung's public kernel (GPL-2.0, branch 3.10.100: `sound/soc/sprd`, `sprd-sound.dtsi`,
 the J3's device tree rev05) and the iOS 9.3.5 kernel of this port.
 
 ## The phone's hardware

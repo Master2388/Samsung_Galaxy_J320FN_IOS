@@ -5513,3 +5513,5 @@ The Wi-Fi part waits for a full battery.
 - iOS does not use the motor yet. Its kernel names it as part of the sound hardware (`audio-data,vibrator`), so vibration for alerts probably needs the sound service (guess).
 - Contains Runs 228 and 229; their Wi-Fi test on a full battery can be done with this build.
 - New host test; all tests pass. **Not proven yet:** anything on the phone.
+
+**First part, reported 25 Dec:** one short buzz was felt and the phone works as before. **Proven:** our kernel can drive the motor. Not read yet: the log. The Wi-Fi part waits for a full battery.
