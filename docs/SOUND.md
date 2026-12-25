@@ -39,3 +39,5 @@ Order for the speaker in Samsung's driver: supplies (VB, reference, common volta
 - TWRP's own system has Samsung's sound driver running (sound card `sprdphone`, playback device `HiFi`) and a motor switch (`timed_output/vibrator`), seen on 25 December, nothing
   played yet. A short test there would show that the hardware works and which settings Samsung uses, before anything is built for iOS.
 - Sound and the resting processor cores (Run 223) and later deep sleep: the clocks must stay on while something plays.
+- `tools/sound/sndtest.c` is that test: `list` only reads the controls, `play` plays a quiet 1 kHz tone (24 dB below full) for a second, prints the registers seen meanwhile and puts the
+  controls back. It compiles; it has not run on the phone yet.
