@@ -109,8 +109,12 @@ int PhysicalDevicePlugIn_ObjectSetPropertyData(uint32_t id, const struct cc_addr
     static uint32_t said;
     uint32_t w[5] = { a->what, a->scope, id, n, n >= 4 && v ? *(const uint32_t *)v : 0 };
     (void)qn; (void)q;
-    if (said < 40) { said++; say("J3C set", w, 5, 2); }
-    return cc_settable(a->what) ? 0 : (int)CC_UNKNOWN;
+    static uint32_t runs;
+    if (a->what == CC('g', 'o', 'i', 'n')) {
+        uint32_t r[4] = { w[4], runs++, writes, taken };        /* on or off, how often, calls and samples so far */
+        if (runs < 200) say("J3C run", r, 4, 0);
+    } else if (said < 40) { said++; say("J3C set", w, 5, 2); }
+    return (int)cc_set(id, a, n, v);
 }
 int PhysicalDevicePlugIn_GetZeroTimeStamp(uint32_t id, double *samples, uint64_t *time, uint64_t *seed)
 {

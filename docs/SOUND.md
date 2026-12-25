@@ -109,7 +109,7 @@ without its clock hangs the processor, so each clock is switched on and checked 
 Values found for this chip: requests 29 (left) and 30 (right); channels 24 and 25, the first with all registers, at `0x20101000` + 0x40 each; one block of 22,080 samples instead of a ring. In
 `APB_EB0`: mixer bit 19, codec 18, link 17; in `APB_RST0` one bit higher each; `VBC_CTRL` bits 4 to 19 = 0 give the mixer to the application processor.
 
-## Step 3 in detail: a sound device for iOS (plan, 25 December; 3a done in Run 232, 3b: Run 233 loaded but refused, Run 234 built)
+## Step 3 in detail: a sound device for iOS (plan, 25 December; 3a done in Run 232, 3b: device accepted in Run 234, starting it refused, Run 235 built)
 
 Read from iOS 9.3.5's own files. Marked where it is a guess.
 
@@ -118,7 +118,7 @@ built like this. The dummy shows what is needed: 15 functions named `PhysicalDev
 Apple's kernel framework: less to imitate, and a mistake stops one program instead of the phone.
 
 **What iOS looks for.** `VirtualAudio.plugin` makes the volume, routes and mixing, and recognises hardware by the name (UID) of the device: `Codec` is the main one; `Baseband Voice`, `HighlandPark`,
-`Speaker`, `Reference` and `Actuator` (vibration) are others. Its list of models includes N94, the iPhone 4s that this port reports. So our device has to be called `Codec`. It must have an input stream as well, or it is refused (Run 233), and the microphone's port comes from the source name `imic`.
+`Speaker`, `Reference` and `Actuator` (vibration) are others. Its list of models includes N94, the iPhone 4s that this port reports. So our device has to be called `Codec`. It must have an input stream as well, or it is refused (Run 233), and the microphone's port comes from the source name `imic`. CoreAudio starts it by setting `goin` to 1; an error there means that nothing plays (Run 234).
 
 - It looks for ports for speaker, receiver, headset and microphone. A wrong number of ports is only logged.
 - `Could not locate codec device` in the lookup is only logged too, but other places give up with an error when there is no codec or no default microphone.

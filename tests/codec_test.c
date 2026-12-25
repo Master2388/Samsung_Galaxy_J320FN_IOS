@@ -50,6 +50,15 @@ int main(void)
     assert(!get(40, CC('h','i','d','n'), 0, &v, 4, &n) && v == 0);
     assert(get(99, CC('c','l','a','s'), 0, 0, 0, &n) == CC_OBJECT && get(40, CC('r','t','c','f'), 0, 0, 0, &n) == CC_UNKNOWN);
     assert(cc_settable(CC('n','s','r','t')) && !cc_settable(CC('u','i','d',' ')));
+    {   /* start and stop, volume and mute are taken and given back (Run 234: start refused) */
+        struct cc_addr s = { CC('g','o','i','n'), CC_GLOBAL, 0 }, u = { CC('u','i','d',' '), CC_GLOBAL, 0 };
+        uint32_t one = 1, zero = 0, db = 0xc1f00000u;
+        assert(cc_settable(s.what) && !cc_set(40, &s, 4, &one) && !get(40, s.what, CC_GLOBAL, &v, 4, &n) && v == 1);
+        assert(!cc_set(40, &s, 4, &zero) && !get(40, s.what, CC_GLOBAL, &v, 4, &n) && v == 0);
+        assert(cc_set(40, &s, 2, &one) == CC_SIZE && cc_set(40, &u, 4, &one) == CC_UNKNOWN);
+        s.what = CC('v','o','l','d'); s.scope = CC_OUT; assert(!cc_set(40, &s, 4, &db) && !get(40, s.what, CC_OUT, &v, 4, &n) && v == db);
+        s.what = CC('m','u','t','e'); assert(!cc_set(40, &s, 4, &one) && !get(40, s.what, CC_OUT, &v, 4, &n) && v == 1 && !get(40, s.what, CC_IN, &v, 4, &n) && v == 0);
+    }
     assert(text_asked & 4 && cc_div(1000000007ull * 12345, 12345) == 1000000007ull && cc_div(7, 8) == 0);
     cc_clock_start(&c, 1000, 125, 3);   /* 24 MHz */
     assert(c.ticks == 6000000);

@@ -5580,9 +5580,27 @@ Step 3b of `docs/SOUND.md`.
 
 **Still a guess:** that Music stays open because the sound service answers now; it fits, and nothing else changed for Music.
 
-## Run 234 (flashed 25 Dec, KERNEL and SYSTEM, started 19:45:55, result pending): the sound device with a microphone side
+## Run 234 (flashed 25 Dec, KERNEL and SYSTEM, started 19:45:55; device accepted, playing refused): the sound device with a microphone side
 
 - `Codec` now has a second stream, from a microphone that gives silence, with the source name `imic`, by which `VirtualAudio` makes the port of the built-in microphone. The speaker's source is `ispk`.
 - The three misread names are right, and all names that the dummy device answers were compared by a script. `tests/codec_test.c` checks both sides.
 - Still silent, still 15 minutes, SpringBoard still leaves the service alone. KERNEL changes only by one hash.
 - **Not proven yet:** that `VirtualAudio` accepts it now, and that sound arrives.
+
+**Result (user):** all test steps done; nothing further reported yet.
+
+**Proven by the logs (var235):**
+
+- **iOS accepts our sound device.** `VirtualAudio` made the `Codec` device with speaker and microphone, no refusal; all four parts were published without an error (that error in Run 233 is gone).
+- iOS sets our volume in dB (-30, then -36) and mute.
+- **Programs try to play and are refused at the start:** 26 times CoreAudio set `goin` to 1 on our device (start the hardware) and each time playing ended with "Unable to start IO", `nope`. Our plug-in refused `goin` with an error; Apple's dummy device takes it. No sample reached us.
+- The service ran without a crash until the restart, more than a minute of it with programs trying to play.
+
+**Still a guess:** that the refused `goin` is the only cause. CoreAudio's code passes an error from it upwards; the `nope` itself comes from the combined device that iOS builds around ours, and that step was not traced. The message "Category crnp is not supported" also still appears; its meaning is not known.
+
+## Run 235 (built 25 Dec, KERNEL and SYSTEM, not flashed): the sound device can be started
+
+- `goin` = 1 and 0 start and stop the device, with a log line (`J3C run`) that also counts the samples so far. All names that Apple's dummy device takes are taken now.
+- Volume and mute are remembered and given back; the speaker step (3c) will use them.
+- Still silent, still 15 minutes, SpringBoard still leaves the service alone. KERNEL changes only by one hash.
+- **Not proven yet:** that playing starts and samples arrive (`J3C first buffer`, `J3C sound`).
