@@ -36,5 +36,6 @@ Order for the speaker in Samsung's driver: supplies (VB, reference, common volta
 
 - What `mediaserverd` asks an `IOAudio2Device` for, and whether it accepts a device that is not Apple's.
 - Samsung's volume limits and speaker settings: they are in files of the phone's Android system, not in the kernel. Until they are known: low volume only, since too much can damage a speaker.
-- Whether TWRP's own system has the sound driver; then the right settings could be read from it.
+- TWRP's own system has Samsung's sound driver running (sound card `sprdphone`, playback device `HiFi`) and a motor switch (`timed_output/vibrator`), seen on 25 December, nothing
+  played yet. A short test there would show that the hardware works and which settings Samsung uses, before anything is built for iOS.
 - Sound and the resting processor cores (Run 223) and later deep sleep: the clocks must stay on while something plays.

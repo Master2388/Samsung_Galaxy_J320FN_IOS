@@ -5476,6 +5476,7 @@ Both only while the screen is black, and both end with the first picture after t
   with no hold of the TWRP buttons in the log; the last seconds may be missing. iOS's kernel was running again about 49 s later. Shortly before, touches were logged while the screen was off.
   Whether the phone went off by itself there is not proven. If so, the fault is older than the resting processor.
 - Second user report, same day: left in iOS overnight and found off; started again, found off about 5 hours later; started again, found off after less than 30 minutes. The battery is now quite low.
+- Later that day TWRP showed 5 % and 3.77 V, charging.
 - **Likely, not proven: the battery ran empty.** Earlier the log said that the first report rules this out; that was wrong, because an almost empty battery recovers a little when the phone is off
   and can start it once more, for a shorter time. It also fits the numbers: Run 212 used 57 % in about 3 hours at about 325 mA, so at the 220 mA of Runs 223 to 226 with the screen off a full battery
   would last roughly 8 hours. The start that ended at about 88 % is not explained by this and stays open.
