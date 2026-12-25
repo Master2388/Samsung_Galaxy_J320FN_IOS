@@ -5681,7 +5681,7 @@ came up shortly, then the Lock Screen.
 
 **Not known:** why the slider is missing in Control Center. Apple's code makes it always and does not hide it.
 
-## Run 239 (built 25 Dec, KERNEL and SYSTEM, not flashed): louder, lock and charging sounds, sound without end
+## Run 239 (flashed 25 Dec, KERNEL and SYSTEM, started 21:07:31, result pending): louder, lock and charging sounds, sound without end
 
 - **Louder by 9 dB:** iOS's full scale stays full scale (+6 dB), and the speaker's gain goes from step 8 to 9 (+3 dB). Samsung's default is step 10, so the loudest stays 3 dB below that. Samsung's own limits for each volume step are still not known.
 - **Ringer:** SpringBoard is always told "ring".
