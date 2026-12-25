@@ -5533,7 +5533,7 @@ The Wi-Fi part waits for a full battery.
 and off without an error (80). In Run 230 `00008000`: the same for the motor. Run 229: the phone went dark with "slide to power off" and started again normally (seen by the user); the logs
 have no line of their own for the moment of switching off, so that it was really without power is not proven by them.
 
-## Run 232 (flashed 25 Dec, KERNEL and SYSTEM, started 19:08:19, result pending): iOS's sound service, once and watched
+## Run 232 (flashed 25 Dec, KERNEL and SYSTEM, started 19:08:19; the service stays up): iOS's sound service, once and watched
 
 Step 3a of `docs/SOUND.md`. No sound is expected; the question is why `mediaserverd` ended in Runs 69 and 77.
 
@@ -5546,3 +5546,14 @@ Step 3a of `docs/SOUND.md`. No sound is expected; the question is why `mediaserv
 - SYSTEM: three new files (the service file reuses the switched-off `com.apple.crash_mover.plist`, so that it belongs to root), three changed ones. Trust cache: 35 hashes.
 - Read in launchd's code: `SubmitJob` checks only the form of the request. **Not proven yet:** that it accepts this one on the phone.
 
+**Result (user):** nothing unusual, no freeze, restart or slowness.
+
+**Proven by the logs (var233):**
+
+- launchd accepted the job (`submit: 0`), the service started within a second as process 51 and ran the whole three minutes without a crash. `remove: 36` means "in progress"; a moment later it was gone.
+- It loads all sound plug-ins: AirPlay, Bluetooth, Apple's dummy device and `VirtualAudio`. So plug-ins do load on this port. Afterwards its main thread waits for requests, as it should; 6 to 8 threads at the end.
+- `VirtualAudio` says once "Unknown device!" and that a property `rtcf` is unknown, and goes on. The unknown device is probably the dummy (guess).
+- An old crash report was still on the phone (`mediaserverd`, dated 2016-08-19 by the clock that was wrong until Run 159). The abort is a C++ exception in `HDR.videoprocessor`, called from
+  Celestial and MediaToolbox: camera software, not sound. So the missing `Codec` was **not** the reason for that crash.
+
+**Still a guess:** why the HDR code no longer fails; it may need graphics, which did not work then. Not tested: the service with programs using it, and for longer than three minutes.
