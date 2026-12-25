@@ -40,7 +40,7 @@ static const struct snd_step snd_path[] = {
     { A(0x24), 1u << 15, 1u << 15, 0 }, /* left converter */
     { A(0x24), 0x01b8, 1u << 4, 0 },    /* output for the speaker; headphones, earpiece and the other output off */
     { A(0x34), 0xff00, 1u << 13, 0 },   /* fed by the left converter only */
-    { A(0x48), 0xf000, 9u << 12, 0 },   /* +3 dB; 0 dB until Run 238 */
+    { A(0x48), 0xf000, 10u << 12, 0 },  /* +6 dB, Samsung's default; +3 dB in Runs 239 and 240 */
     { A(0x0c), 7u << 11, 0, 0 },        /* amplifier: current, 3.6 V, off above 4.35 V */
     { A(0x0c), 7u << 8, 7u << 8, 0 },
     { A(0x14), 7u << 13, 7u << 13, 0 },
@@ -123,8 +123,8 @@ static void snd_tone(volatile uint32_t *out)
  * iOS's sound (Run 237): a ring that the DMA plays without end.  All counts are samples, one channel, two in a word; the memory is not cached and
  * takes whole words only.  What was played is wiped, so that nothing is heard twice when no more data comes.
  */
-/* Full scale from iOS becomes this (Run 239; 16000 in Run 238 was clean but too quiet), with the speaker's gain at +3 dB (step 9).  Samsung's
- * tiny_hw.xml for this phone sets +6 dB (step 10) as its default, so this stays 3 dB below that. */
+/* Full scale from iOS becomes this (Run 239; 16000 in Run 238 was clean but too quiet), with the speaker's gain at +6 dB (step 10, Run 241).
+ * That is the default in Samsung's tiny_hw.xml for this phone; not more, because of the speaker. */
 #define IOS_PEAK   32767
 #define RING_LEN   20480u               /* 0.46 s, 128 blocks of 160 */
 #define RING_GAP   2048u                /* silence before the first sound, and after a hole */

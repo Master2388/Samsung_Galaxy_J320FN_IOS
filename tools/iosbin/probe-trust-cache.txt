@@ -23,8 +23,8 @@ a884c943e9723e97fea7f09e6977aca6c814143a
 923c5e44a6a03c4a324f348a5629235b1f671daf
 # /usr/libexec/j3touchd (Run160: power button, no system sleep)
 373cac862105a38b61926ea97fe7033c0898329f
-# /usr/lib/libj3probe.dylib (Run240: also the volume slider in Control Center)
-1990a53a4d00ef76512eb96e48ca9be3d53d7222
+# /usr/lib/libj3probe.dylib (Run241: also which short sounds SpringBoard asks for)
+e49e001416d68e3f1f911221887ae0003062a085
 # /usr/libexec/j3gltest (Run161: OpenGL ES test, speed breakdown)
 f3aef2965aa300c433c398fd7a3763d484268f5b
 # Mali400GLDriverEX.bundle (Run219: passes the brightness slider to the kernel)
@@ -51,11 +51,11 @@ b365bcfc9c8428ad7c01bac5b4478ee82e21d691
 0f7322f07ce03694021a19cc9ff41626c574b639
 # /Applications/Maps.app/Maps (Run211: Apple's, loads libj3wifid.dylib)
 af1b6c89c418ff78014991ac4cf3e02a132e78c1
-# /usr/lib/libj3media.dylib (Run233: why the sound service ends)
-1a99d6859a9a7670b754310e3c88d74aa431cfa5
+# /usr/lib/libj3media.dylib (Run241: why the sound service ends, and its rules for short sounds)
+1053b660539506b57c58ba975cc4ffad76983236
 # /usr/libexec/j3mediad (Run239: starts the sound service once, without end)
 a3e70211eb882d44e8dedd2925f8738377eb10dd
 # /usr/sbin/mediaserverd (Run232: Apple's, loads libj3media.dylib)
 b28956e779ba8c3a085193b8fe219874cdf3b4fe
-# /Library/Audio/Plug-Ins/HAL/J3Codec.pdev/J3Codec (Run240: our sound device, silent from -58 dB)
-4128da1e4426b0cd234f6d7e47ce091afb95fa25
+# /Library/Audio/Plug-Ins/HAL/J3Codec.pdev/J3Codec (Run241: our sound device, microphone gain up to +32 dB)
+854771393228f565df6725dc295244249c302af4

@@ -76,6 +76,26 @@ static void on_exit(void)
     struct line l = { 0, { 0 } };
     add(&l, "J3 exit from"); walk(&l, (unsigned)(unsigned long)__builtin_frame_address(0)); end(&l);
 }
+/* Run 241: what iOS decides for the lock, key and charger sounds, asked as SpringBoard would.  CFShow writes to the error output. */
+static void rules(void)
+{
+    static const unsigned what[] = { 1100, 1104, 1106 };
+    int (*ask)(unsigned, int, const void **) = (int (*)(unsigned, int, const void **))dlsym((void *)-2, "CMSessionMgrCopySystemSoundAudioBehaviorForSSIDAndPID");
+    int (*name)(int, void *, unsigned) = (int (*)(int, void *, unsigned))dlsym((void *)-2, "proc_name");
+    void (*show)(const void *) = (void (*)(const void *))dlsym((void *)-2, "CFShow"), (*drop)(const void *) = (void (*)(const void *))dlsym((void *)-2, "CFRelease");
+    int pid = 0, i;
+    for (i = 2; name && !pid && i < 400; i++) {
+        char s[64] = { 0 };
+        if (name(i, s, sizeof(s)) > 0 && has(s, "SpringBoard")) pid = i;
+    }
+    for (i = 0; i < 3; i++) {
+        const void *d = 0;
+        struct line l = { 0, { 0 } };
+        int r = ask ? ask(what[i], pid ? pid : 17, &d) : -1;
+        add(&l, "J3 rules"); hex(&l, what[i]); hex(&l, (unsigned)pid); hex(&l, (unsigned)r); hex(&l, d != 0); end(&l);
+        if (d && show && drop) { show(d); drop(d); }
+    }
+}
 static void *watch(void *arg)
 {
     unsigned t, i, self = p_self();
@@ -84,6 +104,7 @@ static void *watch(void *arg)
         unsigned *list = 0, count = 0;
         usleep(t < 10 ? 1000000 : 5000000);
         images();
+        if (t == 14 || t == 26) rules();
         if (p_threads(mach_task_self_, &list, &count))
             continue;
         for (i = 0; i < count; i++) {

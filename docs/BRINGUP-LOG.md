@@ -5702,10 +5702,28 @@ came up shortly, then the Lock Screen.
 **Found by reading and by running Apple's code on the Mac:** iOS learns its product from `product-id` in the device tree (`/product`, 20 bytes) and looks it up in a table in `libMobileGestalt`. In Apple's file the bytes of each word are the other way round; probably iBoot turns them, and we start without iBoot. So the lookup fails and every
 program that asks is told "unknown product". `VirtualAudio` then uses rule set 0; with the right value it uses set 45, which contains the ringer categories.
 
-## Run 240 (flashed 25 Dec, KERNEL and SYSTEM, started 21:28:44, result pending): iOS learns that it is an iPhone 4S
+## Run 240 (flashed 25 Dec, KERNEL and SYSTEM, started 21:28:44; slider and fast charging symbol work, still no lock click): iOS learns that it is an iPhone 4S
 
 - **`product-id` turned the right way.** It is now in the table (checked). This can change many parts of iOS, not only sound: every framework that asks for the product.
 - **Charger:** asked every second while the screen is on, every 5 seconds while it is off.
 - **Volume slider:** shown while the sound service runs; what iOS says itself goes into the log.
 - **Not louder yet:** Apple's rules for this iPhone bring an equalizer and a limiter with their own gain, so the level must be heard first.
 - **Not proven yet:** that the lock click and charging sound come back with it, and that `VirtualAudio` accepts our device with the new rules.
+
+**Result (user):** started normally, no app crashed. The volume slider is there and works. The charging symbol changes quickly. Ringtones as loud as before and clear. Still no lock click and no charging sound.
+
+**Proven by the logs (var241):**
+
+- The right product id works: "Category crng is not supported" is gone.
+- The new rules bring a new error: they allow the microphone a gain of up to +32 dB, our stand-in microphone says 0 dB at most, and iOS then refuses every route with a microphone (9 times) and takes the next one.
+- When the lock button was pressed for the first time (258 s) the sound device ran for 9 pieces of pure silence. Reading SpringBoard's code: that is iOS warming up the sound device (`act!` for sound 1100). The click itself did not come, also not at the three later locks.
+- iOS's own rules allow both sounds with the ringer on (`ScreenLocked`, `ConnectedToPower`: "Beep", at 0.48 and 0.63 of full volume). The ringer state is "on".
+
+**Not known yet:** whether SpringBoard asks for the two sounds at all, or whether the sound service refuses them.
+
+## Run 241 (built 25 Dec, KERNEL and SYSTEM, not flashed): who drops the lock click?
+
+- **Microphone gain:** our device says up to +32 dB, so routes with a microphone are accepted. There is still no real microphone behind it, only silence.
+- **Louder:** the speaker's own step 10 (+6 dB) in place of 9 (+3 dB). That is the default in Samsung's own settings for this phone.
+- **Recorded:** every short sound that SpringBoard asks for, its "Lock Sounds" setting, what iOS's rules say about the lock, key and charger sounds (twice, 30 s and 90 s after the service starts), and volume and mute at each start of the device.
+- **Not proven yet:** that the microphone error has anything to do with the missing sounds.

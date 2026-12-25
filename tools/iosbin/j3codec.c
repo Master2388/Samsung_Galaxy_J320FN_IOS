@@ -158,12 +158,12 @@ int PhysicalDevicePlugIn_ObjectSetPropertyData(uint32_t id, const struct cc_addr
     (void)qn; (void)q;
     static uint32_t runs;
     if (a->what == CC('g', 'o', 'i', 'n')) {
-        uint32_t r[8] = { w[4], runs++, (uint32_t)p_now(), calls[0], taken[0], calls[1], taken[1], loudest };
+        uint32_t r[10] = { w[4], runs++, (uint32_t)p_now(), calls[0], taken[0], calls[1], taken[1], loudest, cc_now.volume, cc_now.mute };
         if (n >= 4 && v) {
             if (w[4]) speaker_open();
             speaker_call(w[4] != 0, 0, 0);
         }
-        if (runs < 200) say("J3C run", r, 8, 0);
+        if (runs < 200) say("J3C run", r, 10, 0);
         if (w[4]) loudest = 0;          /* each stretch by itself */        /* on or off, how often, ticks, then calls and samples so far: played, recorded */
     } else if (said < 40) { said++; say("J3C set", w, 5, 2); }
     return (int)cc_set(id, a, n, v);

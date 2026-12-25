@@ -809,6 +809,42 @@ static void rep_ringer(id self, SEL cmd, BOOL muted)
 ORIG(voice, bool_fn_t);
 static BOOL rep_voice(id self, SEL cmd) { (void)self; (void)cmd; wmsg("VOICE CONTROL skipped"); return 0; }
 
+/* Run 241: which short sounds SpringBoard asks for (1100 lock, 1106 charger).  Its import pointer is changed only
+ * if the code in front of it is the one that was read on the Mac. */
+static void (*orig_sys_sound)(unsigned);
+static void rep_sys_sound(unsigned what)
+{
+    wkv("SYSTEM SOUND", "asked", what);
+    wtime("SYSTEM SOUND");
+    orig_sys_sound(what);
+}
+static void watch_sys_sounds(void)
+{
+    const char *(*name)(unsigned) = (const char *(*)(unsigned))dlsym((void *)-2, "_dyld_get_image_name");
+    long (*slide)(unsigned) = (long (*)(unsigned))dlsym((void *)-2, "_dyld_get_image_vmaddr_slide");
+    const char *n = name ? name(0) : 0;
+    const unsigned *stub;
+    unsigned long at = 0;
+    if (!slide || !n) return;
+    while (n[at]) at++;
+    if (at < 12 || n[at - 12] != '/' || n[at - 11] != 'S' || n[at - 1] != 'd') return;      /* .../SpringBoard */
+    stub = (const unsigned *)(0x4aac4cul + (unsigned long)slide(0));
+    orig_sys_sound = (void (*)(unsigned))dlsym((void *)-2, "AudioServicesPlaySystemSound");
+    if (!orig_sys_sound || stub[0] != 0xe59fc004u || stub[1] != 0xe08fc00cu || stub[2] != 0xe59cf000u || stub[3] != 0x11b46cu) {
+        wmsg("SYSTEM SOUND not watched");
+        return;
+    }
+    *(void (**)(unsigned))((unsigned long)stub + 12 + stub[3]) = rep_sys_sound;
+    wmsg("SYSTEM SOUND watched");
+}
+ORIG(lock_sound, bool_fn_t);
+static BOOL rep_lock_sound(id self, SEL cmd)
+{
+    BOOL r = orig_lock_sound(self, cmd);
+    wkv("LOCK SOUND", "setting", (unsigned long)(r & 0xff));
+    return r;
+}
+
 /* Control Center hides its volume slider when this says no (seen in Run 239). */
 ORIG(vol_there, bool_fn_t);
 static BOOL rep_vol_there(id self, SEL cmd)
@@ -1608,6 +1644,8 @@ __attribute__((constructor)) static void probe_init(void)
     clear_old_wallpaper();
     clear_old_answers();
     install_inst("MPAVRoutingController", "volumeControlIsAvailable", (IMP)rep_vol_there, (IMP *)&orig_vol_there);
+    watch_sys_sounds();
+    install_class("SBSoundPreferences", "playLockSound", (IMP)rep_lock_sound, (IMP *)&orig_lock_sound);
     install_inst("SBMediaController", "setRingerMuted:", (IMP)rep_ringer, (IMP *)&orig_ringer);
     install_inst("SBVoiceControlController", "handleHomeButtonHeld", (IMP)rep_voice, (IMP *)&orig_voice);
     install_inst("SBSoundController", "_playAVItem:forSound:", (IMP)rep_play_av, (IMP *)&orig_play_av);

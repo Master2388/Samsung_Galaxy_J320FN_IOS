@@ -40,6 +40,7 @@ static uint32_t cc_answer(uint32_t id, const struct cc_addr *a, uint32_t room, v
     static const uint32_t rate[4] = { 0, 0x40e58880u, 0, 0x40e58880u };
     static const uint32_t format[14] = { 0, 0x40e58880u, CC('l', 'p', 'c', 'm'), 0xc, 4, 1, 4, 2, 16, 0, 0, 0x40e58880u, 0, 0x40e58880u };
     static const uint32_t stereo[2] = { 1, 2 }, db[4] = { 0, 0xc04e0000u, 0, 0 };       /* -60 to 0 dB */
+    static const uint32_t db_in[4] = { 0, 0xc04e0000u, 0, 0x40400000u };    /* the microphone up to +32 dB: Apple's rules for the iPhone 4S ask for it (Run 240) */
     uint32_t all[4], place[13] = { 0x00650002u, 0, 2, 1, 0, 0, 0, 0, 2 }, text = ~0u;
     int dev = id == cc_id.device, src = id == cc_id.output || id == cc_id.input;
     int in = id == cc_id.in_stream || id == cc_id.input || (dev && a->scope == CC_IN);
@@ -71,7 +72,7 @@ static uint32_t cc_answer(uint32_t id, const struct cc_addr *a, uint32_t room, v
     case CC('s', 'f', 'm', 'a'): case CC('p', 'f', 't', 'a'): return cc_words(to, room, size, format, 14);
     case CC('d', 'c', 'h', '2'): return cc_words(to, room, size, stereo, 2);
     case CC('s', 'r', 'n', 'd'): return cc_words(to, room, size, place, 13);
-    case CC('v', 'd', 'b', '#'): return cc_words(to, room, size, db, 4);
+    case CC('v', 'd', 'b', '#'): return cc_words(to, room, size, in ? db_in : db, 4);
     /* yes, or the first and only choice */
     case CC('l', 'i', 'v', 'n'): case CC('s', 'a', 'c', 't'): case CC('s', 'c', 'h', 'n'): return cc_one(to, room, size, 1);
     case CC('j', 'a', 'c', 'k'): return a->scope == CC_OUT ? cc_one(to, room, size, 1) : CC_UNKNOWN;
