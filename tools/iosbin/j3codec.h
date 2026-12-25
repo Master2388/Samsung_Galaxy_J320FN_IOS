@@ -140,6 +140,20 @@ static uint32_t cc_set(uint32_t id, const struct cc_addr *a, uint32_t n, const v
     return 0;
 }
 
+/* The loudest sample, 0 to 32768, of 16 bit stereo. */
+static uint32_t cc_loudest(const uint32_t *pcm, uint32_t frames)
+{
+    uint32_t i, top = 0;
+    for (i = 0; i < frames; i++) {
+        int32_t l = (int16_t)pcm[i], r = (int16_t)(pcm[i] >> 16);
+        if (l < 0) l = -l;
+        if (r < 0) r = -r;
+        if ((uint32_t)l > top) top = (uint32_t)l;
+        if ((uint32_t)r > top) top = (uint32_t)r;
+    }
+    return top;
+}
+
 /* The clock: a point every CC_PERIOD samples, counted from the start.  ticks = length of a period. */
 struct cc_clock { uint64_t at, ticks; uint32_t periods; };
 static uint64_t cc_div(uint64_t n, uint32_t d)  /* there is no library for it */

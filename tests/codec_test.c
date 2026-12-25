@@ -60,6 +60,10 @@ int main(void)
         s.what = CC('m','u','t','e'); assert(!cc_set(40, &s, 4, &one) && !get(40, s.what, CC_OUT, &v, 4, &n) && v == 1 && !get(40, s.what, CC_IN, &v, 4, &n) && v == 0);
     }
     assert(text_asked & 4 && cc_div(1000000007ull * 12345, 12345) == 1000000007ull && cc_div(7, 8) == 0);
+    {
+        const uint32_t some[3] = { 0, 0x0005fffdu, 0x80000001u };
+        assert(cc_loudest(some, 1) == 0 && cc_loudest(some, 2) == 5 && cc_loudest(some, 3) == 32768 && cc_loudest(some, 0) == 0);
+    }
     cc_clock_start(&c, 1000, 125, 3);   /* 24 MHz */
     assert(c.ticks == 6000000);
     cc_clock_go(&c, 500); assert(!c.periods);                                           /* never back */

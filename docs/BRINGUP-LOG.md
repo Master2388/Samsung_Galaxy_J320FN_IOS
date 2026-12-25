@@ -5587,7 +5587,7 @@ Step 3b of `docs/SOUND.md`.
 - Still silent, still 15 minutes, SpringBoard still leaves the service alone. KERNEL changes only by one hash.
 - **Not proven yet:** that `VirtualAudio` accepts it now, and that sound arrives.
 
-**Result (user):** all test steps done; nothing further reported yet.
+**Result (user):** all test steps done; nothing froze or closed, and Music stayed open.
 
 **Proven by the logs (var235):**
 
@@ -5598,9 +5598,28 @@ Step 3b of `docs/SOUND.md`.
 
 **Still a guess:** that the refused `goin` is the only cause. CoreAudio's code passes an error from it upwards; the `nope` itself comes from the combined device that iOS builds around ours, and that step was not traced. The message "Category crnp is not supported" also still appears; its meaning is not known.
 
-## Run 235 (flashed 25 Dec, KERNEL and SYSTEM, started 19:58:43, result pending): the sound device can be started
+## Run 235 (flashed 25 Dec, KERNEL and SYSTEM, started 19:58:43; playing starts, samples not counted yet): the sound device can be started
 
 - `goin` = 1 and 0 start and stop the device, with a log line (`J3C run`) that also counts the samples so far. All names that Apple's dummy device takes are taken now.
 - Volume and mute are remembered and given back; the speaker step (3c) will use them.
 - Still silent, still 15 minutes, SpringBoard still leaves the service alone. KERNEL changes only by one hash.
 - **Not proven yet:** that playing starts and samples arrive (`J3C first buffer`, `J3C sound`).
+
+**Result (user):** the same as Run 234: everything normal, Music works and stays open.
+
+**Proven by the logs (var236):**
+
+- **iOS starts and stops our device and plays through it.** Two times on and off, no "Unable to start IO" any more, and CoreAudio called our `WriteToStream` 3,450 times (0xd7a). So the refused `goin` was the cause in Run 234.
+- No crash of the service; storage check fine.
+- **We counted 0 samples, a mistake of ours:** we waited for `AcquireIOBufferForStream`, which nobody calls. CoreAudio's code shows that `WriteToStream` and `ReadFromStream` get CoreAudio's own buffer as their last argument, with a time stamp before it.
+- iOS sets the volume to -30 or -36 dB, often.
+
+**Not known:** what "Category crnp is not supported" / "Route change failed: noct" means. It comes in bursts from 20:03:18 on, and does not stop the device from being started.
+
+## Run 236 (built 25 Dec, KERNEL and SYSTEM, not flashed): the sound device takes the samples
+
+- `WriteToStream` measures the samples from CoreAudio's buffer (loudest, count, first real ones for the format, place in time); `ReadFromStream` fills the microphone's buffer with silence.
+- Each new buffer address is first tried by the kernel (`vm_read_overwrite`), so that a wrong guess is a log line (`J3C bad buffer`) and not a crash.
+- Lines have the timer's ticks (32768 per second), to compare our clock with the samples.
+- Still silent, still 15 minutes, SpringBoard still leaves the service alone. KERNEL changes only by one hash.
+- **Not proven yet:** that the samples are real sound in the format that we ask for (16 bit stereo, 44100 Hz).

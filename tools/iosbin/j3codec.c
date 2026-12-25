@@ -1,6 +1,7 @@
 /* /Library/Audio/Plug-Ins/HAL/J3Codec.pdev (Run 233): the sound device "Codec", the name under which iOS looks for the phone's sound chip.
- * CoreAudio loads it into mediaserverd.  Silent so far: it takes what iOS wants to play and counts it, and its
- * microphone gives silence (Run 234; iOS wants one).  Log: the program's error output
+ * CoreAudio loads it into mediaserverd.  Silent so far: it takes what iOS wants to play and measures it, and its
+ * microphone gives silence (Run 234; iOS wants one).  The samples come with WriteToStream, in CoreAudio's own buffer; nothing calls
+ * AcquireIOBufferForStream (Run 235).  Log: the program's error output
  * (j3media.log), with every question that it could not answer. */
 extern long write(int, const void *, unsigned long);
 extern void *dlsym(void *, const char *);
@@ -14,7 +15,9 @@ static int (*p_base)(uint32_t *);
 static struct host { int (*f0)(void); int (*added)(struct host *, uint32_t, const uint32_t *); int (*gone)(struct host *, uint32_t, const uint32_t *); void *f3;
                      void *plug; void *f5; int (*parts)(struct host *, uint32_t, uint32_t, const uint32_t *, uint32_t, const uint32_t *); } *host;
 static struct cc_clock clk;
-static uint32_t pcm[2][CC_FRAMES], held[2], held_frames, writes, taken, loudest, asked;
+static int (*vm_copy_out)(uint32_t, uint32_t, uint32_t, void *, uint32_t *);
+static const uint32_t *my_task;
+static uint32_t spare[CC_FRAMES], calls[2], taken[2], bad[2], loudest, asked;
 
 static const void *cc_text(unsigned which)
 {
@@ -59,6 +62,8 @@ int PhysicalDevicePlugIn_Initialize(struct host *h)
     *(void **)&ao_create = dlsym(d, "AudioObjectCreate");
     *(void **)&p_now = dlsym(d, "mach_absolute_time");
     *(void **)&p_base = dlsym(d, "mach_timebase_info");
+    *(void **)&vm_copy_out = dlsym(d, "vm_read_overwrite");
+    *(void **)&my_task = dlsym(d, "mach_task_self_");
     if (!cf_str || !ao_create || !p_now || !p_base || p_base(base) || !base[0] || !base[1]) {
         say("J3C cannot start", 0, 0, 0);
         return (int)CC('w', 'h', 'a', 't');
@@ -111,8 +116,8 @@ int PhysicalDevicePlugIn_ObjectSetPropertyData(uint32_t id, const struct cc_addr
     (void)qn; (void)q;
     static uint32_t runs;
     if (a->what == CC('g', 'o', 'i', 'n')) {
-        uint32_t r[4] = { w[4], runs++, writes, taken };        /* on or off, how often, calls and samples so far */
-        if (runs < 200) say("J3C run", r, 4, 0);
+        uint32_t r[8] = { w[4], runs++, (uint32_t)p_now(), calls[0], taken[0], calls[1], taken[1], loudest };
+        if (runs < 200) say("J3C run", r, 8, 0);        /* on or off, how often, ticks, then calls and samples so far: played, recorded */
     } else if (said < 40) { said++; say("J3C set", w, 5, 2); }
     return (int)cc_set(id, a, n, v);
 }
@@ -127,47 +132,66 @@ int PhysicalDevicePlugIn_GetZeroTimeStamp(uint32_t id, double *samples, uint64_t
 }
 int PhysicalDevicePlugIn_BeginIOCycle(void) { return 0; }
 int PhysicalDevicePlugIn_EndIOCycle(void) { return 0; }
-/* The place of the last argument is the one that Apple's dummy device uses; the ones before it are not known and not used. */
-int PhysicalDevicePlugIn_AcquireIOBufferForStream(uint32_t id, uint32_t stream, uint32_t frames, uint32_t x3, uint32_t x4, uint32_t x5, uint32_t x6, uint32_t x7, void **buf)
+int PhysicalDevicePlugIn_AcquireIOBufferForStream(void) { return (int)CC('u', 'n', 'o', 'p'); }
+int PhysicalDevicePlugIn_ReleaseIOBufferForStream(void) { return 0; }
+
+/* Is this really a buffer?  The kernel tries to copy it, once for every new address, so that a wrong guess is a line in the log and not a crash. */
+static int readable(uint32_t in, const void *buf, uint32_t frames)
 {
-    static uint32_t said[2];
-    uint32_t w[8] = { id, stream, frames, x3, x4, x5, x6, x7 }, in = stream == cc_id.in_stream, i;
-    if (!said[in]) { said[in] = 1; say("J3C first buffer", w, 8, 0); }
-    if (held[in])
-        return (int)CC('u', 'n', 'o', 'p');
-    if (frames > CC_FRAMES)
-        return (int)CC_SIZE;
-    held[in] = 1;
-    if (!in)
-        held_frames = frames;
-    for (i = 0; in && i < frames; i++)
-        ((volatile uint32_t *)pcm[1])[i] = 0;
-    *buf = pcm[in];
-    return 0;
+    static const void *known[2][4];
+    static uint32_t known_frames[2][4], next[2];
+    uint32_t i, got = 0, n = frames * 4;
+    if (!buf || !frames || frames > CC_FRAMES)
+        return 0;
+    for (i = 0; i < 4; i++)
+        if (known[in][i] == buf && known_frames[in][i] >= frames)
+            return 1;
+    if (!vm_copy_out || !my_task || vm_copy_out(*my_task, (uint32_t)(unsigned long)buf, n, spare, &got) || got != n)
+        return 0;
+    i = next[in]++ & 3;
+    known[in][i] = buf;
+    known_frames[in][i] = frames;
+    return 1;
 }
-int PhysicalDevicePlugIn_ReleaseIOBufferForStream(uint32_t id, uint32_t stream, uint32_t x2, uint32_t x3, uint32_t x4, uint32_t x5, uint32_t x6, uint32_t x7, void *buf)
+/* when = CoreAudio's time stamp (first the place in samples, as a double); x4 to x7 belong to the program and are not used. */
+static int transfer(uint32_t in, uint32_t id, uint32_t stream, uint32_t frames, const double *when, uint32_t x4, uint32_t x5, uint32_t x6, uint32_t x7, uint32_t *buf)
 {
-    (void)id; (void)stream; (void)x2; (void)x3; (void)x4; (void)x5; (void)x6; (void)x7;
-    if (buf == pcm[0]) held[0] = 0;
-    if (buf == pcm[1]) held[1] = 0;
-    return 0;
-}
-int PhysicalDevicePlugIn_ReadFromStream(void) { return 0; }         /* the buffer is already silent */
-int PhysicalDevicePlugIn_WriteToStream(void)
-{
-    uint32_t i, n = held_frames <= CC_FRAMES ? held_frames : 0;
-    for (i = 0; i < n; i++) {
-        int32_t l = (int16_t)pcm[0][i], r = (int16_t)(pcm[0][i] >> 16);
-        if (l < 0) l = -l;
-        if (r < 0) r = -r;
-        if ((uint32_t)l > loudest) loudest = (uint32_t)l;
-        if ((uint32_t)r > loudest) loudest = (uint32_t)r;
+    static uint32_t heard;
+    uint32_t i, ok = (uint32_t)readable(in, buf, frames);
+    if (!calls[in] || (!ok && bad[in] < 4)) {
+        uint32_t w[10] = { in, id, stream, frames, (uint32_t)(unsigned long)when, x4, x5, x6, x7, (uint32_t)(unsigned long)buf };
+        say(ok ? "J3C first buffer" : "J3C bad buffer", w, 10, 0);
     }
-    taken += n;
-    if (!(writes++ & 511)) {            /* now and then: calls, samples, loudest so far */
-        uint32_t w[4] = { writes, taken, loudest, n };
-        say("J3C sound", w, 4, 0);
+    calls[in]++;
+    if (!ok) {
+        bad[in]++;
+        return 0;
+    }
+    taken[in] += frames;
+    if (in) {
+        for (i = 0; i < frames; i++)
+            ((volatile uint32_t *)buf)[i] = 0;
+        return 0;
+    }
+    i = cc_loudest(buf, frames);
+    if (i > loudest)
+        loudest = i;
+    if (i && heard < 3) {               /* a few real samples show whether the format is the one that we asked for */
+        heard++;
+        say("J3C samples", buf + (frames > 8 ? frames - 8 : 0), frames > 8 ? 8 : frames, 0);
+    }
+    if (!(calls[0] & 255)) {            /* now and then: ticks, calls, samples, loudest since the last line, place */
+        uint32_t w[6] = { (uint32_t)p_now(), calls[0], taken[0], loudest, frames, when ? (uint32_t)*when : 0 };
+        say("J3C sound", w, 6, 0);
         loudest = 0;
     }
     return 0;
+}
+int PhysicalDevicePlugIn_ReadFromStream(uint32_t id, uint32_t stream, uint32_t frames, const double *when, uint32_t x4, uint32_t x5, uint32_t x6, uint32_t x7, uint32_t *buf)
+{
+    return transfer(1, id, stream, frames, when, x4, x5, x6, x7, buf);
+}
+int PhysicalDevicePlugIn_WriteToStream(uint32_t id, uint32_t stream, uint32_t frames, const double *when, uint32_t x4, uint32_t x5, uint32_t x6, uint32_t x7, uint32_t *buf)
+{
+    return transfer(0, id, stream, frames, when, x4, x5, x6, x7, buf);
 }
