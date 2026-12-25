@@ -81,3 +81,10 @@ mixer 0x40020000
 00000000 00000000 00000003 00000000 00000000 00000000 00000000 00000000
 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000
 ```
+
+## Second test in TWRP, 25 December
+
+- **The motor works:** three pulses of one second were felt. The same register steps can go into our kernel.
+- Three louder tones (`level=4`, 12 dB below full) played without an error, with the same registers as above. Whether they were heard is not reported yet.
+- The number of the sound card changes from start to start (2, then 3); `sndtest` now follows `/proc/asound/sprdphone`.
+- Samsung's `daclspkl_set` has no `return`, so setting `SPKL Mixer DACLSPKL Switch` gives a random number back. It works all the same; `sndtest` ignores it.
