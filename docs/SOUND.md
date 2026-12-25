@@ -1,6 +1,6 @@
 # Sound and vibration (batch 3 of M5): what is known, and the plan
 
-State: 25 December 2026. Samsung's driver has been tried in TWRP (below); step 1 of the plan, the motor, works from our own kernel since Run 230; iOS itself does not use it yet. Sources: Samsung's public kernel (GPL-2.0, branch 3.10.100: `sound/soc/sprd`, `sprd-sound.dtsi`,
+State: 25 December 2026. Samsung's driver has been tried in TWRP (below); steps 1 and 2 of the plan, motor and speaker, work from our own kernel since Runs 230 and 231; iOS itself does not use them yet. Sources: Samsung's public kernel (GPL-2.0, branch 3.10.100: `sound/soc/sprd`, `sprd-sound.dtsi`,
 the J3's device tree rev05) and the iOS 9.3.5 kernel of this port.
 
 ## The phone's hardware
@@ -89,7 +89,7 @@ mixer 0x40020000
 - The number of the sound card changes from start to start (2, then 3); `sndtest` now follows `/proc/asound/sprdphone`.
 - Samsung's `daclspkl_set` has no `return`, so setting `SPKL Mixer DACLSPKL Switch` gives a random number back. It works all the same; `sndtest` ignores it.
 
-## Step 2 in detail: a beep from our own kernel (built as Run 231 on 25 December, not tested)
+## Step 2 in detail: a beep from our own kernel (works since Run 231, 25 December: the beep was heard, clean)
 
 Order, from Samsung's `sprd-codec.c`, `sprd-audio-power.c`, `vbc.c` and `__sprd_audio_sc8835l.h` (this phone's chip family). Registers are named as there.
 

@@ -58,7 +58,7 @@ As of Run 227 (25 December 2026). Every run is described in
 | Wi-Fi (2.4 GHz): on and off, list of networks (Run 196), connecting to a WPA2 network with a password, "incorrect password" (Run 202), internet in apps (Run 204), tick and IP address in Settings, web pages (Run 205), a connection that lasts (Run 206) | Networks without a password or with WPA3 only |
 | Saved Wi-Fi passwords in iOS's keychain (Run 200) | |
 | Settings > General > About: model, serial number, Wi-Fi address (Run 198) | |
-| | Sound, Bluetooth, GPS, mobile network, sensors |
+| | Sound and vibration in iOS (our kernel can already play a test beep and buzz, Run 231), Bluetooth, GPS, mobile network, sensors |
 
 ## Build and install iOS
 

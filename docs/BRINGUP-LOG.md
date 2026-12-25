@@ -5525,3 +5525,6 @@ The Wi-Fi part waits for a full battery.
 - In the log: `[J3D] torch`, second word, bits 16 to 23. e0 = all done, counter ran, both channels took their samples. 01 to 05 = stopped at registers, supplies, main chip, way to the speaker,
   amplifier; bit 4 = switching off had an error; ff = did not come back.
 - Contains Runs 228 to 230. All tests pass. **Not proven yet:** anything about the beep on the phone. The main risk is a freeze during the beep.
+
+**First part, reported 25 Dec:** the beep was heard and was clean, and the phone works as before. **Proven:** our kernel can play sound through the speaker, with DMA and without Samsung's driver.
+Not read yet: the log. The Wi-Fi part waits for a full battery.
