@@ -108,3 +108,33 @@ without its clock hangs the processor, so each clock is switched on and checked 
 
 Values found for this chip: requests 29 (left) and 30 (right); channels 24 and 25, the first with all registers, at `0x20101000` + 0x40 each; one block of 22,080 samples instead of a ring. In
 `APB_EB0`: mixer bit 19, codec 18, link 17; in `APB_RST0` one bit higher each; `VBC_CTRL` bits 4 to 19 = 0 give the mixer to the application processor.
+
+## Step 3 in detail: a sound device for iOS (plan, 25 December; nothing built)
+
+Read from iOS 9.3.5's own files. Marked where it is a guess.
+
+**The way in: a plug-in instead of a kernel driver.** CoreAudio loads plug-ins named `.pdev` from `/Library/Audio/Plug-Ins/HAL`. Bluetooth, AirPlay and a dummy device (`NullHALPlugin`, 35 KB) are
+built like this. The dummy shows what is needed: 17 functions named `PhysicalDevicePlugIn_…`, one device, one stream and one data source. This replaces the plan of adding an `IOAudio2Device` to
+Apple's kernel framework: less to imitate, and a mistake stops one program instead of the phone.
+
+**What iOS looks for.** `VirtualAudio.plugin` makes the volume, routes and mixing, and recognises hardware by the name (UID) of the device: `Codec` is the main one; `Baseband Voice`, `HighlandPark`,
+`Speaker`, `Reference` and `Actuator` (vibration) are others. Its list of models includes N94, the iPhone 4s that this port reports. So our device has to be called `Codec`.
+
+- It looks for ports for speaker, receiver, headset and microphone. A wrong number of ports is only logged.
+- `Could not locate codec device` in the lookup is only logged too, but other places give up with an error when there is no codec or no default microphone.
+- **Not known:** what made `mediaserverd` abort in Runs 69 and 77. The missing codec is a guess; many other services were off then as well.
+
+**The way of the sound (idea):** the plug-in and our kernel share a ring of memory. The graphics driver already maps such memory into programs (`MALI_CMD_MAP_VA`). The kernel plays the ring with
+the code of Run 231, repeating instead of once, and publishes how far it is, which the plug-in reports as its clock. Open: whether `mediaserverd` may use the graphics driver's connection.
+
+| Part | What | Done when |
+|---|---|---|
+| 3a | start `mediaserverd` once, a minute after the lock screen, without automatic restarts, and keep its crash report | we know why it stops, or it stays up |
+| 3b | our plug-in with the device `Codec`, silent, counting the samples it is given | `mediaserverd` stays up and accepts the device |
+| 3c | samples go to the speaker; volume limited at first | a system sound is heard |
+| 3d | allow SpringBoard to use the sound service again (switched off since Run 148), then volume buttons, ringer sounds, timer and alarms, Music | each checked on the phone |
+| 3e | vibration for alerts through `Actuator` or the motor directly | an alert vibrates |
+
+Safety: automatic restarts stay off until 3b has worked for a whole run, because the restarts were what flooded the start in Run 69. `LaunchOnlyOnce` in the service's plist looks right for that, to be checked.
+The amplifier's limits from Run 231 stay in the kernel, so a plug-in cannot go around them.
+
