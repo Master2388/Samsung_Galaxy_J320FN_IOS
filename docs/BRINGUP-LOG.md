@@ -5659,7 +5659,7 @@ Step 3b of `docs/SOUND.md`.
 
 **Not done:** iOS's volume (it asks for -30 dB, which is not applied), sounds from SpringBoard, sound after the first 15 minutes.
 
-## Run 238 (built 25 Dec, KERNEL and SYSTEM, not flashed): volume, and sound for SpringBoard
+## Run 238 (flashed 25 Dec, KERNEL and SYSTEM, started 20:46:39, result pending): volume, and sound for SpringBoard
 
 - **Volume:** the plug-in applies what iOS sets (dB, -60 to 0; half of the slider seems to be -30). It takes a third of the dB, so half is -10 dB; changes go smoothly over one piece. Mute works too.
 - **Level:** full scale from iOS now becomes 16,000 of 32,768 (before: 8,000), still limited in the kernel. Samsung's public settings for this phone (`tiny_hw.xml`) use +6 dB for the speaker by default; we use 0 dB, so the loudest is 12 dB below that. Samsung's table for each volume step (`audio_para`) could not be read, so its real limits are not known.
