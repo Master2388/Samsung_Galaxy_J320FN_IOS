@@ -88,3 +88,22 @@ mixer 0x40020000
 - Three louder tones (`level=4`, 12 dB below full) played without an error, with the same registers as above, and **were heard: the speaker works**. So the register values above are a working example for our own driver.
 - The number of the sound card changes from start to start (2, then 3); `sndtest` now follows `/proc/asound/sprdphone`.
 - Samsung's `daclspkl_set` has no `return`, so setting `SPKL Mixer DACLSPKL Switch` gives a random number back. It works all the same; `sndtest` ignores it.
+
+## Step 2 in detail: a beep from our own kernel (plan, 25 December; nothing built)
+
+Order, from Samsung's `sprd-codec.c`, `sprd-audio-power.c`, `vbc.c` and `__sprd_audio_sc8835l.h` (this phone's chip family). Registers are named as there.
+
+1. **Power chip side on:** `ARM_MODULE_EN` audio bit, `AUD_SLP_CTRL` = 0, reset of the analog half (10 us); then the 6.5 MHz and interface clocks, the audio RTC clock and the crystal.
+2. **Supplies, one after the other:** VB, reference (BG), its current (BG_IBIAS), common voltage (VCM) and its buffer, VBO.
+3. **Main chip side on:** `BIT_AUD_EB` and `BIT_AUDIF_EB` in `APB_EB0`, `SINDRV_ENA`, reset of both; mute enable off, 44.1 kHz, `AUD_DAC_SDM` = 0x19999.
+4. **Mixer:** `VBC_CTRL` to the application processor, reset, `BIT_VBC_EB`; blocks of 160 frames; both buffers filled with silence.
+5. **Way to the speaker:** converter clock, left converter, `DACL_AOL`, `AOL_EN`, gain. Then the amplifier: 3.6 V supply step, over-voltage limit 4.35 V, 20 ms wait against a pop, `PA_EN`.
+6. **Data:** 16 bit samples to `VBDA0` and `VBDA1` over two DMA channels, a block for each request, in a ring.
+7. **Off again in the opposite order.** Always, also after an error, so that the amplifier never stays on.
+
+Checks built in: a time limit for every wait; the values are compared with those read while Samsung's driver played (above); peak level at most 12 dB below full, the level heard in TWRP; one beep of half a second.
+
+Main risks: a wrong clock bit in `APB_EB0` or `VBC_CTRL` can stop other hardware, so only single bits are set and cleared through the chip's set and clear addresses; reading a part
+without its clock hangs the processor, so each clock is switched on and checked before the part is touched.
+
+Still to look up before building: the numbers of the DMA requests and of a free channel, the DMA `cfg` word, and the exact bits in the main chip for this chip family.
