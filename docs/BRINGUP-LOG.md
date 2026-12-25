@@ -5558,7 +5558,7 @@ Step 3a of `docs/SOUND.md`. No sound is expected; the question is why `mediaserv
 
 **Still a guess:** why the HDR code no longer fails; it may need graphics, which did not work then. Not tested: the service with programs using it, and for longer than three minutes.
 
-## Run 233 (built 25 Dec, KERNEL and SYSTEM, not flashed): our own silent sound device
+## Run 233 (flashed 25 Dec, KERNEL and SYSTEM, started 19:31:35, result pending): our own silent sound device
 
 Step 3b of `docs/SOUND.md`.
 
