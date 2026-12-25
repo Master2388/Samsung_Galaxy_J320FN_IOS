@@ -5457,7 +5457,7 @@ Both only while the screen is black, and both end with the first picture after t
 - Late timers stay at 1 to 2 a second; screen on, Home Screen, not touched: 360 to 366 mA, as before.
 - **Not tested:** Wi-Fi after some time with the screen off. The screen was never off in this log.
 
-## Run 228 (built 25 Dec, KERNEL only, not flashed): Wi-Fi power saving
+## Run 228 (flashed 25 Dec, KERNEL only, started 17:13:17, result pending): Wi-Fi power saving
 
 - Right after opening the interface the driver now sends Samsung's setup command 40 with the value 3 (`wlan_cmd_set_psm_cap`, "normal mode"): the chip may sleep between the
   network's beacons. Samsung's driver always does this; ours never did. If the chip does not answer within a second, everything goes on as before. Its answer is in the log
@@ -5469,8 +5469,11 @@ Both only while the screen is black, and both end with the first picture after t
 
 ### Open: the phone switches itself off after a long time (user report, 25 Dec)
 
-- Reported after Run 227: at some point iOS "fully shuts off" by itself; after how long is not known.
+- Reported after Run 227: at some point iOS "fully shuts off" by itself, after less than about 30 minutes; the phone could be started again afterwards, so the battery was not empty.
 - What the logs show: Run 212 ran for 3 hours 2 minutes, nearly all of it on battery, and ended with the way into TWRP. The battery went from 99 % to 42 % and the loss got quicker
-  towards the end. No log so far clearly ends in a switch-off by itself. Since the processor rests (Run 223) no logged run was longer than about 17 minutes, so a new fault there is not excluded.
-- Guesses, none proven: the battery is simply empty (our driver never tells iOS that it is critical, so there would be no warning), or a hang that ends in a reset or switch-off.
+  towards the end. No log so far clearly ends in a switch-off by itself. Since the processor rests (Run 223) no logged run was longer than about 20 minutes, so a new fault there is not excluded.
+- One start in the older logs fits: the first of two starts of Run 212, without a flash in between. Its log ends after 1476 s (24.6 minutes) at about 88 %, right after HOME was pressed,
+  with no hold of the TWRP buttons in the log; the last seconds may be missing. iOS's kernel was running again about 49 s later. Shortly before, touches were logged while the screen was off.
+  Whether the phone went off by itself there is not proven. If so, the fault is older than the resting processor.
+- An empty battery is ruled out by that report. Guess, not proven: a hang or fault that ends in a switch-off.
 - Next: leave the phone on until it happens and pull the logs without starting iOS again. The log is written every 32 s and shows voltage, current and time.
