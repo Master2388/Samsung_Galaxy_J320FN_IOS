@@ -5580,7 +5580,7 @@ Step 3b of `docs/SOUND.md`.
 
 **Still a guess:** that Music stays open because the sound service answers now; it fits, and nothing else changed for Music.
 
-## Run 234 (built 25 Dec, KERNEL and SYSTEM, not flashed): the sound device with a microphone side
+## Run 234 (flashed 25 Dec, KERNEL and SYSTEM, started 19:45:55, result pending): the sound device with a microphone side
 
 - `Codec` now has a second stream, from a microphone that gives silence, with the source name `imic`, by which `VirtualAudio` makes the port of the built-in microphone. The speaker's source is `ispk`.
 - The three misread names are right, and all names that the dummy device answers were compared by a script. `tests/codec_test.c` checks both sides.
