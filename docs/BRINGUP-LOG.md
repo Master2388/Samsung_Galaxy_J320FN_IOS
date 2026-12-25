@@ -5635,7 +5635,7 @@ Step 3b of `docs/SOUND.md`.
 
 **Still open:** "Category crnp is not supported" as before.
 
-## Run 237 (built 25 Dec, KERNEL and SYSTEM, not flashed): iOS's sound to the speaker
+## Run 237 (flashed 25 Dec, KERNEL and SYSTEM, started 20:29:32, result pending): iOS's sound to the speaker
 
 - The plug-in mixes both sides to one and gives each piece to our kernel with a call of the graphics service (selector 53, only for `mediaserverd`). No shared memory needed.
 - The kernel puts it into a ring of 0.46 s, which two DMA channels play without end, with a list in memory as in Samsung's driver. A thread of its own switches the hardware on (as in Run 231) and off after 1.5 s without data, and wipes what
