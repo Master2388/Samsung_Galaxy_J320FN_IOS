@@ -5616,7 +5616,7 @@ Step 3b of `docs/SOUND.md`.
 
 **Not known:** what "Category crnp is not supported" / "Route change failed: noct" means. It comes in bursts from 20:03:18 on, and does not stop the device from being started.
 
-## Run 236 (built 25 Dec, KERNEL and SYSTEM, not flashed): the sound device takes the samples
+## Run 236 (flashed 25 Dec, KERNEL and SYSTEM, started 20:13:36, result pending): the sound device takes the samples
 
 - `WriteToStream` measures the samples from CoreAudio's buffer (loudest, count, first real ones for the format, place in time); `ReadFromStream` fills the microphone's buffer with silence.
 - Each new buffer address is first tried by the kernel (`vm_read_overwrite`), so that a wrong guess is a log line (`J3C bad buffer`) and not a crash.
