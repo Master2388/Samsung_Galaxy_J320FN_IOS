@@ -5598,7 +5598,7 @@ Step 3b of `docs/SOUND.md`.
 
 **Still a guess:** that the refused `goin` is the only cause. CoreAudio's code passes an error from it upwards; the `nope` itself comes from the combined device that iOS builds around ours, and that step was not traced. The message "Category crnp is not supported" also still appears; its meaning is not known.
 
-## Run 235 (built 25 Dec, KERNEL and SYSTEM, not flashed): the sound device can be started
+## Run 235 (flashed 25 Dec, KERNEL and SYSTEM, started 19:58:43, result pending): the sound device can be started
 
 - `goin` = 1 and 0 start and stop the device, with a log line (`J3C run`) that also counts the samples so far. All names that Apple's dummy device takes are taken now.
 - Volume and mute are remembered and given back; the speaker step (3c) will use them.
