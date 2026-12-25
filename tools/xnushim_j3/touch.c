@@ -99,6 +99,8 @@ typedef uintptr_t (*tp_io_map_t)(uintptr_t, uint32_t);
 extern uintptr_t gpt0, syscnt;
 extern void j3_buttons_start(void);
 extern void j3_battery_start(void);
+extern void j3_motor_start(void);
+extern void j3_motor_stop(void);
 static uintptr_t i2c, adi;
 static void *tp_tc;
 static struct tp_share *sh;
@@ -164,8 +166,10 @@ int j3_pmic_write(uint32_t off, uint32_t v)
 /* comes back only if it did not work */
 void j3_power_off(void)
 {
-    if (adi)
+    if (adi) {
+        j3_motor_stop();
         (void)power_off_steps();
+    }
 }
 
 /* 3.0 V first, then on; only the vddsim2 bits change. */
@@ -373,6 +377,7 @@ static void tp_step(void *p0, void *p1)
         if (adi) {
             j3_buttons_start();
             j3_battery_start();
+            j3_motor_start();
         }
         err = !adi ? 1u : tp_power() ? 2u : 0u;
         next = 300u;                /* the chip loads its firmware after power-on */

@@ -342,6 +342,16 @@ struct torch_share { uint32_t magic, want, now, err, tries, regs; };
 static struct torch_share ts;
 static volatile uint32_t torch_want;
 static uint32_t torch_mode0;
+static uint32_t motor_word;             /* motor.c's result, shares the torch's line in the log: err bits 8-15 */
+
+static void torch_publish(void)
+{
+    struct torch_share t = ts;
+    t.magic = 0x4a33544cu;              /* J3TL */
+    t.err |= motor_word;
+    if (commpage_ptr)
+        *(struct torch_share *)(commpage_ptr + TORCH_SHARE_OFF) = t;
+}
 
 static void torch_apply(uint32_t st)
 {
@@ -380,9 +390,13 @@ static void torch_apply(uint32_t st)
     }
     ts.want = want;
     ts.now = ts.err ? 0u : want;
-    ts.magic = 0x4a33544cu;             /* J3TL */
-    if (commpage_ptr)
-        *(struct torch_share *)(commpage_ptr + TORCH_SHARE_OFF) = ts;
+    torch_publish();
+}
+
+void j3_motor_log(uint32_t v)
+{
+    motor_word = v << 8;
+    torch_publish();
 }
 
 /* From mali.c, for SpringBoard: 0 = off, else brightness 1..TORCH_MAX.  The battery thread does the
