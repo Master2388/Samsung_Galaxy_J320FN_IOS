@@ -5515,3 +5515,13 @@ The Wi-Fi part waits for a full battery.
 - New host test; all tests pass. **Not proven yet:** anything on the phone.
 
 **First part, reported 25 Dec:** one short buzz was felt and the phone works as before. **Proven:** our kernel can drive the motor. Not read yet: the log. The Wi-Fi part waits for a full battery.
+
+## Run 231 (built 25 Dec, KERNEL only, not flashed): a beep from our own kernel
+
+- 10 s after iOS has drawn its first picture: a short buzz (0.2 s), a second later one 1 kHz beep of half a second. `sound.c`, `sound.h`; plan and sources in `docs/SOUND.md`.
+- Order as in Samsung's driver: supplies, main chip, way to the speaker, amplifier with its voltage limit, data over two DMA channels without interrupts; then everything off again, also after an error.
+- Peak 12 dB below full, the level heard in TWRP. The mixer's equalizer is off, because we do not have Samsung's values for it, so the loudness may differ a little.
+- The host test compares the end state with the registers read in TWRP while Samsung's driver played, and checks that the amplifier never goes on without its voltage limit and always goes off.
+- In the log: `[J3D] torch`, second word, bits 16 to 23. e0 = all done, counter ran, both channels took their samples. 01 to 05 = stopped at registers, supplies, main chip, way to the speaker,
+  amplifier; bit 4 = switching off had an error; ff = did not come back.
+- Contains Runs 228 to 230. All tests pass. **Not proven yet:** anything about the beep on the phone. The main risk is a freeze during the beep.

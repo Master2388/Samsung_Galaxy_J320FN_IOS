@@ -89,7 +89,7 @@ mixer 0x40020000
 - The number of the sound card changes from start to start (2, then 3); `sndtest` now follows `/proc/asound/sprdphone`.
 - Samsung's `daclspkl_set` has no `return`, so setting `SPKL Mixer DACLSPKL Switch` gives a random number back. It works all the same; `sndtest` ignores it.
 
-## Step 2 in detail: a beep from our own kernel (plan, 25 December; nothing built)
+## Step 2 in detail: a beep from our own kernel (built as Run 231 on 25 December, not tested)
 
 Order, from Samsung's `sprd-codec.c`, `sprd-audio-power.c`, `vbc.c` and `__sprd_audio_sc8835l.h` (this phone's chip family). Registers are named as there.
 
@@ -106,4 +106,5 @@ Checks built in: a time limit for every wait; the values are compared with those
 Main risks: a wrong clock bit in `APB_EB0` or `VBC_CTRL` can stop other hardware, so only single bits are set and cleared through the chip's set and clear addresses; reading a part
 without its clock hangs the processor, so each clock is switched on and checked before the part is touched.
 
-Still to look up before building: the numbers of the DMA requests and of a free channel, the DMA `cfg` word, and the exact bits in the main chip for this chip family.
+Values found for this chip: requests 29 (left) and 30 (right); channels 24 and 25, the first with all registers, at `0x20101000` + 0x40 each; one block of 22,080 samples instead of a ring. In
+`APB_EB0`: mixer bit 19, codec 18, link 17; in `APB_RST0` one bit higher each; `VBC_CTRL` bits 4 to 19 = 0 give the mixer to the application processor.
