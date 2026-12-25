@@ -5516,7 +5516,7 @@ The Wi-Fi part waits for a full battery.
 
 **First part, reported 25 Dec:** one short buzz was felt and the phone works as before. **Proven:** our kernel can drive the motor. Not read yet: the log. The Wi-Fi part waits for a full battery.
 
-## Run 231 (built 25 Dec, KERNEL only, not flashed): a beep from our own kernel
+## Run 231 (flashed 25 Dec, KERNEL only, started 18:48:38, result pending): a beep from our own kernel
 
 - 10 s after iOS has drawn its first picture: a short buzz (0.2 s), a second later one 1 kHz beep of half a second. `sound.c`, `sound.h`; plan and sources in `docs/SOUND.md`.
 - Order as in Samsung's driver: supplies, main chip, way to the speaker, amplifier with its voltage limit, data over two DMA channels without interrupts; then everything off again, also after an error.
