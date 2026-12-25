@@ -5514,7 +5514,7 @@ The Wi-Fi part waits for a full battery.
 - Contains Runs 228 and 229; their Wi-Fi test on a full battery can be done with this build.
 - New host test; all tests pass. **Not proven yet:** anything on the phone.
 
-**First part, reported 25 Dec:** one short buzz was felt and the phone works as before. **Proven:** our kernel can drive the motor. Not read yet: the log. The Wi-Fi part waits for a full battery.
+**First part, reported 25 Dec:** one short buzz was felt and the phone works as before. **Proven:** our kernel can drive the motor. The logs confirm it (see Run 231). The Wi-Fi part waits for a full battery.
 
 ## Run 231 (flashed 25 Dec, KERNEL only, started 18:48:38, result pending): a beep from our own kernel
 
@@ -5527,7 +5527,11 @@ The Wi-Fi part waits for a full battery.
 - Contains Runs 228 to 230. All tests pass. **Not proven yet:** anything about the beep on the phone. The main risk is a freeze during the beep.
 
 **First part, reported 25 Dec:** the beep was heard and was clean, and the phone works as before. **Proven:** our kernel can play sound through the speaker, with DMA and without Samsung's driver.
-Not read yet: the log. The Wi-Fi part waits for a full battery.
+The Wi-Fi part waits for a full battery.
+
+**From the logs (var232):** `[J3D] torch`, third word, `00e08000` in Run 231: the beep went through all steps, the mixer's counter ran, both channels took all their samples (e0), and the motor went on
+and off without an error (80). In Run 230 `00008000`: the same for the motor. Run 229: the phone went dark with "slide to power off" and started again normally (seen by the user); the logs
+have no line of their own for the moment of switching off, so that it was really without power is not proven by them.
 
 ## Run 232 (flashed 25 Dec, KERNEL and SYSTEM, started 19:08:19, result pending): iOS's sound service, once and watched
 
