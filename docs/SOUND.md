@@ -42,8 +42,10 @@ Order for the speaker in Samsung's driver: supplies (VB, reference, common volta
 
 ## Test in TWRP, 25 December
 
-- `tools/sound/sndtest.c` (`list`, `accepts`, `play`) played a quiet 1 kHz tone through Samsung's driver without an error. Whether it was heard is not reported yet.
-- The motor took pulses of 300 ms (`timed_output/vibrator`). Whether they were felt is not reported yet.
+- `tools/sound/sndtest.c` (`list`, `accepts`, `play`) played a quiet 1 kHz tone through Samsung's driver without an error, but it was not heard. The registers below show the whole way to the speaker switched on and data
+  flowing (left converter, `DACL_AOL`, `AOL_EN`, amplifier, both DMA inputs). The tone was only 2,000 of 32,767 at its peak, 24 dB below full, so it may just have been too quiet (guess). `level=4` is 12 dB louder.
+- The motor took pulses of 300 ms (`timed_output/vibrator`), but nothing was felt. The supply did switch on: `VIBR_CTRL0` (power chip 0x8f8) read `0x00d2`, the off bit (8) clear. Perhaps too short (guess); next
+  try is one second. Samsung's driver does nothing else than clear bits 8 and 9 there, after setting bit 5 of `RTC_CLK_EN` (0x808) and the voltage `0xd2` once.
 - The playback device takes 16 bit, one or two channels, 8 to 96 kHz, blocks of 160 frames, at most 5,280 stereo frames in all: Samsung keeps the sound buffer in the chip's small internal memory.
 - Controls used: `Speaker Function` 1, `SPKL Mixer DACLSPKL Switch` 1, `SPKL Playback Volume` 8 (0 dB; 3 dB a step), `DACL`/`DACR Playback Volume` 7 (0 dB). `Inter PA Config` was 19.
 - **Never read `/proc/asound/sprdphone/aud-glb`:** Samsung's code frees that memory wrongly (`devm_kzalloc`, then `kfree`). The kernel's memory was damaged and the phone restarted into TWRP. The tool no

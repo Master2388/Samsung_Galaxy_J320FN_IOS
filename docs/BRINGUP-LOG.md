@@ -5500,3 +5500,6 @@ Both only while the screen is black, and both end with the first picture after t
 - In the log: upper half of the first `[J3B]` word, 1 = iOS was told, 2 = switched off by us.
 - New host tests for the limit and for the order of the power-off steps; all pass.
 - **Not proven yet:** that iOS's shutdown gets through to our code on this port, and that the power-off works on the phone. Easy to try with "slide to power off".
+
+**First part, reported 25 Dec:** the "slide to power off" test was done and no problem was reported. The log of it is not read yet, so how the shutdown got to our code is still open.
+The Wi-Fi part waits for a full battery.

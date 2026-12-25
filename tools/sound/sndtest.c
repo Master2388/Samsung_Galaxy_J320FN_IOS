@@ -116,10 +116,16 @@ static void slurp(const char *p, int k)
 static int play(int ctl, int argc, char **argv)
 {
     static struct value old[24], v;
-    struct xfer x; int i, k, n, f, set = 0, bad = 0, mem; long val, r = 0; u32 at = 0;
+    struct xfer x; int i, k, n, f, set = 0, bad = 0, mem, level = 1; long val, r = 0; u32 at = 0;
     f = (int)OPEN("/dev/snd/pcmC2D0p", 1);
     if (f < 0) { say("no playback device "); dec(f); say("\n"); return 1; }
     for (i = 0; i < argc && i < 24 && !bad; i++) {
+        /* level=1..4: peak 2000 (24 dB below full) to 8000 (12 dB below); never louder, to spare the speaker */
+        if (argv[i][0] == 'l' && argv[i][1] == 'e' && argv[i][5] == '=') {
+            level = argv[i][6] - '0';
+            if (level < 1 || level > 4 || argv[i][7]) { say("level is 1 to 4\n"); bad = 1; }
+            continue;
+        }
         for (n = 0; argv[i][n] && argv[i][n] != '='; n++) ;
         k = argv[i][n] ? find(argv[i], n) : -1;
         for (val = 0, n++; k >= 0 && argv[i][n]; n++) val = val * 10 + argv[i][n] - '0';
@@ -141,7 +147,7 @@ static int play(int ctl, int argc, char **argv)
         say("prepared "); dec(r); say("\n");
         for (k = 0; k < 35 && r >= 0; k++) {            /* 35 x 29 ms */
             for (i = 0; i < 1280; i++, at = (at + 10u) % 441u) {
-                int s = wave[at] * (k == 0 ? i : k == 34 ? 1280 - i : 1280) / 1280;     /* no click at the ends */
+                int s = level * wave[at] * (k == 0 ? i : k == 34 ? 1280 - i : 1280) / 1280;     /* no click at the ends */
                 pcm[2 * i] = pcm[2 * i + 1] = (short)s;
             }
             x.result = 0; x.buf = pcm; x.frames = 1280;
