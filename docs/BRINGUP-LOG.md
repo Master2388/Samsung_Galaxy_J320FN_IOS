@@ -5702,7 +5702,7 @@ came up shortly, then the Lock Screen.
 **Found by reading and by running Apple's code on the Mac:** iOS learns its product from `product-id` in the device tree (`/product`, 20 bytes) and looks it up in a table in `libMobileGestalt`. In Apple's file the bytes of each word are the other way round; probably iBoot turns them, and we start without iBoot. So the lookup fails and every
 program that asks is told "unknown product". `VirtualAudio` then uses rule set 0; with the right value it uses set 45, which contains the ringer categories.
 
-## Run 240 (built 25 Dec, KERNEL and SYSTEM, not flashed): iOS learns that it is an iPhone 4S
+## Run 240 (flashed 25 Dec, KERNEL and SYSTEM, started 21:28:44, result pending): iOS learns that it is an iPhone 4S
 
 - **`product-id` turned the right way.** It is now in the table (checked). This can change many parts of iOS, not only sound: every framework that asks for the product.
 - **Charger:** asked every second while the screen is on, every 5 seconds while it is off.
